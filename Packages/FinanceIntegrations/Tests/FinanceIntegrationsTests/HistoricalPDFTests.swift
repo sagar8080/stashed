@@ -1,0 +1,173 @@
+import CoreGraphics
+import CoreText
+import FinanceCore
+import Foundation
+import Testing
+@testable import FinanceIntegrations
+
+private typealias PrintedLine = [(CGFloat, String)]
+private func printed(_ lines: [PrintedLine]) throws -> Data {
+    let bytes = NSMutableData()
+    let consumer = try #require(CGDataConsumer(data: bytes))
+    var box = CGRect(x: 0, y: 0, width: 612, height: 792)
+    let pdf = try #require(CGContext(consumer: consumer, mediaBox: &box, nil))
+    let font = CTFontCreateWithName("Helvetica" as CFString, 11, nil)
+    pdf.beginPDFPage(nil)
+    for (i, fragments) in lines.enumerated() {
+        for (x, label) in fragments {
+            pdf.textPosition = CGPoint(x: x, y: CGFloat(725 - 24 * i))
+            let text = NSAttributedString(string: label, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])
+            CTLineDraw(CTLineCreateWithAttributedString(text), pdf)
+        }
+    }
+    pdf.endPDFPage()
+    pdf.closePDF()
+    return bytes as Data
+}
+
+private func headings(_ titles: String...) -> [PrintedLine] { titles.map { [(40,$0)] } }
+
+// Render fictional PDF fixtures sequentially, mirroring the single-file review queue.
+@Suite(.serialized)
+struct HistoricalPDFTests {
+    @Test func historicalCheckingBalancesAndSparseDebitCreditColumnsSurviveFiveYearsAndRenamedRepeats() async throws {
+        let account = CardStatementImporter.account(name: "Checking", institution: "Fictional", kind: .checking, currency: "USD", closingBalance: 0, asOf: .now)
+        var distinctIDs = Set<String>()
+        for year in 2021...2025 {
+            let table: [PrintedLine] = [
+                [(40,"Date"),(110,"Description"),(320,"Deposits"),(412,"Withdrawals"),(532,"Balance")],
+                [(40,"Dec 28"),(110,"Pine Grocer"),(412,"25.00"),(532,"75.00")],
+                [(40,"Dec 28"),(110,"Pine Grocer"),(412,"25.00"),(532,"50.00")],
+                [(40,"Jan 2"),(110,"Payroll"),(320,"250.00"),(532,"300.00")]
+            ]
+            let pdf = try printed(headings("North Checking Account Statement", "Account ending in 1234", "December 15 – January 14, \(year)", "Opening balance 100.00", "Ending balance 300.00") + table)
+            let p = try await CardStatementImporter.preview(data: pdf, filename: "2026-unrelated.pdf")
+            #expect(p.issues == [])
+            #expect(p.reconcilesPrintedBalances)
+            #expect(p.detectedAccountKind == .checking)
+            #expect(p.detectedAccountSuffix == "1234")
+            #expect(p.detectedBalance == 300)
+            #expect(p.rows.map(\.amount) == [-25,-25,250])
+            #expect(p.rows.first?.date == ImportValue.day("\(year-1)-12-28"))
+            let close = try #require(p.detectedStatementEnd)
+            #expect(close == ImportValue.day("\(year)-01-14"))
+            let a = try p.snapshot(account: account, closingBalance: 300, balanceDate: close)
+            let renamed = try await CardStatementImporter.preview(data: pdf, filename: "copy.pdf", statementEnd: .now)
+            let b = try renamed.snapshot(account: account, closingBalance: 300, balanceDate: Calendar.current.startOfDay(for: close))
+            #expect(a == b)
+            distinctIDs.formUnion(a.transactions.map(\.id))
+        }
+        #expect(distinctIDs.count == 15)
+    }
+
+    @Test func unknownHistoricalYearsRequireExplicitClosingDateAcrossFormats() async throws {
+        let pdf = try printed(headings("Credit card statement", "New balance 12.00", "Payment due date: February 20, 2026", "Date Description Amount", "12/31 South Cafe -12.00"))
+        let csv = Data("Date,Merchant,Amount\nDec 31,South Cafe,-12.00".utf8)
+        for (name, file) in [("2025-01.pdf", pdf), ("2025-01.csv", csv)] {
+            let unresolved = try await CardStatementImporter.preview(data: file, filename: name)
+            #expect(unresolved.requiresStatementEnd)
+            #expect(!unresolved.canImport)
+            #expect(unresolved.rows.isEmpty)
+            let p = try await CardStatementImporter.preview(data: file, filename: name, statementEnd: ImportValue.day("2021-01-15"))
+            #expect(p.canImport)
+            #expect(p.rows.first?.date == ImportValue.day("2020-12-31"))
+            #expect(!p.reconcilesPrintedBalances)
+        }
+    }
+
+    @Test func statementsRejectMixedAccountsPeriodsOrInconsistentBalances() async throws {
+        let header = headings("Savings account statement", "Statement period: 02/01/2024 through 02/29/2024", "Account number: XXXX1234", "Opening balance: 60.00", "Ending balance: 50.00")
+        let headingsAndRow = headings("Date Description Amount", "02/29 Cafe -10.00")
+        for extra in ["Account ending in 5678", "Closing date: 03/31/2024", "Ending balance: 49.99", "03/02 Store -4.00", "01/20 Store -4.00"] {
+            let p = try await CardStatementImporter.preview(data: printed(header + headingsAndRow + headings(extra)), filename: "mixed.pdf")
+            #expect(!p.canImport)
+            #expect(!p.reconcilesPrintedBalances)
+        }
+        let wrong = try await CardStatementImporter.preview(data: printed(header + headingsAndRow), filename: "account.pdf", accountKind: .credit)
+        #expect(!wrong.canImport)
+    }
+
+    @Test func bankSavingsAndCardLiabilityBalancesUseTheirOwnSigns() async throws {
+        let card = try printed(headings("Credit card statement", "Statement period: February 1 – 29, 2024", "Previous balance $20.00", "New balance $10.00 CR", "Payments", "02/29 Payment received 30.00"))
+        let p = try await CardStatementImporter.preview(data: card, filename: "card.pdf")
+        #expect(p.issues == [])
+        #expect(p.detectedBalance == 10)
+        #expect(p.reconcilesPrintedBalances)
+        let bank = try printed(headings("Savings statement", "Beginning balance on February 1, 2024: $20.00", "Ending balance on February 29, 2024: ($10.00)", "Withdrawals and other debits", "Feb 29 Local shop 30.00"))
+        let b = try await CardStatementImporter.preview(data: bank, filename: "savings.pdf")
+        #expect(b.issues == [])
+        #expect(b.detectedBalance == -10)
+        #expect(b.detectedStatementEnd == ImportValue.day("2024-02-29"))
+        #expect(b.rows.first?.amount == -30)
+        #expect(b.reconcilesPrintedBalances)
+    }
+
+    @Test func noActivityNeedsIndependentOpeningClosingAndDate() async throws {
+        let header = headings("Checking statement", "Statement closing date: November 30, 2021", "Opening balance 100.00", "No transactions this statement period")
+        let zero = try await CardStatementImporter.preview(data: printed(header + headings("Closing balance 100.00")), filename: "no-activity.pdf")
+        #expect(zero.canImport)
+        #expect(zero.reconcilesPrintedBalances)
+        #expect(zero.rows.isEmpty)
+        let close = try #require(zero.detectedStatementEnd)
+        let account = CardStatementImporter.account(name: "Checking", institution: "Test", kind: .checking, currency: "USD", closingBalance: 100, asOf: close)
+        let snapshot = try zero.snapshot(account: account, closingBalance: 100, balanceDate: close)
+        #expect(snapshot.transactions.isEmpty)
+        #expect(snapshot.balances.map(\.amount) == [100])
+        for extra in ["Closing balance 101.00", "Amount due 100.00", "Closing balance 100.00\n11/04 Market -22.00"] {
+            let check = try await CardStatementImporter.preview(data: printed(header + headings(extra)), filename: "incomplete.pdf")
+            #expect(!check.canImport)
+        }
+    }
+
+    @Test func bankRunningBalancesDisambiguateOnlyUnsignedAmountsInChronologicalOrReverseOrder() async throws {
+        let header = headings("Checking account statement", "Statement dates: Jan 1 – 31, 2022", "Opening balance 100.00", "Ending balance 110.00")
+            + [[(40,"Date"),(120,"Description"),(390,"Amount"),(520,"Balance")]]
+        let buy: PrintedLine = [(40,"01/10"),(120,"Market"),(390,"20.00"),(520,"80.00")]
+        let earn: PrintedLine = [(40,"01/12"),(120,"Payroll"),(390,"30.00"),(520,"110.00")]
+        for rows in [[buy, earn], [earn, buy]] {
+            let p = try await CardStatementImporter.preview(data: printed(header + rows), filename: "activity.pdf")
+            #expect(p.issues == [])
+            #expect(p.rows.first { $0.merchant == "Market" }?.amount == -20)
+            #expect(p.rows.first { $0.merchant == "Payroll" }?.amount == 30)
+            #expect(p.reconcilesPrintedBalances)
+        }
+        let wrong: PrintedLine = [(40,"01/10"),(120,"Market"),(390,"+20.00"),(520,"80.00")]
+        let p = try await CardStatementImporter.preview(data: printed(header + [wrong, earn]), filename: "contradictory.pdf")
+        #expect(!p.canImport)
+        #expect(p.issues.contains(where: { $0.contains("running balances") }))
+    }
+
+    @Test func printedPostingDateControlsTheStatementBoundaryAndTrailingMinusIsRecognized() async throws {
+        let data = try printed(headings("Credit card statement", "Period ending February 29, 2024", "Previous balance 25.00", "New balance 35.00") + [
+            [(40,"Trans Date"),(135,"Posting Date"),(235,"Description"),(475,"Amount")],
+            [(40,"01/31"),(135,"02/02"),(235,"Bookshop"),(475,"$10.00-")]
+        ])
+        let preview = try await CardStatementImporter.preview(data: data, filename: "activity.pdf")
+        #expect(preview.issues == [])
+        #expect(preview.rows.first?.amount == -10)
+        #expect(preview.rows.first?.date == ImportValue.day("2024-02-02"))
+        #expect(preview.reconcilesPrintedBalances)
+    }
+
+    @Test func datedBalanceTableRowsDoNotBecomeCashFlow() async throws {
+        let pdf = try printed(headings("Everyday checking", "Currency: USD", "Date Description Amount", "04/01/2021 Beginning balance 90.00", "04/02 North Books -15.00", "04/30/2021 Ending balance 75.00"))
+        let p = try await CardStatementImporter.preview(data: pdf, filename: "table.pdf")
+        #expect(p.issues == [])
+        #expect(p.rows.map(\.amount) == [-15])
+        #expect(p.rows.first?.date == ImportValue.day("2021-04-02"))
+        #expect(p.detectedStatementEnd == ImportValue.day("2021-04-30"))
+        #expect(p.reconcilesPrintedBalances)
+    }
+    @Test func structuredExtractionMustPreserveAnIndependentOpeningWithoutAClosing() throws {
+        let pdf = try printed(headings("Checking statement", "Opening balance 100.00", "Statement date: January 31, 2021",
+                                       "Date Description Amount", "01/05 Cedar Payroll +20.00"))
+        let page = StructuredStatementPage(number: 1, blocks: [
+            .text("Checking statement\nOpening balance 105.00\nStatement date: January 31, 2021"),
+            .table([["Date","Description","Amount"], ["01/05","Cedar Payroll","+20.00"]])])
+        let result = try CardStatementImporter.structuredPreview(pages: [page], expectedPageCount: 1, source: .docling,
+            convention: .signedLedger, statementEnd: nil, accountKind: .checking, sourcePDF: pdf)
+        #expect(!result.canImport)
+        #expect(result.issues.contains(where: { $0.contains("selectable text") }))
+    }
+
+}

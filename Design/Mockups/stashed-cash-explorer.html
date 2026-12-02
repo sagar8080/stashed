@@ -1,0 +1,4200 @@
+<style>
+#stashed-flow-explorer {
+  --st-paper:#faf7ef; --st-ink:#322c2d; --st-quiet:#68645d; --st-rule:#d9d1c5;
+  --st-wine:#692e46; --st-navy:#233647; --st-blue:#3059b7; --st-green:#416c57; --st-ice:#e8f0f2;
+  color-scheme:light; container-type:inline-size; width:100%; max-width:1720px; margin:auto;
+  color:var(--st-ink); background:var(--st-paper); font:14px/1.4 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;
+  text-align:left; overflow-wrap:normal;
+}
+#stashed-flow-explorer *,#stashed-flow-explorer *::before,#stashed-flow-explorer *::after {box-sizing:border-box}
+#stashed-flow-explorer :is(h1,h2,h3,p,dl,dt,dd) {margin:0}
+#stashed-flow-explorer :is(button,select,summary) {font:inherit;color:inherit}
+#stashed-flow-explorer button {border:0;background:transparent;appearance:none;cursor:pointer}
+#stashed-flow-explorer button:focus-visible,#stashed-flow-explorer select:focus-visible,#stashed-flow-explorer summary:focus-visible {outline:2px solid #2862bd;outline-offset:3px}
+#stashed-flow-explorer .st-windowbar {height:53px;display:flex;align-items:center;gap:23px;border-bottom:1px solid var(--st-rule);background:#f7f4ed;padding:0 28px 0 17px}
+#stashed-flow-explorer .st-lights {display:flex;gap:7px;align-items:center;border-right:1px solid var(--st-rule);padding-right:18px;height:24px}
+#stashed-flow-explorer .st-lights b {height:9px;width:9px;border-radius:50%;background:#e88377}
+#stashed-flow-explorer .st-lights b:nth-child(2){background:#e4ba61}
+#stashed-flow-explorer .st-lights b:nth-child(3){background:#85ac88}
+#stashed-flow-explorer .st-wordmark {display:flex;align-items:center;gap:10px;font:700 26px/1 "Iowan Old Style",Georgia,serif;letter-spacing:-1.4px;color:var(--st-wine)}
+#stashed-flow-explorer .st-mark {display:inline-block;position:relative;width:25px;height:24px}
+#stashed-flow-explorer .st-mark i {width:17px;height:10px;position:absolute;left:4px;top:3px;transform:rotate(-26deg) skewX(35deg);background:var(--st-wine);border:1px solid #f7f4ed}
+#stashed-flow-explorer .st-mark i:nth-child(2){top:8px}
+#stashed-flow-explorer .st-mark i:nth-child(3){top:13px}
+#stashed-flow-explorer .st-workspace {border-left:1px solid var(--st-rule);padding-left:20px;display:flex;align-items:center;gap:9px;font-size:12px;font-weight:550}
+#stashed-flow-explorer .st-workspace>span {border-radius:50%;background:#e8ddc7;color:var(--st-wine);height:22px;width:22px;text-align:center;font:italic 17px/22px Georgia,serif}
+#stashed-flow-explorer .st-endnote {display:flex;align-items:center;gap:7px;margin-left:auto;color:var(--st-quiet);font-size:11px}
+#stashed-flow-explorer .st-endnote svg {width:13px;height:13px}
+#stashed-flow-explorer .st-layout {display:grid;grid-template-columns:84px minmax(0,1fr)}
+#stashed-flow-explorer .st-rail {display:flex;flex-direction:column;gap:7px;background:var(--st-navy);padding:18px 7px}
+#stashed-flow-explorer .st-place {border-radius:6px;padding:10px 1px 8px;min-height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;color:#c4d1db;font-size:10.8px;font-weight:500}
+#stashed-flow-explorer .st-place svg {width:17px;height:17px;stroke-width:1.7}
+#stashed-flow-explorer .st-place.is-current {background:#d6e2f1;color:#2d4a82}
+#stashed-flow-explorer .st-place:hover {background:#3c5265;color:white}
+#stashed-flow-explorer .st-main {padding:0 clamp(16px,2.55cqw,40px) 18px;min-width:0}
+#stashed-flow-explorer .st-mast {display:flex;align-items:center;justify-content:space-between;gap:24px;padding:24px 0 18px;border-bottom:1px solid var(--st-rule)}
+#stashed-flow-explorer .st-kicker {font:650 10.7px/1.4 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;letter-spacing:1.36px;text-transform:uppercase;color:var(--st-quiet)}
+#stashed-flow-explorer .st-dateline>.st-kicker {color:var(--st-wine)}
+#stashed-flow-explorer .st-period {display:flex;align-items:baseline;gap:16px;flex-wrap:nowrap}
+#stashed-flow-explorer .st-period h1 {font:italic clamp(50px,5.65cqw,80px)/1.1 "Bodoni 72","Iowan Old Style",Georgia,serif;color:var(--st-wine);letter-spacing:-.048em}
+#stashed-flow-explorer .st-year {font:22px/1.1 "Iowan Old Style",Georgia,serif;color:var(--st-quiet)}
+#stashed-flow-explorer .st-arrows {display:inline-flex;border-left:1px solid var(--st-rule);padding-left:9px;align-self:center;margin-top:8px}
+#stashed-flow-explorer .st-arrows button {color:var(--st-wine);font-size:23px;line-height:1;width:28px;height:29px;border-radius:4px}
+#stashed-flow-explorer .st-arrows button:hover:not(:disabled){background:#ede5db}
+#stashed-flow-explorer .st-arrows button:disabled {color:#bcb5a9;cursor:default}
+#stashed-flow-explorer .st-worth {display:grid;gap:3px;min-width:222px;margin-right:4px}
+#stashed-flow-explorer .st-worth strong {font-size:35px;line-height:1.13;font-weight:550;letter-spacing:-1.8px;font-variant-numeric:tabular-nums}
+#stashed-flow-explorer .st-worth small {font-size:12px;color:var(--st-green)}
+#stashed-flow-explorer .st-money-panel,#stashed-flow-explorer .st-balance-panel {display:grid;grid-template-columns:minmax(0,2.82fr) minmax(205px,1fr);gap:clamp(15px,2.1cqw,32px)}
+#stashed-flow-explorer .st-money-panel {padding:22px 0 24px}
+#stashed-flow-explorer .st-section-heading {display:flex;justify-content:space-between;align-items:center;gap:12px}
+#stashed-flow-explorer .st-section-heading h2 {font-size:clamp(20px,1.75cqw,27px);line-height:1.18;letter-spacing:-.8px;font-weight:610}
+#stashed-flow-explorer .st-section-heading p {font-size:12px;line-height:1.4;color:var(--st-quiet);margin-top:5px}
+#stashed-flow-explorer .st-chart-col {min-width:0}
+#stashed-flow-explorer .st-inspector {border-left:1px solid var(--st-rule);padding-left:clamp(15px,2cqw,29px);display:flex;flex-direction:column;min-width:0}
+#stashed-flow-explorer .st-inspector>.st-kicker {display:flex;align-items:center;gap:7px;margin:2px 0 11px}
+#stashed-flow-explorer .st-inspector>.st-kicker span {width:7px;height:7px;border-radius:50%;background:var(--st-blue)}
+#stashed-flow-explorer #st-selection-dot {background:var(--st-wine)}
+#stashed-flow-explorer .st-flow-name {font:italic 38px/1.06 "Bodoni 72","Iowan Old Style",Georgia,serif;letter-spacing:-1.2px;color:var(--st-wine)}
+#stashed-flow-explorer .st-ins-amount {font-size:29px;line-height:1.3;letter-spacing:-1.1px;font-weight:550;margin-top:8px}
+#stashed-flow-explorer .st-share-note {font-size:12px;color:var(--st-quiet)}
+#stashed-flow-explorer .st-stats {border-top:1px solid var(--st-rule);margin-top:17px;padding-top:8px}
+#stashed-flow-explorer .st-stats div {display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:6px}
+#stashed-flow-explorer .st-stats dt {font-size:12px;color:var(--st-quiet)}
+#stashed-flow-explorer .st-stats dd {font-size:13px;font-weight:550;font-variant-numeric:tabular-nums}
+#stashed-flow-explorer .st-ins-ledger {margin-top:17px;padding:13px 0 0;border-top:1px solid var(--st-rule)}
+#stashed-flow-explorer .st-ins-ledger .st-kicker {font-size:10px}
+#stashed-flow-explorer .st-record {display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:7px;align-items:start;padding-top:9px}
+#stashed-flow-explorer .st-record strong {font-size:12.5px;font-weight:580;line-height:1.35}
+#stashed-flow-explorer .st-record small {grid-column:1/-1;color:var(--st-quiet);font-size:11.4px;margin-top:3px}
+#stashed-flow-explorer .st-record b {font-size:12px;font-weight:550}
+#stashed-flow-explorer .st-action {align-self:flex-start;padding:0;margin:13px 0 0;font-weight:590;font-size:12px;color:var(--st-wine);text-align:left}
+#stashed-flow-explorer .st-action:hover {text-decoration:underline}
+#stashed-flow-explorer .st-action span {margin-left:4px}
+#stashed-flow-explorer [hidden] {display:none!important}
+#stashed-flow-explorer .st-balance-panel {background:var(--st-ice);padding:20px 22px 17px;border-radius:7px;color:#193347}
+#stashed-flow-explorer .st-balance-panel .st-section-heading p {color:#536b76}
+#stashed-flow-explorer .st-day-inspector {border-color:#c1cfd4}
+#stashed-flow-explorer .st-day-inspector .st-kicker,#stashed-flow-explorer .st-day-inspector .st-stats dt,#stashed-flow-explorer .st-day-inspector .st-share-note {color:#526671}
+#stashed-flow-explorer .st-day-inspector .st-stats,#stashed-flow-explorer .st-day-inspector .st-ins-ledger {border-color:#c7d3d7}
+#stashed-flow-explorer .st-day-inspector .st-action {color:#254d9e}
+#stashed-flow-explorer .st-date-control {display:flex;align-items:center;gap:5px;align-self:flex-start;color:#193347}
+#stashed-flow-explorer .st-date-control select {border:0;appearance:none;background:transparent;color:inherit;font-weight:550;letter-spacing:-.8px;font-size:24px;cursor:pointer;padding:0;border-radius:0;max-width:100%}
+#stashed-flow-explorer .st-date-control>span:last-child {font-size:19px;color:#547082;pointer-events:none}
+#stashed-flow-explorer .st-day-delta {margin-top:7px;font-size:14px;font-weight:580;color:#2c55a4}
+#stashed-flow-explorer .st-ledger {padding-top:16px}
+#stashed-flow-explorer .st-ledger summary {padding:12px 0;display:flex;align-items:center;justify-content:space-between;gap:10px;list-style:none;cursor:pointer;border-bottom:1px solid var(--st-rule)}
+#stashed-flow-explorer .st-ledger summary::-webkit-details-marker {display:none}
+#stashed-flow-explorer .st-ledger summary>div {display:flex;align-items:center;gap:8px}
+#stashed-flow-explorer .st-ledger summary strong {font-size:16px;letter-spacing:-.4px;font-weight:580}
+#stashed-flow-explorer .st-ledger-chevron{font-size:21px;color:var(--st-wine);line-height:1}
+#stashed-flow-explorer details[open] .st-ledger-chevron {transform:rotate(90deg)}
+#stashed-flow-explorer #st-ledger-caption {color:var(--st-quiet);font-size:12px}
+#stashed-flow-explorer .st-ledger-tools {display:flex;justify-content:space-between;align-items:center;padding:15px 0 7px}
+#stashed-flow-explorer .st-ledger-tools .st-action {margin:0}
+#stashed-flow-explorer .st-ledger-body table {width:100%;border-collapse:collapse;font-size:13px}
+#stashed-flow-explorer .st-ledger-body th {font-weight:500;text-transform:uppercase;font-size:10px;letter-spacing:1px;color:var(--st-quiet)}
+#stashed-flow-explorer .st-ledger-body :is(th,td) {padding:9px 10px 8px 0;text-align:left;border-bottom:1px solid #e1dacf}
+#stashed-flow-explorer .st-ledger-body :is(th,td):last-child {text-align:right;padding-right:0;font-variant-numeric:tabular-nums}
+#stashed-flow-explorer .st-sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@container(max-width:880px){
+  #stashed-flow-explorer .st-layout{grid-template-columns:61px 1fr}
+  #stashed-flow-explorer .st-rail{padding-inline:3px}
+  #stashed-flow-explorer .st-money-panel,#stashed-flow-explorer .st-balance-panel{grid-template-columns:minmax(0,2.45fr) minmax(165px,1fr);gap:14px}
+  #stashed-flow-explorer .st-inspector{padding-left:12px}
+  #stashed-flow-explorer .st-worth {min-width:162px}
+  #stashed-flow-explorer .st-balance-panel{padding-inline:15px}
+}
+@container(max-width:690px){
+  #stashed-flow-explorer .st-layout{display:block}
+  #stashed-flow-explorer .st-rail{display:none}
+  #stashed-flow-explorer .st-main{padding-inline:16px}
+  #stashed-flow-explorer .st-windowbar{gap:11px;padding-inline:12px}
+  #stashed-flow-explorer .st-lights{padding-right:11px;gap:4px}
+  #stashed-flow-explorer .st-lights b{width:7px;height:7px}
+  #stashed-flow-explorer .st-workspace{font-size:11px;padding-left:12px}
+  #stashed-flow-explorer .st-endnote{display:none}
+  #stashed-flow-explorer .st-mast{gap:10px}
+  #stashed-flow-explorer .st-year{font-size:17px}
+  #stashed-flow-explorer .st-period{gap:9px}
+  #stashed-flow-explorer .st-worth strong{font-size:26px}
+  #stashed-flow-explorer .st-money-panel,#stashed-flow-explorer .st-balance-panel{display:block}
+  #stashed-flow-explorer .st-inspector{margin-top:15px;padding:12px 0 0;border-left:0;border-top:1px solid var(--st-rule)}
+  #stashed-flow-explorer .st-flow-name{font-size:26px}
+  #stashed-flow-explorer .st-ins-amount{font-size:22px}
+  #stashed-flow-explorer .st-inspector>.st-kicker{margin-bottom:6px}
+  #stashed-flow-explorer .st-balance-panel .st-inspector{border-color:#c1cfd4}
+  #stashed-flow-explorer .st-ledger-body table{font-size:12px}
+}
+@container(max-width:480px){
+  #stashed-flow-explorer .st-mast{display:block;padding:16px 0}
+  #stashed-flow-explorer .st-worth{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin:10px 0 0}
+  #stashed-flow-explorer .st-worth .st-kicker{font-size:10px;letter-spacing:.4px}
+  #stashed-flow-explorer .st-worth strong{font-size:19px;letter-spacing:-.6px}
+  #stashed-flow-explorer .st-worth small{font-size:11px}
+  #stashed-flow-explorer .st-balance-panel{padding:15px 9px}
+  #stashed-flow-explorer .st-workspace>span{display:none}
+  #stashed-flow-explorer .st-windowbar{gap:10px}
+  #stashed-flow-explorer .st-arrows button{width:22px}
+  #stashed-flow-explorer .st-main{padding-inline:12px}
+  #stashed-flow-explorer .st-record{column-gap:2px}
+  #stashed-flow-explorer .st-ledger-body :is(th,td):nth-child(3){display:none}
+}
+@container(max-width:335px) {
+  #stashed-flow-explorer .st-period {flex-wrap:wrap;column-gap:8px;row-gap:3px}
+  #stashed-flow-explorer .st-period h1 {font-size:clamp(37px,14.5cqw,48px)}
+  #stashed-flow-explorer .st-arrows {padding-left:3px;margin-top:0}
+}
+#stashed-flow-explorer .st-components {display:grid;gap:7px;border-top:1px solid var(--st-rule);padding-top:12px;margin-top:16px}
+#stashed-flow-explorer .st-component {display:grid;grid-template-columns:82px minmax(0,1fr) 63px;align-items:center;gap:5px;font-size:12px}
+#stashed-flow-explorer .st-component i {height:3px;background:linear-gradient(to right,#858968 var(--fill),#e9e5d9 var(--fill))}
+#stashed-flow-explorer .st-component b {text-align:right;font-weight:500;font-variant-numeric:tabular-nums}
+#stashed-flow-explorer #st-profile {margin-top:9px}
+
+#st-flow {
+  --sf-ink: #3d302f;
+  --sf-muted: #756d62;
+  --sf-line: #dcd5cb;
+  --sf-wine: #76394f;
+  width: 100%;
+  min-width: 0;
+  color: var(--sf-ink);
+}
+#st-flow .sf-canvas {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  min-width: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  line-height: 1.25;
+}
+#st-flow .sf-canvas > svg { display: block; overflow: visible; }
+#st-flow .sf-head, #st-flow .sf-small-head {
+  font-size: 10px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: .1em;
+  line-height: 15px;
+  color: var(--sf-muted);
+}
+#st-flow .sf-head, #st-flow .sf-amount, #st-flow .sf-empty { position: absolute; }
+#st-flow .sf-amount {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+  transform: translateY(-50%);
+  border: none;
+  padding: 4px 0;
+  margin: 0;
+  color: var(--sf-ink);
+  background: transparent;
+  text-align: left;
+  box-sizing: border-box;
+  font-family: inherit;
+  line-height: 1.15;
+}
+#st-flow .sf-amount .sf-name { font-size: 12.5px; font-weight: 500; }
+#st-flow .sf-amount .sf-figure {
+  font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  font-size: 25px;
+  font-weight: 500;
+  letter-spacing: -.055em;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+#st-flow .sf-above .sf-figure, #st-flow .sf-terminal .sf-figure { font-size: 21px; }
+#st-flow .sf-terminal, #st-flow .sf-source[data-flow-key="Drawdown"] { color: var(--sf-accent); }
+#st-flow .sf-leaf {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  min-height: 27px;
+  border-bottom: 1px solid var(--sf-line);
+  padding: 5px 0 6px;
+  transition: border-color .14s ease, color .14s ease;
+}
+#st-flow .sf-leaf .sf-name { font-size: 12.6px; font-weight: 520; }
+#st-flow .sf-leaf .sf-figure {
+  font-family: inherit;
+  font-size: 13.1px;
+  font-weight: 620;
+  letter-spacing: -.035em;
+  white-space: nowrap;
+}
+#st-flow .sf-leaf.sf-focus { border-bottom-color: var(--sf-accent); color: var(--sf-wine); }
+#st-flow .sf-leaf[aria-pressed="true"] .sf-name, #st-flow .sf-terminal[aria-pressed="true"] .sf-name,
+#st-flow .sf-source[aria-pressed="true"] .sf-name {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--sf-accent);
+}
+#st-flow button, #st-flow svg [data-flow-key] { cursor: pointer; }
+#st-flow button:focus-visible { outline: 2px solid var(--sf-wine); outline-offset: 3px; border-radius: 3px; }
+#st-flow .sf-ribbon { transition: filter .15s ease; }
+#st-flow .sf-ribbon.sf-focus { filter: saturate(1.17) brightness(.94); }
+#st-flow .sf-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+#st-flow .sf-empty { color: var(--sf-muted); font-size: 13px; }
+
+#st-flow .sf-vertical { position: relative; width: 100%; height: 229px; }
+#st-flow .sf-vertical > svg { display: block; overflow: visible; }
+#st-flow .sf-v-label, #st-flow .sf-v-right { gap: 1px; padding: 0; }
+#st-flow .sf-v-label .sf-name, #st-flow .sf-v-right .sf-name { font-size: 11px; font-weight: 560; }
+#st-flow .sf-v-label .sf-figure, #st-flow .sf-v-right .sf-figure { font-size: 19px; letter-spacing: -.045em; }
+#st-flow .sf-v-right { align-items: flex-end; text-align: right; color: var(--sf-accent); }
+#st-flow .sf-v-right[aria-pressed="true"] .sf-name { text-decoration: underline; text-underline-offset: 2px; }
+#st-flow .sf-v-keys { display: grid; column-gap: 18px; margin-top: 10px; }
+#st-flow .sf-v-keys .sf-small-head { grid-column: 1/-1; padding: 0 0 5px; }
+#st-flow .sf-v-key {
+  display: grid; grid-template-columns: 8px 1fr auto; gap: 8px; align-items: center;
+  appearance: none; min-height: 27px; padding: 3px 0; margin: 0;
+  border: 0; border-bottom: 1px solid var(--sf-line); background: transparent;
+  font: 500 12px/1.45 -apple-system, BlinkMacSystemFont, sans-serif;
+  font-variant-numeric: tabular-nums; text-align: left; color: var(--sf-ink);
+}
+#st-flow .sf-v-chip { width: 8px; height: 8px; background: var(--sf-accent); }
+#st-flow .sf-v-key b { justify-self: end; font-weight: 600; }
+#st-flow .sf-v-key.sf-focus { border-color: var(--sf-accent); }
+#st-flow .sf-v-key[aria-pressed="true"] span:nth-child(2) { text-decoration: underline; text-underline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) {
+  #st-flow .sf-ribbon, #st-flow .sf-leaf { transition: none; }
+}
+
+#st-bridge {
+  --stb-ink: #24354b;
+  --stb-muted: #647388;
+  --stb-blue: #344fcd;
+  --stb-loss: #a54b28;
+  width: 100%;
+  min-width: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+#st-bridge .stb-stage { position: relative; isolation: isolate; width: 100%; height: 202px }
+#st-bridge svg { display: block; width: 100%; height: 100%; overflow: visible }
+#st-bridge .stb-axis, #st-bridge .stb-month, #st-bridge .stb-change { font-family: inherit; dominant-baseline: auto }
+#st-bridge .stb-axis { fill: var(--stb-muted); font-size: 10px; font-weight: 510 }
+#st-bridge .stb-selected-band { fill: #f1f3ff }
+#st-bridge .stb-grid { stroke: #d9e1e9; stroke-width: 1; stroke-dasharray: 2 4 }
+#st-bridge .stb-floor { stroke: #cbd5e1; stroke-width: 1 }
+#st-bridge .stb-connector { fill: none; stroke: #8593aa; stroke-width: 1.2; stroke-dasharray: 3 2 }
+#st-bridge .stb-mark { --stb-body: #afc0df; --stb-stroke: #58739d; --stb-label: #3b526f }
+#st-bridge .stb-mark.stb-loss { --stb-body: #e8ac8d; --stb-stroke: #a95230; --stb-label: #924320 }
+#st-bridge .stb-mark.stb-selected { --stb-body: #536de5; --stb-stroke: #344fcd; --stb-label: #344fcd }
+#st-bridge .stb-mark.stb-selected.stb-loss { --stb-label: #974323 }
+#st-bridge .stb-body { fill: var(--stb-body); stroke: var(--stb-stroke); stroke-width: 1 }
+#st-bridge .stb-close-edge { stroke: var(--stb-stroke); stroke-width: 2.2 }
+#st-bridge .stb-wick { stroke: var(--stb-stroke); stroke-width: 1.45; stroke-linecap: round }
+#st-bridge .stb-change { font-size: 11px; font-weight: 630; fill: var(--stb-label); letter-spacing: -.15px }
+#st-bridge .stb-change.stb-compact { font-size: 9.2px; letter-spacing: -.2px }
+#st-bridge .stb-month { font-size: 11px; fill: #596a80; font-weight: 550 }
+#st-bridge .stb-selected .stb-month { fill: #fff; font-weight: 650 }
+#st-bridge .stb-month-chip { fill: var(--stb-blue) }
+#st-bridge .stb-hover .stb-body { stroke-width: 2 }
+#st-bridge .stb-hover .stb-change { font-weight: 730 }
+#st-bridge .stb-hits { position: absolute; inset: 0; pointer-events: none }
+#st-bridge .stb-hit {
+  position: absolute; top: 1px; bottom: 2px; padding: 0; margin: 0; border: 0; border-radius: 5px;
+  pointer-events: auto; cursor: pointer; background: transparent; appearance: none; -webkit-appearance: none;
+}
+#st-bridge .stb-hit:focus-visible { outline: 2px solid var(--stb-blue); outline-offset: -2px }
+#st-bridge .stb-legend {
+  display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: center; gap: 7px 16px;
+  margin: 12px 0 0; color: var(--stb-muted); font-size: 10.5px; line-height: 1.45;
+}
+#st-bridge .stb-key { display: inline-flex; gap: 6px; align-items: center }
+#st-bridge .stb-key-body { width: 11px; height: 9px; border-radius: 2px; background: #afc0df; border: 1px solid #58739d; border-top-width: 2px; box-sizing: border-box }
+#st-bridge .stb-key-range { position: relative; width: 7px; height: 11px; border-block: 1px solid #58739d; box-sizing: border-box }
+#st-bridge .stb-key-range::after { content: ""; position: absolute; left: 3px; top: 0; bottom: 0; width: 1px; background: #58739d }
+#st-bridge .stb-tip {
+  position: absolute; z-index: 2; width: 170px; box-sizing: border-box; padding: 10px 11px;
+  background: #fcfdff; color: var(--stb-ink); border: 1px solid #cdd7e6; border-radius: 8px;
+  box-shadow: 0 4px 14px #26385416; pointer-events: none; font-size: 11px;
+}
+#st-bridge .stb-tip[hidden] { display: none }
+#st-bridge .stb-tip-head { display: flex; justify-content: space-between; align-items: baseline; gap: 5px; margin-bottom: 7px; font-size: 10.5px }
+#st-bridge .stb-tip-head strong { font-weight: 650 }
+#st-bridge .stb-gain-text { color: var(--stb-blue) }
+#st-bridge .stb-loss-text { color: var(--stb-loss) }
+#st-bridge .stb-tip dl { display: grid; grid-template-columns: 1fr auto; gap: 3px 7px; margin: 0 }
+#st-bridge .stb-tip dt { margin: 0; color: var(--stb-muted) }
+#st-bridge .stb-tip dd { margin: 0; text-align: right }
+
+.stp-profile { position: relative; display: block; width: 100%; min-width: 0; height: 68px; font-variant-numeric: tabular-nums }
+.stp-profile > svg { display: block; width: 100%; height: 68px; overflow: visible }
+.stp-profile .stp-grid { stroke: #e1e6ec; stroke-width: 1; stroke-dasharray: 2 3 }
+.stp-profile .stp-line, .stp-profile .stp-past { fill: none; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round }
+.stp-profile .stp-line { stroke: #8899ae }
+.stp-profile .stp-past { stroke: #566ec1 }
+.stp-profile .stp-cursor { stroke: #3c57bb; stroke-width: 1; stroke-dasharray: 2 2 }
+.stp-profile .stp-dot { fill: #304fc9; stroke: white; stroke-width: 1.5px }
+.stp-profile text { font-family: inherit; font-size: 9.7px; letter-spacing: -.06px }
+.stp-profile .stp-end { fill: #65758a }
+.stp-profile .stp-tag { fill: #e9edff }
+.stp-profile .stp-date { fill: #2c48ac; font-weight: 650 }
+.stp-profile input.stp-control {
+  position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; margin: 0; border: 0;
+  border-radius: 4px; background: transparent; box-shadow: none; appearance: none; -webkit-appearance: none; cursor: crosshair;
+}
+.stp-profile .stp-control::-webkit-slider-runnable-track { height: 43px; background: transparent; border: 0; box-shadow: none }
+.stp-profile .stp-control::-webkit-slider-thumb { width: 8px; height: 43px; background: transparent; border: 0; box-shadow: none; appearance: none; -webkit-appearance: none }
+.stp-profile .stp-control::-moz-range-track, .stp-profile .stp-control::-moz-range-progress { height: 43px; border: 0; background: transparent }
+.stp-profile .stp-control::-moz-range-thumb { width: 8px; height: 43px; border: 0; background: transparent }
+.stp-profile .stp-control:focus-visible { outline: 2px solid #3555c6; outline-offset: 2px }
+
+</style>
+<div id="stashed-flow-explorer" aria-label="Stashed monthly overview">
+  <div class="st-windowbar">
+    <div class="st-lights" aria-hidden="true"><b></b><b></b><b></b></div>
+    <div class="st-wordmark"><span class="st-mark" aria-hidden="true"><i></i><i></i><i></i></span>Stashed</div>
+    <div class="st-workspace"><span aria-hidden="true">S</span> Sample workspace</div>
+    <span class="st-endnote"><i data-lucide="lock-keyhole" aria-hidden="true"></i> On this Mac</span>
+  </div>
+  <div class="st-layout">
+    <nav class="st-rail" aria-label="Overview navigation">
+      <button type="button" class="st-place is-current" data-go="top" aria-current="page"><i data-lucide="layout-grid" aria-hidden="true"></i><span>Overview</span></button>
+      <button type="button" class="st-place" data-go="flow"><i data-lucide="git-fork" aria-hidden="true"></i><span>Cash flow</span></button>
+      <button type="button" class="st-place" data-go="balance"><i data-lucide="chart-no-axes-column-increasing" aria-hidden="true"></i><span>Net worth</span></button>
+      <button type="button" class="st-place" data-go="ledger"><i data-lucide="list" aria-hidden="true"></i><span>Ledger</span></button>
+    </nav>
+    <main class="st-main">
+      <header class="st-mast" id="st-top">
+        <div class="st-dateline">
+          <div class="st-kicker">Monthly overview</div>
+          <div class="st-period">
+            <h1 id="st-month-name">November</h1><span class="st-year">2026</span>
+            <div class="st-arrows"><button type="button" data-step="-1" aria-label="Previous month">‹</button><button type="button" data-step="1" aria-label="Next month">›</button></div>
+          </div>
+        </div>
+        <div class="st-worth"><span class="st-kicker">Net worth at month end</span><strong id="st-worth"></strong><small id="st-worth-change"></small></div>
+      </header>
+      <section class="st-money-panel" id="st-money" aria-labelledby="st-money-title">
+        <div class="st-chart-col">
+          <header class="st-section-heading"><div><h2 id="st-money-title">Where the money went</h2><p id="st-flow-caption"></p></div></header>
+          <section id="st-flow" aria-label="Monthly cash flow, in US dollars"></section>
+        </div>
+        <aside class="st-inspector st-flow-inspector" aria-label="Selected allocation">
+          <div class="st-kicker"><span id="st-selection-dot"></span>Selected flow</div>
+          <div id="st-flow-detail" aria-live="polite" aria-atomic="true"></div>
+          <button class="st-action" type="button" id="st-show-entries">See transactions <span aria-hidden="true">↗</span></button>
+        </aside>
+      </section>
+      <section class="st-balance-panel" id="st-balance" aria-labelledby="st-balance-title">
+        <div class="st-chart-col">
+          <header class="st-section-heading"><div><h2 id="st-balance-title">Balance movement</h2><p>Monthly change in net worth · June–November 2026</p></div></header>
+          <section id="st-bridge" aria-label="Six months of net worth changes and daily balance ranges"></section>
+        </div>
+        <aside class="st-inspector st-day-inspector" aria-label="Daily balance detail">
+          <div class="st-kicker"><span class="st-blue-dot"></span>Daily detail</div>
+          <label class="st-date-control"><span class="st-sr">Inspect a day</span><select id="st-day"></select><span aria-hidden="true">⌄</span></label>
+          <div id="st-profile"></div>
+          <div id="st-day-detail" aria-live="polite" aria-atomic="true"></div>
+          <button class="st-action" type="button" id="st-day-entries">See day in ledger <span aria-hidden="true">↗</span></button>
+        </aside>
+      </section>
+      <section class="st-ledger" id="st-ledger" aria-label="Ledger entries">
+        <details id="st-ledger-disclosure">
+          <summary><div><span class="st-ledger-chevron" aria-hidden="true">›</span><strong>Transaction ledger</strong></div><span id="st-ledger-caption"></span></summary>
+          <div class="st-ledger-body">
+            <div class="st-ledger-tools"><strong id="st-ledger-label"></strong><button class="st-action" type="button" id="st-all-entries">Show full month</button></div>
+            <div class="st-table-wrap"><table><thead><tr><th>Date</th><th>Merchant</th><th>Category</th><th>Amount</th></tr></thead><tbody id="st-rows"></tbody></table></div>
+          </div>
+        </details>
+      </section>
+    </main>
+  </div>
+</div>
+<script type="application/json" id="st-explorer-data">{
+  "months" : [
+    {
+      "categories" : [
+        {
+          "name" : "Housing",
+          "spent" : 170000
+        },
+        {
+          "name" : "Groceries",
+          "spent" : 65720
+        },
+        {
+          "name" : "Dining",
+          "spent" : 50880
+        },
+        {
+          "name" : "Shopping",
+          "spent" : 37100
+        },
+        {
+          "name" : "Utilities",
+          "spent" : 29803
+        },
+        {
+          "name" : "Transport",
+          "spent" : 28358
+        },
+        {
+          "name" : "Health",
+          "spent" : 10330
+        },
+        {
+          "name" : "Subscriptions",
+          "spent" : 3947
+        }
+      ],
+      "days" : [
+        {
+          "change" : 155000,
+          "close" : 3575684,
+          "date" : "2026-06-01",
+          "income" : 325000,
+          "spend" : 170000
+        },
+        {
+          "change" : -13568,
+          "close" : 3562116,
+          "date" : "2026-06-02",
+          "income" : 0,
+          "spend" : 13568
+        },
+        {
+          "change" : -21892,
+          "close" : 3540224,
+          "date" : "2026-06-03",
+          "income" : 0,
+          "spend" : 21892
+        },
+        {
+          "change" : 0,
+          "close" : 3540224,
+          "date" : "2026-06-04",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -6500,
+          "close" : 3533724,
+          "date" : "2026-06-05",
+          "income" : 0,
+          "spend" : 6500
+        },
+        {
+          "change" : 0,
+          "close" : 3533724,
+          "date" : "2026-06-06",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -4500,
+          "close" : 3529224,
+          "date" : "2026-06-07",
+          "income" : 0,
+          "spend" : 4500
+        },
+        {
+          "change" : -30104,
+          "close" : 3499120,
+          "date" : "2026-06-08",
+          "income" : 0,
+          "spend" : 30104
+        },
+        {
+          "change" : 0,
+          "close" : 3499120,
+          "date" : "2026-06-09",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 3499120,
+          "date" : "2026-06-10",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 3499120,
+          "date" : "2026-06-11",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -1299,
+          "close" : 3497821,
+          "date" : "2026-06-12",
+          "income" : 0,
+          "spend" : 1299
+        },
+        {
+          "change" : -34556,
+          "close" : 3463265,
+          "date" : "2026-06-13",
+          "income" : 0,
+          "spend" : 34556
+        },
+        {
+          "change" : -15052,
+          "close" : 3448213,
+          "date" : "2026-06-14",
+          "income" : 0,
+          "spend" : 15052
+        },
+        {
+          "change" : 325000,
+          "close" : 3773213,
+          "date" : "2026-06-15",
+          "income" : 325000,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 3773213,
+          "date" : "2026-06-16",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -23303,
+          "close" : 3749910,
+          "date" : "2026-06-17",
+          "income" : 0,
+          "spend" : 23303
+        },
+        {
+          "change" : -7950,
+          "close" : 3741960,
+          "date" : "2026-06-18",
+          "income" : 0,
+          "spend" : 7950
+        },
+        {
+          "change" : -15158,
+          "close" : 3726802,
+          "date" : "2026-06-19",
+          "income" : 0,
+          "spend" : 15158
+        },
+        {
+          "change" : -7379,
+          "close" : 3719423,
+          "date" : "2026-06-20",
+          "income" : 0,
+          "spend" : 7379
+        },
+        {
+          "change" : 0,
+          "close" : 3719423,
+          "date" : "2026-06-21",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 3719423,
+          "date" : "2026-06-22",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 3719423,
+          "date" : "2026-06-23",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -1099,
+          "close" : 3718324,
+          "date" : "2026-06-24",
+          "income" : 0,
+          "spend" : 1099
+        },
+        {
+          "change" : 0,
+          "close" : 3718324,
+          "date" : "2026-06-25",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 3718324,
+          "date" : "2026-06-26",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -20246,
+          "close" : 3698078,
+          "date" : "2026-06-27",
+          "income" : 0,
+          "spend" : 20246
+        },
+        {
+          "change" : -12720,
+          "close" : 3685358,
+          "date" : "2026-06-28",
+          "income" : 0,
+          "spend" : 12720
+        },
+        {
+          "change" : -10812,
+          "close" : 3674546,
+          "date" : "2026-06-29",
+          "income" : 0,
+          "spend" : 10812
+        },
+        {
+          "change" : 0,
+          "close" : 3674546,
+          "date" : "2026-06-30",
+          "income" : 0,
+          "spend" : 0
+        }
+      ],
+      "id" : "2026-06",
+      "income" : 650000,
+      "label" : "June",
+      "netWorth" : 3674546,
+      "priorWorth" : 3420684,
+      "saved" : 253862,
+      "spent" : 396138,
+      "transactions" : [
+        {
+          "account" : "Everyday Checking",
+          "amount" : -170000,
+          "category" : "Housing",
+          "date" : "2026-06-01",
+          "merchant" : "Parkside Apartments",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : 325000,
+          "category" : "Income",
+          "date" : "2026-06-01",
+          "merchant" : "Northstar Studio",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -13568,
+          "category" : "Groceries",
+          "date" : "2026-06-02",
+          "merchant" : "Trader Joe’s",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -8692,
+          "category" : "Dining",
+          "date" : "2026-06-03",
+          "merchant" : "Sora Kitchen",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -13200,
+          "category" : "Transport",
+          "date" : "2026-06-03",
+          "merchant" : "Metro Transit",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -6500,
+          "category" : "Utilities",
+          "date" : "2026-06-05",
+          "merchant" : "City Fiber",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -4500,
+          "category" : "Health",
+          "date" : "2026-06-07",
+          "merchant" : "Movement Club",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -13250,
+          "category" : "Dining",
+          "date" : "2026-06-08",
+          "merchant" : "Juniper Café",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -16854,
+          "category" : "Groceries",
+          "date" : "2026-06-08",
+          "merchant" : "Fresh Market",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -1299,
+          "category" : "Subscriptions",
+          "date" : "2026-06-12",
+          "merchant" : "Spotify",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -10176,
+          "category" : "Dining",
+          "date" : "2026-06-13",
+          "merchant" : "Little Italy",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -24380,
+          "category" : "Shopping",
+          "date" : "2026-06-13",
+          "merchant" : "Uniqlo",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -15052,
+          "category" : "Groceries",
+          "date" : "2026-06-14",
+          "merchant" : "Corner Market",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : 325000,
+          "category" : "Income",
+          "date" : "2026-06-15",
+          "merchant" : "Northstar Studio",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -23303,
+          "category" : "Utilities",
+          "date" : "2026-06-17",
+          "merchant" : "City Electric",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -7950,
+          "category" : "Dining",
+          "date" : "2026-06-18",
+          "merchant" : "Sunday Table",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -15158,
+          "category" : "Transport",
+          "date" : "2026-06-19",
+          "merchant" : "Shell",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -1549,
+          "category" : "Subscriptions",
+          "date" : "2026-06-20",
+          "merchant" : "Netflix",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -5830,
+          "category" : "Health",
+          "date" : "2026-06-20",
+          "merchant" : "Neighborhood Pharmacy",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -1099,
+          "category" : "Subscriptions",
+          "date" : "2026-06-24",
+          "merchant" : "Apple TV+",
+          "transfer" : false
+        },
+        {
+          "account" : "High-Yield Savings",
+          "amount" : 125000,
+          "category" : "Transfer",
+          "date" : "2026-06-26",
+          "merchant" : "Everyday Checking",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -125000,
+          "category" : "Transfer",
+          "date" : "2026-06-26",
+          "merchant" : "High-Yield Savings",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -20246,
+          "category" : "Groceries",
+          "date" : "2026-06-27",
+          "merchant" : "Whole Foods Market",
+          "transfer" : false
+        },
+        {
+          "account" : "Investment Portfolio",
+          "amount" : 90000,
+          "category" : "Transfer",
+          "date" : "2026-06-27",
+          "merchant" : "Everyday Checking",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -90000,
+          "category" : "Transfer",
+          "date" : "2026-06-27",
+          "merchant" : "Investment Portfolio",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : 149273,
+          "category" : "Credit Card Payment",
+          "date" : "2026-06-28",
+          "merchant" : "Everyday Checking",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -149273,
+          "category" : "Credit Card Payment",
+          "date" : "2026-06-28",
+          "merchant" : "Everyday Cash Card",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -12720,
+          "category" : "Shopping",
+          "date" : "2026-06-28",
+          "merchant" : "Field Notes",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -10812,
+          "category" : "Dining",
+          "date" : "2026-06-29",
+          "merchant" : "Market Square Grill",
+          "transfer" : false
+        }
+      ],
+      "year" : 2026
+    },
+    {
+      "categories" : [
+        {
+          "name" : "Travel",
+          "spent" : 349000
+        },
+        {
+          "name" : "Housing",
+          "spent" : 170000
+        },
+        {
+          "name" : "Groceries",
+          "spent" : 58280
+        },
+        {
+          "name" : "Dining",
+          "spent" : 45120
+        },
+        {
+          "name" : "Shopping",
+          "spent" : 32900
+        },
+        {
+          "name" : "Utilities",
+          "spent" : 29503
+        },
+        {
+          "name" : "Transport",
+          "spent" : 26642
+        },
+        {
+          "name" : "Health",
+          "spent" : 9670
+        },
+        {
+          "name" : "Subscriptions",
+          "spent" : 3947
+        }
+      ],
+      "days" : [
+        {
+          "change" : 142968,
+          "close" : 3817514,
+          "date" : "2026-07-01",
+          "income" : 325000,
+          "spend" : 182032
+        },
+        {
+          "change" : -7708,
+          "close" : 3809806,
+          "date" : "2026-07-02",
+          "income" : 0,
+          "spend" : 7708
+        },
+        {
+          "change" : -13200,
+          "close" : 3796606,
+          "date" : "2026-07-03",
+          "income" : 0,
+          "spend" : 13200
+        },
+        {
+          "change" : 0,
+          "close" : 3796606,
+          "date" : "2026-07-04",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -6500,
+          "close" : 3790106,
+          "date" : "2026-07-05",
+          "income" : 0,
+          "spend" : 6500
+        },
+        {
+          "change" : 0,
+          "close" : 3790106,
+          "date" : "2026-07-06",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -31196,
+          "close" : 3758910,
+          "date" : "2026-07-07",
+          "income" : 0,
+          "spend" : 31196
+        },
+        {
+          "change" : 0,
+          "close" : 3758910,
+          "date" : "2026-07-08",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 3758910,
+          "date" : "2026-07-09",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 3758910,
+          "date" : "2026-07-10",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 3758910,
+          "date" : "2026-07-11",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -31943,
+          "close" : 3726967,
+          "date" : "2026-07-12",
+          "income" : 0,
+          "spend" : 31943
+        },
+        {
+          "change" : -13348,
+          "close" : 3713619,
+          "date" : "2026-07-13",
+          "income" : 0,
+          "spend" : 13348
+        },
+        {
+          "change" : 0,
+          "close" : 3713619,
+          "date" : "2026-07-14",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 325000,
+          "close" : 4038619,
+          "date" : "2026-07-15",
+          "income" : 325000,
+          "spend" : 0
+        },
+        {
+          "change" : -349000,
+          "close" : 3689619,
+          "date" : "2026-07-16",
+          "income" : 0,
+          "spend" : 349000
+        },
+        {
+          "change" : -30053,
+          "close" : 3659566,
+          "date" : "2026-07-17",
+          "income" : 0,
+          "spend" : 30053
+        },
+        {
+          "change" : -13442,
+          "close" : 3646124,
+          "date" : "2026-07-18",
+          "income" : 0,
+          "spend" : 13442
+        },
+        {
+          "change" : 0,
+          "close" : 3646124,
+          "date" : "2026-07-19",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -1549,
+          "close" : 3644575,
+          "date" : "2026-07-20",
+          "income" : 0,
+          "spend" : 1549
+        },
+        {
+          "change" : -5170,
+          "close" : 3639405,
+          "date" : "2026-07-21",
+          "income" : 0,
+          "spend" : 5170
+        },
+        {
+          "change" : 0,
+          "close" : 3639405,
+          "date" : "2026-07-22",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 3639405,
+          "date" : "2026-07-23",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -1099,
+          "close" : 3638306,
+          "date" : "2026-07-24",
+          "income" : 0,
+          "spend" : 1099
+        },
+        {
+          "change" : 0,
+          "close" : 3638306,
+          "date" : "2026-07-25",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -17954,
+          "close" : 3620352,
+          "date" : "2026-07-26",
+          "income" : 0,
+          "spend" : 17954
+        },
+        {
+          "change" : 0,
+          "close" : 3620352,
+          "date" : "2026-07-27",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 3620352,
+          "date" : "2026-07-28",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -11280,
+          "close" : 3609072,
+          "date" : "2026-07-29",
+          "income" : 0,
+          "spend" : 11280
+        },
+        {
+          "change" : -9588,
+          "close" : 3599484,
+          "date" : "2026-07-30",
+          "income" : 0,
+          "spend" : 9588
+        },
+        {
+          "change" : 0,
+          "close" : 3599484,
+          "date" : "2026-07-31",
+          "income" : 0,
+          "spend" : 0
+        }
+      ],
+      "id" : "2026-07",
+      "income" : 650000,
+      "label" : "July",
+      "netWorth" : 3599484,
+      "priorWorth" : 3674546,
+      "saved" : -75062,
+      "spent" : 725062,
+      "transactions" : [
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -12032,
+          "category" : "Groceries",
+          "date" : "2026-07-01",
+          "merchant" : "Whole Foods Market",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -170000,
+          "category" : "Housing",
+          "date" : "2026-07-01",
+          "merchant" : "Parkside Apartments",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : 325000,
+          "category" : "Income",
+          "date" : "2026-07-01",
+          "merchant" : "Northstar Studio",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -7708,
+          "category" : "Dining",
+          "date" : "2026-07-02",
+          "merchant" : "Sunday Table",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -13200,
+          "category" : "Transport",
+          "date" : "2026-07-03",
+          "merchant" : "Metro Transit",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -6500,
+          "category" : "Utilities",
+          "date" : "2026-07-05",
+          "merchant" : "City Fiber",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -11750,
+          "category" : "Dining",
+          "date" : "2026-07-07",
+          "merchant" : "Market Square Grill",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -14946,
+          "category" : "Groceries",
+          "date" : "2026-07-07",
+          "merchant" : "Trader Joe’s",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -4500,
+          "category" : "Health",
+          "date" : "2026-07-07",
+          "merchant" : "Movement Club",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -9024,
+          "category" : "Dining",
+          "date" : "2026-07-12",
+          "merchant" : "Sora Kitchen",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -21620,
+          "category" : "Shopping",
+          "date" : "2026-07-12",
+          "merchant" : "Bookshop",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -1299,
+          "category" : "Subscriptions",
+          "date" : "2026-07-12",
+          "merchant" : "Spotify",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -13348,
+          "category" : "Groceries",
+          "date" : "2026-07-13",
+          "merchant" : "Fresh Market",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : 325000,
+          "category" : "Income",
+          "date" : "2026-07-15",
+          "merchant" : "Northstar Studio",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -349000,
+          "category" : "Travel",
+          "date" : "2026-07-16",
+          "merchant" : "Alpine Lodge",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -7050,
+          "category" : "Dining",
+          "date" : "2026-07-17",
+          "merchant" : "Juniper Café",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -23003,
+          "category" : "Utilities",
+          "date" : "2026-07-17",
+          "merchant" : "City Electric",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -13442,
+          "category" : "Transport",
+          "date" : "2026-07-18",
+          "merchant" : "Shell",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -1549,
+          "category" : "Subscriptions",
+          "date" : "2026-07-20",
+          "merchant" : "Netflix",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -5170,
+          "category" : "Health",
+          "date" : "2026-07-21",
+          "merchant" : "Neighborhood Pharmacy",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -1099,
+          "category" : "Subscriptions",
+          "date" : "2026-07-24",
+          "merchant" : "Apple TV+",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -17954,
+          "category" : "Groceries",
+          "date" : "2026-07-26",
+          "merchant" : "Corner Market",
+          "transfer" : false
+        },
+        {
+          "account" : "High-Yield Savings",
+          "amount" : 125000,
+          "category" : "Transfer",
+          "date" : "2026-07-26",
+          "merchant" : "Everyday Checking",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -125000,
+          "category" : "Transfer",
+          "date" : "2026-07-26",
+          "merchant" : "High-Yield Savings",
+          "transfer" : true
+        },
+        {
+          "account" : "Investment Portfolio",
+          "amount" : 90000,
+          "category" : "Transfer",
+          "date" : "2026-07-27",
+          "merchant" : "Everyday Checking",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -90000,
+          "category" : "Transfer",
+          "date" : "2026-07-27",
+          "merchant" : "Investment Portfolio",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : 481821,
+          "category" : "Credit Card Payment",
+          "date" : "2026-07-28",
+          "merchant" : "Everyday Checking",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -481821,
+          "category" : "Credit Card Payment",
+          "date" : "2026-07-28",
+          "merchant" : "Everyday Cash Card",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -11280,
+          "category" : "Shopping",
+          "date" : "2026-07-29",
+          "merchant" : "Uniqlo",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -9588,
+          "category" : "Dining",
+          "date" : "2026-07-30",
+          "merchant" : "Little Italy",
+          "transfer" : false
+        }
+      ],
+      "year" : 2026
+    },
+    {
+      "categories" : [
+        {
+          "name" : "Housing",
+          "spent" : 170000
+        },
+        {
+          "name" : "Groceries",
+          "spent" : 63860
+        },
+        {
+          "name" : "Dining",
+          "spent" : 49440
+        },
+        {
+          "name" : "Shopping",
+          "spent" : 36050
+        },
+        {
+          "name" : "Utilities",
+          "spent" : 29203
+        },
+        {
+          "name" : "Transport",
+          "spent" : 27929
+        },
+        {
+          "name" : "Health",
+          "spent" : 10165
+        },
+        {
+          "name" : "Subscriptions",
+          "spent" : 3947
+        }
+      ],
+      "days" : [
+        {
+          "change" : 155000,
+          "close" : 3754484,
+          "date" : "2026-08-01",
+          "income" : 325000,
+          "spend" : 170000
+        },
+        {
+          "change" : 0,
+          "close" : 3754484,
+          "date" : "2026-08-02",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -13200,
+          "close" : 3741284,
+          "date" : "2026-08-03",
+          "income" : 0,
+          "spend" : 13200
+        },
+        {
+          "change" : -13184,
+          "close" : 3728100,
+          "date" : "2026-08-04",
+          "income" : 0,
+          "spend" : 13184
+        },
+        {
+          "change" : -14946,
+          "close" : 3713154,
+          "date" : "2026-08-05",
+          "income" : 0,
+          "spend" : 14946
+        },
+        {
+          "change" : 0,
+          "close" : 3713154,
+          "date" : "2026-08-06",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -4500,
+          "close" : 3708654,
+          "date" : "2026-08-07",
+          "income" : 0,
+          "spend" : 4500
+        },
+        {
+          "change" : 0,
+          "close" : 3708654,
+          "date" : "2026-08-08",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 3708654,
+          "date" : "2026-08-09",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -29252,
+          "close" : 3679402,
+          "date" : "2026-08-10",
+          "income" : 0,
+          "spend" : 29252
+        },
+        {
+          "change" : 0,
+          "close" : 3679402,
+          "date" : "2026-08-11",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -1299,
+          "close" : 3678103,
+          "date" : "2026-08-12",
+          "income" : 0,
+          "spend" : 1299
+        },
+        {
+          "change" : 0,
+          "close" : 3678103,
+          "date" : "2026-08-13",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 3678103,
+          "date" : "2026-08-14",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 291422,
+          "close" : 3969525,
+          "date" : "2026-08-15",
+          "income" : 325000,
+          "spend" : 33578
+        },
+        {
+          "change" : -14626,
+          "close" : 3954899,
+          "date" : "2026-08-16",
+          "income" : 0,
+          "spend" : 14626
+        },
+        {
+          "change" : -22703,
+          "close" : 3932196,
+          "date" : "2026-08-17",
+          "income" : 0,
+          "spend" : 22703
+        },
+        {
+          "change" : -5665,
+          "close" : 3926531,
+          "date" : "2026-08-18",
+          "income" : 0,
+          "spend" : 5665
+        },
+        {
+          "change" : 0,
+          "close" : 3926531,
+          "date" : "2026-08-19",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -9274,
+          "close" : 3917257,
+          "date" : "2026-08-20",
+          "income" : 0,
+          "spend" : 9274
+        },
+        {
+          "change" : -14729,
+          "close" : 3902528,
+          "date" : "2026-08-21",
+          "income" : 0,
+          "spend" : 14729
+        },
+        {
+          "change" : 0,
+          "close" : 3902528,
+          "date" : "2026-08-22",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 3902528,
+          "date" : "2026-08-23",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -1099,
+          "close" : 3901429,
+          "date" : "2026-08-24",
+          "income" : 0,
+          "spend" : 1099
+        },
+        {
+          "change" : 0,
+          "close" : 3901429,
+          "date" : "2026-08-25",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -12360,
+          "close" : 3889069,
+          "date" : "2026-08-26",
+          "income" : 0,
+          "spend" : 12360
+        },
+        {
+          "change" : -10506,
+          "close" : 3878563,
+          "date" : "2026-08-27",
+          "income" : 0,
+          "spend" : 10506
+        },
+        {
+          "change" : 0,
+          "close" : 3878563,
+          "date" : "2026-08-28",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -19673,
+          "close" : 3858890,
+          "date" : "2026-08-29",
+          "income" : 0,
+          "spend" : 19673
+        },
+        {
+          "change" : 0,
+          "close" : 3858890,
+          "date" : "2026-08-30",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 3858890,
+          "date" : "2026-08-31",
+          "income" : 0,
+          "spend" : 0
+        }
+      ],
+      "id" : "2026-08",
+      "income" : 650000,
+      "label" : "August",
+      "netWorth" : 3858890,
+      "priorWorth" : 3599484,
+      "saved" : 259406,
+      "spent" : 390594,
+      "transactions" : [
+        {
+          "account" : "Everyday Checking",
+          "amount" : -170000,
+          "category" : "Housing",
+          "date" : "2026-08-01",
+          "merchant" : "Parkside Apartments",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : 325000,
+          "category" : "Income",
+          "date" : "2026-08-01",
+          "merchant" : "Northstar Studio",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -13200,
+          "category" : "Transport",
+          "date" : "2026-08-03",
+          "merchant" : "Metro Transit",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -13184,
+          "category" : "Groceries",
+          "date" : "2026-08-04",
+          "merchant" : "Corner Market",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -8446,
+          "category" : "Dining",
+          "date" : "2026-08-05",
+          "merchant" : "Juniper Café",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -6500,
+          "category" : "Utilities",
+          "date" : "2026-08-05",
+          "merchant" : "City Fiber",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -4500,
+          "category" : "Health",
+          "date" : "2026-08-07",
+          "merchant" : "Movement Club",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -12875,
+          "category" : "Dining",
+          "date" : "2026-08-10",
+          "merchant" : "Little Italy",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -16377,
+          "category" : "Groceries",
+          "date" : "2026-08-10",
+          "merchant" : "Whole Foods Market",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -1299,
+          "category" : "Subscriptions",
+          "date" : "2026-08-12",
+          "merchant" : "Spotify",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -9888,
+          "category" : "Dining",
+          "date" : "2026-08-15",
+          "merchant" : "Sunday Table",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : 325000,
+          "category" : "Income",
+          "date" : "2026-08-15",
+          "merchant" : "Northstar Studio",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -23690,
+          "category" : "Shopping",
+          "date" : "2026-08-15",
+          "merchant" : "REI",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -14626,
+          "category" : "Groceries",
+          "date" : "2026-08-16",
+          "merchant" : "Trader Joe’s",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -22703,
+          "category" : "Utilities",
+          "date" : "2026-08-17",
+          "merchant" : "City Electric",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -5665,
+          "category" : "Health",
+          "date" : "2026-08-18",
+          "merchant" : "Neighborhood Pharmacy",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -7725,
+          "category" : "Dining",
+          "date" : "2026-08-20",
+          "merchant" : "Market Square Grill",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -1549,
+          "category" : "Subscriptions",
+          "date" : "2026-08-20",
+          "merchant" : "Netflix",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -14729,
+          "category" : "Transport",
+          "date" : "2026-08-21",
+          "merchant" : "Shell",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -1099,
+          "category" : "Subscriptions",
+          "date" : "2026-08-24",
+          "merchant" : "Apple TV+",
+          "transfer" : false
+        },
+        {
+          "account" : "High-Yield Savings",
+          "amount" : 125000,
+          "category" : "Transfer",
+          "date" : "2026-08-26",
+          "merchant" : "Everyday Checking",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -125000,
+          "category" : "Transfer",
+          "date" : "2026-08-26",
+          "merchant" : "High-Yield Savings",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -12360,
+          "category" : "Shopping",
+          "date" : "2026-08-26",
+          "merchant" : "Bookshop",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -10506,
+          "category" : "Dining",
+          "date" : "2026-08-27",
+          "merchant" : "Sora Kitchen",
+          "transfer" : false
+        },
+        {
+          "account" : "Investment Portfolio",
+          "amount" : 90000,
+          "category" : "Transfer",
+          "date" : "2026-08-27",
+          "merchant" : "Everyday Checking",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -90000,
+          "category" : "Transfer",
+          "date" : "2026-08-27",
+          "merchant" : "Investment Portfolio",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : 148353,
+          "category" : "Credit Card Payment",
+          "date" : "2026-08-28",
+          "merchant" : "Everyday Checking",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -148353,
+          "category" : "Credit Card Payment",
+          "date" : "2026-08-28",
+          "merchant" : "Everyday Cash Card",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -19673,
+          "category" : "Groceries",
+          "date" : "2026-08-29",
+          "merchant" : "Fresh Market",
+          "transfer" : false
+        }
+      ],
+      "year" : 2026
+    },
+    {
+      "categories" : [
+        {
+          "name" : "Housing",
+          "spent" : 170000
+        },
+        {
+          "name" : "Groceries",
+          "spent" : 60140
+        },
+        {
+          "name" : "Dining",
+          "spent" : 46560
+        },
+        {
+          "name" : "Shopping",
+          "spent" : 33950
+        },
+        {
+          "name" : "Utilities",
+          "spent" : 28903
+        },
+        {
+          "name" : "Transport",
+          "spent" : 27071
+        },
+        {
+          "name" : "Health",
+          "spent" : 9835
+        },
+        {
+          "name" : "Subscriptions",
+          "spent" : 3947
+        }
+      ],
+      "days" : [
+        {
+          "change" : 155000,
+          "close" : 4013890,
+          "date" : "2026-09-01",
+          "income" : 325000,
+          "spend" : 170000
+        },
+        {
+          "change" : 0,
+          "close" : 4013890,
+          "date" : "2026-09-02",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -25616,
+          "close" : 3988274,
+          "date" : "2026-09-03",
+          "income" : 0,
+          "spend" : 25616
+        },
+        {
+          "change" : -7954,
+          "close" : 3980320,
+          "date" : "2026-09-04",
+          "income" : 0,
+          "spend" : 7954
+        },
+        {
+          "change" : -6500,
+          "close" : 3973820,
+          "date" : "2026-09-05",
+          "income" : 0,
+          "spend" : 6500
+        },
+        {
+          "change" : 0,
+          "close" : 3973820,
+          "date" : "2026-09-06",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -4500,
+          "close" : 3969320,
+          "date" : "2026-09-07",
+          "income" : 0,
+          "spend" : 4500
+        },
+        {
+          "change" : 0,
+          "close" : 3969320,
+          "date" : "2026-09-08",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -27548,
+          "close" : 3941772,
+          "date" : "2026-09-09",
+          "income" : 0,
+          "spend" : 27548
+        },
+        {
+          "change" : 0,
+          "close" : 3941772,
+          "date" : "2026-09-10",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 3941772,
+          "date" : "2026-09-11",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -1299,
+          "close" : 3940473,
+          "date" : "2026-09-12",
+          "income" : 0,
+          "spend" : 1299
+        },
+        {
+          "change" : 0,
+          "close" : 3940473,
+          "date" : "2026-09-13",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -31622,
+          "close" : 3908851,
+          "date" : "2026-09-14",
+          "income" : 0,
+          "spend" : 31622
+        },
+        {
+          "change" : 311226,
+          "close" : 4220077,
+          "date" : "2026-09-15",
+          "income" : 325000,
+          "spend" : 13774
+        },
+        {
+          "change" : 180000,
+          "close" : 4400077,
+          "date" : "2026-09-16",
+          "income" : 180000,
+          "spend" : 0
+        },
+        {
+          "change" : -22403,
+          "close" : 4377674,
+          "date" : "2026-09-17",
+          "income" : 0,
+          "spend" : 22403
+        },
+        {
+          "change" : 0,
+          "close" : 4377674,
+          "date" : "2026-09-18",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -12610,
+          "close" : 4365064,
+          "date" : "2026-09-19",
+          "income" : 0,
+          "spend" : 12610
+        },
+        {
+          "change" : -15420,
+          "close" : 4349644,
+          "date" : "2026-09-20",
+          "income" : 0,
+          "spend" : 15420
+        },
+        {
+          "change" : 0,
+          "close" : 4349644,
+          "date" : "2026-09-21",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 4349644,
+          "date" : "2026-09-22",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 4349644,
+          "date" : "2026-09-23",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -1099,
+          "close" : 4348545,
+          "date" : "2026-09-24",
+          "income" : 0,
+          "spend" : 1099
+        },
+        {
+          "change" : 0,
+          "close" : 4348545,
+          "date" : "2026-09-25",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 4348545,
+          "date" : "2026-09-26",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -11640,
+          "close" : 4336905,
+          "date" : "2026-09-27",
+          "income" : 0,
+          "spend" : 11640
+        },
+        {
+          "change" : -28421,
+          "close" : 4308484,
+          "date" : "2026-09-28",
+          "income" : 0,
+          "spend" : 28421
+        },
+        {
+          "change" : 0,
+          "close" : 4308484,
+          "date" : "2026-09-29",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 4308484,
+          "date" : "2026-09-30",
+          "income" : 0,
+          "spend" : 0
+        }
+      ],
+      "id" : "2026-09",
+      "income" : 830000,
+      "label" : "September",
+      "netWorth" : 4308484,
+      "priorWorth" : 3858890,
+      "saved" : 449594,
+      "spent" : 380406,
+      "transactions" : [
+        {
+          "account" : "Everyday Checking",
+          "amount" : -170000,
+          "category" : "Housing",
+          "date" : "2026-09-01",
+          "merchant" : "Parkside Apartments",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : 325000,
+          "category" : "Income",
+          "date" : "2026-09-01",
+          "merchant" : "Northstar Studio",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -12416,
+          "category" : "Groceries",
+          "date" : "2026-09-03",
+          "merchant" : "Fresh Market",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -13200,
+          "category" : "Transport",
+          "date" : "2026-09-03",
+          "merchant" : "Metro Transit",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -7954,
+          "category" : "Dining",
+          "date" : "2026-09-04",
+          "merchant" : "Market Square Grill",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -6500,
+          "category" : "Utilities",
+          "date" : "2026-09-05",
+          "merchant" : "City Fiber",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -4500,
+          "category" : "Health",
+          "date" : "2026-09-07",
+          "merchant" : "Movement Club",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -12125,
+          "category" : "Dining",
+          "date" : "2026-09-09",
+          "merchant" : "Sora Kitchen",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -15423,
+          "category" : "Groceries",
+          "date" : "2026-09-09",
+          "merchant" : "Corner Market",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -1299,
+          "category" : "Subscriptions",
+          "date" : "2026-09-12",
+          "merchant" : "Spotify",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -9312,
+          "category" : "Dining",
+          "date" : "2026-09-14",
+          "merchant" : "Juniper Café",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -22310,
+          "category" : "Shopping",
+          "date" : "2026-09-14",
+          "merchant" : "Everlane",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -13774,
+          "category" : "Groceries",
+          "date" : "2026-09-15",
+          "merchant" : "Whole Foods Market",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : 325000,
+          "category" : "Income",
+          "date" : "2026-09-15",
+          "merchant" : "Northstar Studio",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : 180000,
+          "category" : "Income",
+          "date" : "2026-09-16",
+          "merchant" : "Northstar Studio · Bonus",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -22403,
+          "category" : "Utilities",
+          "date" : "2026-09-17",
+          "merchant" : "City Electric",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -7275,
+          "category" : "Dining",
+          "date" : "2026-09-19",
+          "merchant" : "Little Italy",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -5335,
+          "category" : "Health",
+          "date" : "2026-09-19",
+          "merchant" : "Neighborhood Pharmacy",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -13871,
+          "category" : "Transport",
+          "date" : "2026-09-20",
+          "merchant" : "Shell",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -1549,
+          "category" : "Subscriptions",
+          "date" : "2026-09-20",
+          "merchant" : "Netflix",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -1099,
+          "category" : "Subscriptions",
+          "date" : "2026-09-24",
+          "merchant" : "Apple TV+",
+          "transfer" : false
+        },
+        {
+          "account" : "High-Yield Savings",
+          "amount" : 125000,
+          "category" : "Transfer",
+          "date" : "2026-09-26",
+          "merchant" : "Everyday Checking",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -125000,
+          "category" : "Transfer",
+          "date" : "2026-09-26",
+          "merchant" : "High-Yield Savings",
+          "transfer" : true
+        },
+        {
+          "account" : "Investment Portfolio",
+          "amount" : 90000,
+          "category" : "Transfer",
+          "date" : "2026-09-27",
+          "merchant" : "Everyday Checking",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -90000,
+          "category" : "Transfer",
+          "date" : "2026-09-27",
+          "merchant" : "Investment Portfolio",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -11640,
+          "category" : "Shopping",
+          "date" : "2026-09-27",
+          "merchant" : "REI",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : 130047,
+          "category" : "Credit Card Payment",
+          "date" : "2026-09-28",
+          "merchant" : "Everyday Checking",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -130047,
+          "category" : "Credit Card Payment",
+          "date" : "2026-09-28",
+          "merchant" : "Everyday Cash Card",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -9894,
+          "category" : "Dining",
+          "date" : "2026-09-28",
+          "merchant" : "Sunday Table",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -18527,
+          "category" : "Groceries",
+          "date" : "2026-09-28",
+          "merchant" : "Trader Joe’s",
+          "transfer" : false
+        }
+      ],
+      "year" : 2026
+    },
+    {
+      "categories" : [
+        {
+          "name" : "Housing",
+          "spent" : 170000
+        },
+        {
+          "name" : "Groceries",
+          "spent" : 66960
+        },
+        {
+          "name" : "Dining",
+          "spent" : 51840
+        },
+        {
+          "name" : "Shopping",
+          "spent" : 37800
+        },
+        {
+          "name" : "Transport",
+          "spent" : 28644
+        },
+        {
+          "name" : "Utilities",
+          "spent" : 28603
+        },
+        {
+          "name" : "Health",
+          "spent" : 10440
+        },
+        {
+          "name" : "Subscriptions",
+          "spent" : 4197
+        }
+      ],
+      "days" : [
+        {
+          "change" : 155000,
+          "close" : 4463484,
+          "date" : "2026-10-01",
+          "income" : 325000,
+          "spend" : 170000
+        },
+        {
+          "change" : -13824,
+          "close" : 4449660,
+          "date" : "2026-10-02",
+          "income" : 0,
+          "spend" : 13824
+        },
+        {
+          "change" : -22056,
+          "close" : 4427604,
+          "date" : "2026-10-03",
+          "income" : 0,
+          "spend" : 22056
+        },
+        {
+          "change" : 0,
+          "close" : 4427604,
+          "date" : "2026-10-04",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -6500,
+          "close" : 4421104,
+          "date" : "2026-10-05",
+          "income" : 0,
+          "spend" : 6500
+        },
+        {
+          "change" : 0,
+          "close" : 4421104,
+          "date" : "2026-10-06",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -4500,
+          "close" : 4416604,
+          "date" : "2026-10-07",
+          "income" : 0,
+          "spend" : 4500
+        },
+        {
+          "change" : -30672,
+          "close" : 4385932,
+          "date" : "2026-10-08",
+          "income" : 0,
+          "spend" : 30672
+        },
+        {
+          "change" : 0,
+          "close" : 4385932,
+          "date" : "2026-10-09",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 4385932,
+          "date" : "2026-10-10",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 4385932,
+          "date" : "2026-10-11",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -1299,
+          "close" : 4384633,
+          "date" : "2026-10-12",
+          "income" : 0,
+          "spend" : 1299
+        },
+        {
+          "change" : -35208,
+          "close" : 4349425,
+          "date" : "2026-10-13",
+          "income" : 0,
+          "spend" : 35208
+        },
+        {
+          "change" : -15336,
+          "close" : 4334089,
+          "date" : "2026-10-14",
+          "income" : 0,
+          "spend" : 15336
+        },
+        {
+          "change" : 325000,
+          "close" : 4659089,
+          "date" : "2026-10-15",
+          "income" : 325000,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 4659089,
+          "date" : "2026-10-16",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -22103,
+          "close" : 4636986,
+          "date" : "2026-10-17",
+          "income" : 0,
+          "spend" : 22103
+        },
+        {
+          "change" : -8100,
+          "close" : 4628886,
+          "date" : "2026-10-18",
+          "income" : 0,
+          "spend" : 8100
+        },
+        {
+          "change" : -15444,
+          "close" : 4613442,
+          "date" : "2026-10-19",
+          "income" : 0,
+          "spend" : 15444
+        },
+        {
+          "change" : -7739,
+          "close" : 4605703,
+          "date" : "2026-10-20",
+          "income" : 0,
+          "spend" : 7739
+        },
+        {
+          "change" : 0,
+          "close" : 4605703,
+          "date" : "2026-10-21",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 4605703,
+          "date" : "2026-10-22",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 4605703,
+          "date" : "2026-10-23",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -1099,
+          "close" : 4604604,
+          "date" : "2026-10-24",
+          "income" : 0,
+          "spend" : 1099
+        },
+        {
+          "change" : 0,
+          "close" : 4604604,
+          "date" : "2026-10-25",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 4604604,
+          "date" : "2026-10-26",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -20628,
+          "close" : 4583976,
+          "date" : "2026-10-27",
+          "income" : 0,
+          "spend" : 20628
+        },
+        {
+          "change" : -12960,
+          "close" : 4571016,
+          "date" : "2026-10-28",
+          "income" : 0,
+          "spend" : 12960
+        },
+        {
+          "change" : -11016,
+          "close" : 4560000,
+          "date" : "2026-10-29",
+          "income" : 0,
+          "spend" : 11016
+        },
+        {
+          "change" : 0,
+          "close" : 4560000,
+          "date" : "2026-10-30",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 4560000,
+          "date" : "2026-10-31",
+          "income" : 0,
+          "spend" : 0
+        }
+      ],
+      "id" : "2026-10",
+      "income" : 650000,
+      "label" : "October",
+      "netWorth" : 4560000,
+      "priorWorth" : 4308484,
+      "saved" : 251516,
+      "spent" : 398484,
+      "transactions" : [
+        {
+          "account" : "Everyday Checking",
+          "amount" : -170000,
+          "category" : "Housing",
+          "date" : "2026-10-01",
+          "merchant" : "Parkside Apartments",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : 325000,
+          "category" : "Income",
+          "date" : "2026-10-01",
+          "merchant" : "Northstar Studio",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -13824,
+          "category" : "Groceries",
+          "date" : "2026-10-02",
+          "merchant" : "Trader Joe’s",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -8856,
+          "category" : "Dining",
+          "date" : "2026-10-03",
+          "merchant" : "Little Italy",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -13200,
+          "category" : "Transport",
+          "date" : "2026-10-03",
+          "merchant" : "Metro Transit",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -6500,
+          "category" : "Utilities",
+          "date" : "2026-10-05",
+          "merchant" : "City Fiber",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -4500,
+          "category" : "Health",
+          "date" : "2026-10-07",
+          "merchant" : "Movement Club",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -13500,
+          "category" : "Dining",
+          "date" : "2026-10-08",
+          "merchant" : "Sunday Table",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -17172,
+          "category" : "Groceries",
+          "date" : "2026-10-08",
+          "merchant" : "Fresh Market",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -1299,
+          "category" : "Subscriptions",
+          "date" : "2026-10-12",
+          "merchant" : "Spotify",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -10368,
+          "category" : "Dining",
+          "date" : "2026-10-13",
+          "merchant" : "Market Square Grill",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -24840,
+          "category" : "Shopping",
+          "date" : "2026-10-13",
+          "merchant" : "Field Notes",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -15336,
+          "category" : "Groceries",
+          "date" : "2026-10-14",
+          "merchant" : "Corner Market",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : 325000,
+          "category" : "Income",
+          "date" : "2026-10-15",
+          "merchant" : "Northstar Studio",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -22103,
+          "category" : "Utilities",
+          "date" : "2026-10-17",
+          "merchant" : "City Electric",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -8100,
+          "category" : "Dining",
+          "date" : "2026-10-18",
+          "merchant" : "Sora Kitchen",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -15444,
+          "category" : "Transport",
+          "date" : "2026-10-19",
+          "merchant" : "Shell",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -1799,
+          "category" : "Subscriptions",
+          "date" : "2026-10-20",
+          "merchant" : "Netflix",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -5940,
+          "category" : "Health",
+          "date" : "2026-10-20",
+          "merchant" : "Neighborhood Pharmacy",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -1099,
+          "category" : "Subscriptions",
+          "date" : "2026-10-24",
+          "merchant" : "Apple TV+",
+          "transfer" : false
+        },
+        {
+          "account" : "High-Yield Savings",
+          "amount" : 125000,
+          "category" : "Transfer",
+          "date" : "2026-10-26",
+          "merchant" : "Everyday Checking",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -125000,
+          "category" : "Transfer",
+          "date" : "2026-10-26",
+          "merchant" : "High-Yield Savings",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -20628,
+          "category" : "Groceries",
+          "date" : "2026-10-27",
+          "merchant" : "Whole Foods Market",
+          "transfer" : false
+        },
+        {
+          "account" : "Investment Portfolio",
+          "amount" : 90000,
+          "category" : "Transfer",
+          "date" : "2026-10-27",
+          "merchant" : "Everyday Checking",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -90000,
+          "category" : "Transfer",
+          "date" : "2026-10-27",
+          "merchant" : "Investment Portfolio",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : 152265,
+          "category" : "Credit Card Payment",
+          "date" : "2026-10-28",
+          "merchant" : "Everyday Checking",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -152265,
+          "category" : "Credit Card Payment",
+          "date" : "2026-10-28",
+          "merchant" : "Everyday Cash Card",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -12960,
+          "category" : "Shopping",
+          "date" : "2026-10-28",
+          "merchant" : "Everlane",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -11016,
+          "category" : "Dining",
+          "date" : "2026-10-29",
+          "merchant" : "Juniper Café",
+          "transfer" : false
+        }
+      ],
+      "year" : 2026
+    },
+    {
+      "categories" : [
+        {
+          "name" : "Housing",
+          "spent" : 170000
+        },
+        {
+          "name" : "Groceries",
+          "spent" : 62000
+        },
+        {
+          "name" : "Dining",
+          "spent" : 48000
+        },
+        {
+          "name" : "Shopping",
+          "spent" : 35000
+        },
+        {
+          "name" : "Utilities",
+          "spent" : 28303
+        },
+        {
+          "name" : "Transport",
+          "spent" : 27500
+        },
+        {
+          "name" : "Health",
+          "spent" : 10000
+        },
+        {
+          "name" : "Subscriptions",
+          "spent" : 4197
+        }
+      ],
+      "days" : [
+        {
+          "change" : 142200,
+          "close" : 4702200,
+          "date" : "2026-11-01",
+          "income" : 325000,
+          "spend" : 182800
+        },
+        {
+          "change" : -8200,
+          "close" : 4694000,
+          "date" : "2026-11-02",
+          "income" : 0,
+          "spend" : 8200
+        },
+        {
+          "change" : -13200,
+          "close" : 4680800,
+          "date" : "2026-11-03",
+          "income" : 0,
+          "spend" : 13200
+        },
+        {
+          "change" : 0,
+          "close" : 4680800,
+          "date" : "2026-11-04",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -6500,
+          "close" : 4674300,
+          "date" : "2026-11-05",
+          "income" : 0,
+          "spend" : 6500
+        },
+        {
+          "change" : 0,
+          "close" : 4674300,
+          "date" : "2026-11-06",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -32900,
+          "close" : 4641400,
+          "date" : "2026-11-07",
+          "income" : 0,
+          "spend" : 32900
+        },
+        {
+          "change" : 0,
+          "close" : 4641400,
+          "date" : "2026-11-08",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 4641400,
+          "date" : "2026-11-09",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 4641400,
+          "date" : "2026-11-10",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 4641400,
+          "date" : "2026-11-11",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -33899,
+          "close" : 4607501,
+          "date" : "2026-11-12",
+          "income" : 0,
+          "spend" : 33899
+        },
+        {
+          "change" : -14200,
+          "close" : 4593301,
+          "date" : "2026-11-13",
+          "income" : 0,
+          "spend" : 14200
+        },
+        {
+          "change" : 0,
+          "close" : 4593301,
+          "date" : "2026-11-14",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 325000,
+          "close" : 4918301,
+          "date" : "2026-11-15",
+          "income" : 325000,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 4918301,
+          "date" : "2026-11-16",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -29303,
+          "close" : 4888998,
+          "date" : "2026-11-17",
+          "income" : 0,
+          "spend" : 29303
+        },
+        {
+          "change" : -14300,
+          "close" : 4874698,
+          "date" : "2026-11-18",
+          "income" : 0,
+          "spend" : 14300
+        },
+        {
+          "change" : 0,
+          "close" : 4874698,
+          "date" : "2026-11-19",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -1799,
+          "close" : 4872899,
+          "date" : "2026-11-20",
+          "income" : 0,
+          "spend" : 1799
+        },
+        {
+          "change" : -5500,
+          "close" : 4867399,
+          "date" : "2026-11-21",
+          "income" : 0,
+          "spend" : 5500
+        },
+        {
+          "change" : 0,
+          "close" : 4867399,
+          "date" : "2026-11-22",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 4867399,
+          "date" : "2026-11-23",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -1099,
+          "close" : 4866300,
+          "date" : "2026-11-24",
+          "income" : 0,
+          "spend" : 1099
+        },
+        {
+          "change" : 0,
+          "close" : 4866300,
+          "date" : "2026-11-25",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -19100,
+          "close" : 4847200,
+          "date" : "2026-11-26",
+          "income" : 0,
+          "spend" : 19100
+        },
+        {
+          "change" : 0,
+          "close" : 4847200,
+          "date" : "2026-11-27",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : 0,
+          "close" : 4847200,
+          "date" : "2026-11-28",
+          "income" : 0,
+          "spend" : 0
+        },
+        {
+          "change" : -12000,
+          "close" : 4835200,
+          "date" : "2026-11-29",
+          "income" : 0,
+          "spend" : 12000
+        },
+        {
+          "change" : -10200,
+          "close" : 4825000,
+          "date" : "2026-11-30",
+          "income" : 0,
+          "spend" : 10200
+        }
+      ],
+      "id" : "2026-11",
+      "income" : 650000,
+      "label" : "November",
+      "netWorth" : 4825000,
+      "priorWorth" : 4560000,
+      "saved" : 265000,
+      "spent" : 385000,
+      "transactions" : [
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -12800,
+          "category" : "Groceries",
+          "date" : "2026-11-01",
+          "merchant" : "Whole Foods Market",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -170000,
+          "category" : "Housing",
+          "date" : "2026-11-01",
+          "merchant" : "Parkside Apartments",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : 325000,
+          "category" : "Income",
+          "date" : "2026-11-01",
+          "merchant" : "Northstar Studio",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -8200,
+          "category" : "Dining",
+          "date" : "2026-11-02",
+          "merchant" : "Sora Kitchen",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -13200,
+          "category" : "Transport",
+          "date" : "2026-11-03",
+          "merchant" : "Metro Transit",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -6500,
+          "category" : "Utilities",
+          "date" : "2026-11-05",
+          "merchant" : "City Fiber",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -12500,
+          "category" : "Dining",
+          "date" : "2026-11-07",
+          "merchant" : "Juniper Café",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -15900,
+          "category" : "Groceries",
+          "date" : "2026-11-07",
+          "merchant" : "Trader Joe’s",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -4500,
+          "category" : "Health",
+          "date" : "2026-11-07",
+          "merchant" : "Movement Club",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -9600,
+          "category" : "Dining",
+          "date" : "2026-11-12",
+          "merchant" : "Little Italy",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -23000,
+          "category" : "Shopping",
+          "date" : "2026-11-12",
+          "merchant" : "Uniqlo",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -1299,
+          "category" : "Subscriptions",
+          "date" : "2026-11-12",
+          "merchant" : "Spotify",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -14200,
+          "category" : "Groceries",
+          "date" : "2026-11-13",
+          "merchant" : "Fresh Market",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : 325000,
+          "category" : "Income",
+          "date" : "2026-11-15",
+          "merchant" : "Northstar Studio",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -7500,
+          "category" : "Dining",
+          "date" : "2026-11-17",
+          "merchant" : "Sunday Table",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -21803,
+          "category" : "Utilities",
+          "date" : "2026-11-17",
+          "merchant" : "City Electric",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -14300,
+          "category" : "Transport",
+          "date" : "2026-11-18",
+          "merchant" : "Shell",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -1799,
+          "category" : "Subscriptions",
+          "date" : "2026-11-20",
+          "merchant" : "Netflix",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -5500,
+          "category" : "Health",
+          "date" : "2026-11-21",
+          "merchant" : "Neighborhood Pharmacy",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -1099,
+          "category" : "Subscriptions",
+          "date" : "2026-11-24",
+          "merchant" : "Apple TV+",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -19100,
+          "category" : "Groceries",
+          "date" : "2026-11-26",
+          "merchant" : "Corner Market",
+          "transfer" : false
+        },
+        {
+          "account" : "High-Yield Savings",
+          "amount" : 125000,
+          "category" : "Transfer",
+          "date" : "2026-11-26",
+          "merchant" : "Everyday Checking",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -125000,
+          "category" : "Transfer",
+          "date" : "2026-11-26",
+          "merchant" : "High-Yield Savings",
+          "transfer" : true
+        },
+        {
+          "account" : "Investment Portfolio",
+          "amount" : 90000,
+          "category" : "Transfer",
+          "date" : "2026-11-27",
+          "merchant" : "Everyday Checking",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -90000,
+          "category" : "Transfer",
+          "date" : "2026-11-27",
+          "merchant" : "Investment Portfolio",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : 141297,
+          "category" : "Credit Card Payment",
+          "date" : "2026-11-28",
+          "merchant" : "Everyday Checking",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Checking",
+          "amount" : -141297,
+          "category" : "Credit Card Payment",
+          "date" : "2026-11-28",
+          "merchant" : "Everyday Cash Card",
+          "transfer" : true
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -12000,
+          "category" : "Shopping",
+          "date" : "2026-11-29",
+          "merchant" : "Field Notes",
+          "transfer" : false
+        },
+        {
+          "account" : "Everyday Cash Card",
+          "amount" : -10200,
+          "category" : "Dining",
+          "date" : "2026-11-30",
+          "merchant" : "Market Square Grill",
+          "transfer" : false
+        }
+      ],
+      "year" : 2026
+    }
+  ]
+}</script>
+<script>
+(()=>{
+function makeFlow(host, onSelect) {
+  const palette = {
+    Housing: '#853f57', Groceries: '#d48660', Dining: '#bd983e', Shopping: '#b48698',
+    Other: '#92967a', Saved: '#59776e', Drawdown: '#916145', Income: '#75606a', Spent: '#8d6171'
+  };
+  const largeCategories = ['Housing', 'Groceries', 'Dining', 'Shopping'];
+  const ns = 'http://www.w3.org/2000/svg';
+  const money = cents => new Intl.NumberFormat('en-US', {
+    style: 'currency', currency: 'USD', minimumFractionDigits: cents % 100 ? 2 : 0,
+    maximumFractionDigits: 2
+  }).format(cents / 100);
+  const unique = 'st-flow-' + Math.random().toString(36).slice(2, 9);
+  let current = null, selected = null, oldWidth = 0, oldVersion = '', hovered = null;
+
+  const stage = document.createElement('div');
+  stage.className = 'sf-canvas';
+  stage.setAttribute('role', 'group');
+  stage.setAttribute('aria-label', 'Monthly cash flow');
+  const live = document.createElement('span');
+  live.className = 'sf-sr';
+  live.setAttribute('role', 'status');
+  live.setAttribute('aria-live', 'polite');
+  live.setAttribute('aria-atomic', 'true');
+  host.replaceChildren(stage, live);
+
+  function svgNode(parent, tag, attributes = {}) {
+    const node = document.createElementNS(ns, tag);
+    for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+    parent.append(node);
+    return node;
+  }
+
+  function select(key) {
+    selected = key;
+    updateSelection();
+    onSelect(key);
+  }
+  function updateSelection() {
+    const active = hovered || selected;
+    for (const el of stage.querySelectorAll('[data-flow-key]')) {
+      const key = el.dataset.flowKey;
+      el.classList.toggle('sf-focus', key === active);
+      if (el.matches('button')) el.setAttribute('aria-pressed', String(key === selected));
+    }
+  }
+
+  function branch(node, key) {
+    node.dataset.flowKey = key;
+    node.addEventListener('pointerenter', () => { hovered = key; updateSelection(); });
+    node.addEventListener('pointerleave', () => { hovered = null; updateSelection(); });
+    node.addEventListener('click', () => select(key));
+    return node;
+  }
+  function textBox(parent, cls, text, x, y, width) {
+    const node = document.createElement('div');
+    node.className = cls;
+    node.textContent = text;
+    Object.assign(node.style, { left: x+'px', top: y+'px', width: width+'px' });
+    parent.append(node);
+    return node;
+  }
+
+  function amountLabel(parent, key, value, x, center, width, interactive, mode) {
+    const node = document.createElement(interactive ? 'button' : 'div');
+    if (interactive) {
+      node.type = 'button';
+      node.setAttribute('aria-label', key+', '+money(value)+'. Inspect '+key.toLowerCase()+'.');
+      branch(node, key);
+    }
+    node.className = 'sf-amount sf-'+mode;
+    Object.assign(node.style, { left: x+'px', top:center+'px', width:width+'px' });
+    node.style.setProperty('--sf-accent', palette[key]);
+    const name = document.createElement('span');
+    name.className = 'sf-name'; name.textContent = key;
+    const number = document.createElement('span');
+    number.className = 'sf-figure'; number.textContent = money(value);
+    node.append(name,number);
+    parent.append(node);
+    return node;
+  }
+
+  function redraw() {
+    if (!current) return;
+    const m = current, width = Math.floor(stage.getBoundingClientRect().width);
+    if (width < 10) return;
+    const compact = width < 580;
+    const version = [m.id,m.income,m.spent,m.saved,...m.categories.map(c=>c.name+':'+c.spent)].join('|');
+    if (width === oldWidth && oldVersion === version) { updateSelection(); return; }
+    oldWidth = width; oldVersion = version;
+    const hadFocus = stage.contains(document.activeElement) ? document.activeElement.dataset.flowKey : null;
+    hovered = null;
+    stage.replaceChildren();
+    const amounts = Object.fromEntries(largeCategories.map(k=>[k,0]));
+    amounts.Other = 0;
+    for (const c of m.categories) amounts[largeCategories.includes(c.name) ? c.name : 'Other'] += Math.max(0,c.spent);
+    const cats = [...largeCategories,'Other'].filter(k=>amounts[k]>0);
+    const spent = m.spent, saved = Math.max(0,m.saved), drawdown = Math.max(0,-m.saved);
+    const funds = m.income + drawdown;
+    stage.dataset.compact = String(compact);
+    stage.setAttribute('aria-label', m.label+' cash flow. Income '+money(m.income)+', spent '+money(spent)+
+      (saved>0 ? ', saved '+money(saved) : drawdown>0 ? ', funded from balances '+money(drawdown) : '')+'. Select a branch for details.');
+    if (funds <= 0) {
+      stage.style.height = '75px';
+      textBox(stage,'sf-empty','No posted cash flow in this period.',0,18,width);
+      return;
+    }
+    if (compact) { compactFlow(m,cats,amounts,saved,drawdown,funds,width); }
+    else { wideFlow(m,cats,amounts,saved,drawdown,funds,width); }
+    updateSelection();
+    if (hadFocus) Array.from(stage.querySelectorAll('button')).find(b=>b.dataset.flowKey===hadFocus)?.focus({preventScroll:true});
+  }
+
+  function wideFlow(m, cats, amounts, saved, drawdown, funds, width) {
+    const height = 310;
+    stage.style.height = height+'px';
+    const svg = svgNode(stage,'svg',{width,height,viewBox:'0 0 '+width+' '+height,'aria-hidden':'true'});
+    const defs = svgNode(svg,'defs');
+    const dense = width < 700;
+    const x0 = dense ? 91 : Math.max(103, Math.min(137,width*0.145));
+    const x1 = Math.round(width*0.435);
+    const x2 = width - (dense ? 121 : Math.min(185,Math.max(147,width*0.205)));
+    const labelsX = x2+14;
+    const bw = 6, scale = 158 / funds;
+    const inH = m.income*scale, drawH = drawdown*scale, spendH = m.spent*scale, saveH = saved*scale;
+    const incomingTop = drawdown ? 76 : 90;
+    const inY = incomingTop, drawY = inY+inH+24;
+    const spendY = saved ? Math.max(59,127-spendH/2) : (164-spendH/2);
+    const saveY = Math.min(286-saveH,251-saveH/2);
+    const branchHeights = cats.map(k => amounts[k]*scale);
+    const slotHeights = branchHeights.map(h => Math.max(dense ? 31 : 33,h));
+    const rowGap = 9;
+    const total = slotHeights.reduce((a,b)=>a+b,0)+rowGap*Math.max(0,cats.length-1);
+    let leafY = 43+Math.max(0,(232-total)/2);
+
+    function heading(label,x,w) {
+      textBox(stage,'sf-head',label,x,0,w);
+      svgNode(svg,'line',{x1:x,x2:x+w,y1:23,y2:23,stroke:'#ded7ce','stroke-width':1});
+    }
+    heading('Money in',0,x0+bw);
+    heading('Allocation',x1-8,Math.min(120,x2-x1-17));
+    heading('Spending categories',x2,width-x2);
+
+    function ribbon(name,color,xStart,start,xEnd,end,h,fromOpacity,toOpacity) {
+      if (h <= 0) return;
+      const id = unique+'-'+name.replace(/[^a-z]/gi,'');
+      const grad = svgNode(defs,'linearGradient',{id,x1:'0%',x2:'100%',y1:'0%',y2:'0%'});
+      svgNode(grad,'stop',{offset:'0%','stop-color':color,'stop-opacity':fromOpacity});
+      svgNode(grad,'stop',{offset:'100%','stop-color':color,'stop-opacity':toOpacity});
+      const curve=(xEnd-xStart)*0.51;
+      const d='M '+xStart+' '+start+' C '+(xStart+curve)+' '+start+' '+(xEnd-curve)+' '+end+' '+xEnd+' '+end+
+        ' L '+xEnd+' '+(end+h)+' C '+(xEnd-curve)+' '+(end+h)+' '+(xStart+curve)+' '+(start+h)+' '+xStart+' '+(start+h)+' Z';
+      return svgNode(svg,'path',{d,fill:'url(#'+id+')',class:'sf-ribbon'});
+    }
+    function bar(key,x,y,h,interactive=false) {
+      if (h <= 0) return;
+      const b=svgNode(svg,'rect',{x,y,width:bw,height:h,fill:palette[key]});
+      if(interactive) branch(b,key);
+    }
+
+    const inToSpend = Math.max(0,m.income-saved)*scale;
+    if (drawH > 0) {
+      ribbon('incomeToSpent',palette.Spent,x0+bw,inY,x1,spendY,inToSpend,0.22,0.57);
+    } else {
+      let offset = 0;
+      for (const key of cats) {
+        const h = amounts[key]*scale;
+        branch(ribbon('incoming'+key,palette[key],x0+bw,inY+offset,x1,spendY+offset,h,0.21,0.44),key);
+        offset += h;
+      }
+    }
+    if (saveH>0) {
+      branch(ribbon('incomeToSaved',palette.Saved,x0+bw,inY+inToSpend,x1,saveY,saveH,0.24,0.68),'Saved');
+    }
+    if (drawH>0) {
+      branch(ribbon('balanceToSpent',palette.Drawdown,x0+bw,drawY,x1,spendY+inToSpend,drawH,0.35,0.7),'Drawdown');
+    }
+    let y = spendY;
+    cats.forEach((key,i) => {
+      const h=branchHeights[i], center=leafY+slotHeights[i]/2, end=center-h/2;
+      branch(ribbon(key,palette[key],x1+bw,y,x2,end,h,0.44,0.83),key);
+      bar(key,x2,end,h,true);
+      amountLabel(stage,key,amounts[key],labelsX,center,width-labelsX,true,'leaf');
+      y+=h; leafY+=slotHeights[i]+rowGap;
+    });
+    bar('Income',x0,inY,inH);
+    bar('Spent',x1,spendY,spendH);
+    bar('Saved',x1,saveY,saveH,true);
+    bar('Drawdown',x0,drawY,drawH,true);
+    amountLabel(stage,'Income',m.income,0,inY+inH/2,x0-8,false,'source');
+    if (drawH>0) amountLabel(stage,'Drawdown',drawdown,0,drawY+drawH/2,x0-8,true,'source');
+    if (spendH>0) amountLabel(stage,'Spent',m.spent,x1-7,spendY-30,Math.max(107,x2-x1-13),false,'above');
+    if (saveH>0) amountLabel(stage,'Saved',saved,x1+13,saveY+saveH/2,Math.min(140,x2-x1-17),true,'terminal');
+  }
+
+  function compactFlow(m,cats,amounts,saved,drawdown,funds,width) {
+    stage.style.height = 'auto';
+    const plot = document.createElement('div');
+    plot.className = 'sf-vertical';
+    stage.append(plot);
+    const height = 229, pad = 3, under = 4;
+    const svg = svgNode(plot,'svg',{width,height,viewBox:`0 0 ${width} ${height}`,'aria-hidden':'true'});
+    const defs = svgNode(svg,'defs');
+    // One scale across both stages: every cent uses the same horizontal width.
+    const scale = width * 0.73 / funds;
+    const incomeW = m.income * scale, savedW = saved * scale;
+    const spentW = m.spent * scale, drawW = drawdown * scale;
+    const incomeX = drawdown > 0 ? pad : width * 0.06;
+    const drawX = width-pad-drawW;
+    const spentX = saved > 0 ? pad : (width-spentW)/2;
+    const savedX = width-pad-savedW;
+    const top = 44, middle = 105, midBottom = 149, bottom = 221;
+
+    function ribbon(key, xStart, xEnd, yStart, yEnd, thickness, startOpacity, endOpacity, interactive) {
+      if (thickness <= 0) return;
+      const id = unique+'-vertical-'+key;
+      const gradient = svgNode(defs,'linearGradient',{id,x1:'0%',x2:'0%',y1:'0%',y2:'100%'});
+      svgNode(gradient,'stop',{offset:'0%','stop-color':palette[key],'stop-opacity':startOpacity});
+      svgNode(gradient,'stop',{offset:'100%','stop-color':palette[key],'stop-opacity':endOpacity});
+      const bend=(yEnd-yStart)*0.5;
+      const path = 'M '+xStart+' '+yStart+' C '+xStart+' '+(yStart+bend)+' '+xEnd+' '+(yEnd-bend)+' '+xEnd+' '+yEnd+
+        ' L '+(xEnd+thickness)+' '+yEnd+' C '+(xEnd+thickness)+' '+(yEnd-bend)+' '+(xStart+thickness)+' '+(yStart+bend)+' '+(xStart+thickness)+' '+yStart+' Z';
+      const node=svgNode(svg,'path',{d:path,fill:'url(#'+id+')',class:'sf-ribbon'});
+      if (interactive) branch(node,key);
+    }
+    function mark(key,x,y,w,interactive) {
+      if (w<=0) return;
+      const node=svgNode(svg,'rect',{x,y,width:w,height:under,fill:palette[key]});
+      if(interactive) branch(node,key);
+    }
+    const incomeToSpent = (m.income-saved)*scale;
+    ribbon('Spent',incomeX,spentX,top+under,middle,incomeToSpent,0.22,0.63,false);
+    ribbon('Saved',incomeX+incomeToSpent,savedX,top+under,middle,savedW,0.25,0.72,true);
+    ribbon('Drawdown',drawX,spentX+incomeToSpent,top+under,middle,drawW,0.37,0.78,true);
+    mark('Income',incomeX,top,incomeW,false);
+    mark('Drawdown',drawX,top,drawW,true);
+    mark('Spent',spentX,middle,spentW,false);
+    mark('Saved',savedX,middle,savedW,true);
+    // A lightly toned allocation node carries spending through its direct label
+    // and into the branches. The saved stream ends at its labeled node.
+    if(spentW>0) svgNode(svg,'rect',{x:spentX,y:middle+under,width:spentW,height:midBottom-middle-under,fill:palette.Spent,'fill-opacity':0.075});
+    if(savedW>0) svgNode(svg,'rect',{x:savedX,y:middle+under,width:savedW,height:midBottom-middle-under,fill:palette.Saved,'fill-opacity':0.08});
+    mark('Spent',spentX,midBottom,spentW,false);
+    const gap = cats.length>1 ? (width-2*pad-spentW)/(cats.length-1) : 0;
+    let source = spentX, leaf = cats.length>1 ? pad : (width-spentW)/2;
+    for(const key of cats){
+      const w=amounts[key]*scale;
+      ribbon(key,source,leaf,midBottom+under,bottom,w,0.46,0.87,true);
+      mark(key,leaf,bottom,w,true);
+      source+=w;leaf+=w+gap;
+    }
+
+    amountLabel(plot,'Income',m.income,incomeX,19,width*0.46,false,'v-label');
+    if(drawW>0) amountLabel(plot,'Drawdown',drawdown,width*0.55,19,width*0.45-pad,true,'v-right');
+    if(spentW>0) amountLabel(plot,'Spent',m.spent,spentX+4,(middle+midBottom)/2+1,Math.max(spentW-8,63),false,'v-label');
+    if(savedW>0) amountLabel(plot,'Saved',saved,Math.max(0,width-Math.max(71,savedW)-pad),(middle+midBottom)/2+1,Math.max(71,savedW)-4,true,'v-right');
+
+    const legend=document.createElement('div');
+    legend.className='sf-v-keys';
+    legend.style.gridTemplateColumns=width>=420?'1fr 1fr':'1fr';
+    const heading=document.createElement('div');heading.className='sf-small-head';heading.textContent='Spending categories';
+    legend.append(heading);
+    for(const key of cats) {
+      const button=document.createElement('button');button.type='button';button.className='sf-v-key';
+      button.style.setProperty('--sf-accent',palette[key]);
+      const chip=document.createElement('span');chip.className='sf-v-chip';chip.setAttribute('aria-hidden','true');
+      const name=document.createElement('span');name.textContent=key;
+      const amount=document.createElement('b');amount.textContent=money(amounts[key]);
+      button.append(chip,name,amount);branch(button,key);legend.append(button);
+    }
+    stage.append(legend);
+  }
+  const observer = new ResizeObserver(redraw);
+  observer.observe(host);
+  return {
+    render(month,key) { current=month;selected=key;redraw();live.textContent=key ? key+' selected.' : ''; },
+    destroy() {observer.disconnect();host.replaceChildren();}
+  };
+}
+
+function makeBridge(host, onMonth) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const dollars = new Intl.NumberFormat('en-US', {
+    style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2
+  });
+  const wholeDollars = new Intl.NumberFormat('en-US', {
+    style: 'currency', currency: 'USD', maximumFractionDigits: 0
+  });
+  const format = cents => dollars.format(cents / 100);
+  const delta = (cents, full = true) =>
+    (cents < 0 ? '−' : cents > 0 ? '+' : '') + (full ? dollars : wholeDollars).format(Math.abs(cents) / 100);
+
+  const el = (tag, cls, content) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (content !== undefined) node.textContent = content;
+    return node;
+  };
+  const svgEl = (tag, attrs, text) => {
+    const node = document.createElementNS(ns, tag);
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+
+  const stage = el('div', 'stb-stage');
+  const svg = svgEl('svg', { 'aria-hidden': 'true', focusable: 'false' });
+  const hits = el('div', 'stb-hits');
+  hits.setAttribute('role', 'group');
+  hits.setAttribute('aria-label', 'Balance movement by month');
+  const tip = el('div', 'stb-tip');
+  tip.hidden = true;
+  tip.setAttribute('aria-hidden', 'true');
+  const legend = el('div', 'stb-legend');
+  for (const [kind, name] of [['body', 'Opening to closing balance'], ['range', 'Range of balances during the month']]) {
+    const item = el('span', 'stb-key');
+    const mark = el('i', 'stb-key-' + kind);
+    mark.setAttribute('aria-hidden', 'true');
+    item.append(mark, name);
+    legend.append(item);
+  }
+  stage.append(svg, hits, tip);
+  host.replaceChildren(stage, legend);
+
+  let rows = [], active = '', width = 0, positions = new Map();
+  const buttons = new Map();
+
+  function niceStep(raw) {
+    const base = 10 ** Math.floor(Math.log10(raw || 1));
+    return ([1, 2, 2.5, 4, 5, 10].find(n => n * base >= raw) || 10) * base;
+  }
+
+  function axisLabel(cents) {
+    const value = Math.abs(cents / 100);
+    const prefix = cents < 0 ? '−$' : '$';
+    if (value >= 1e6) return prefix + Number((value / 1e6).toFixed(2)) + 'm';
+    if (value >= 1000) return prefix + Number((value / 1000).toFixed(2)) + 'k';
+    return prefix + value.toLocaleString('en-US', { maximumFractionDigits: 2 });
+  }
+
+  function clearTip() {
+    tip.hidden = true;
+    svg.querySelectorAll('.stb-hover').forEach(node => node.classList.remove('stb-hover'));
+  }
+
+  function inspect(id) {
+    clearTip();
+    const row = rows.find(item => item.id === id);
+    const pos = positions.get(id);
+    if (!row || !pos) return;
+    pos.group.classList.add('stb-hover');
+
+    const head = el('div', 'stb-tip-head');
+    head.append(el('strong', '', row.label + ' ' + row.year),
+                el('b', row.change < 0 ? 'stb-loss-text' : 'stb-gain-text', delta(row.change)));
+    const dl = el('dl');
+    for (const [name, value] of [['Open', row.open], ['Close', row.close], ['Low', row.low], ['High', row.high]]) {
+      dl.append(el('dt', '', name), el('dd', '', format(value)));
+    }
+    tip.replaceChildren(head, dl);
+    tip.hidden = false;
+    // Place the readout on the opposite side of the plot, away from the inspected mark.
+    tip.style.left = (pos.x < width / 2 ? width - tip.offsetWidth - 4 : 4) + 'px';
+    tip.style.top = '2px';
+  }
+
+  function choose(id) {
+    clearTip();
+    if (active === id) return;
+    active = id;
+    draw();
+    onMonth(id);
+  }
+
+  function keyNav(event, id) {
+    if (event.key === 'Escape') { clearTip(); return; }
+    const index = rows.findIndex(item => item.id === id);
+    let next = index;
+    switch (event.key) {
+      case 'ArrowLeft': next = Math.max(0, index - 1); break;
+      case 'ArrowRight': next = Math.min(rows.length - 1, index + 1); break;
+      case 'Home': next = 0; break;
+      case 'End': next = rows.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    const dest = rows[next].id;
+    choose(dest);
+    buttons.get(dest)?.focus({ preventScroll: true });
+  }
+
+  function buttonFor(id) {
+    if (buttons.has(id)) return buttons.get(id);
+    const button = el('button', 'stb-hit');
+    button.type = 'button';
+    button.addEventListener('click', () => choose(id));
+    button.addEventListener('keydown', event => keyNav(event, id));
+    button.addEventListener('pointerenter', event => {
+      if (event.pointerType === 'mouse' || event.pointerType === 'pen') inspect(id);
+    });
+    button.addEventListener('pointerleave', clearTip);
+    button.addEventListener('focus', () => {
+      if (button.matches(':focus-visible')) inspect(id);
+    });
+    button.addEventListener('blur', clearTip);
+    buttons.set(id, button);
+    hits.append(button);
+    return button;
+  }
+
+  function draw() {
+    const available = Math.round(stage.getBoundingClientRect().width);
+    if (available < 1 || !rows.length) return;
+    width = available;
+    const narrow = width < 480;
+    const h = narrow ? 190 : width < 650 ? 226 : 258;
+    const left = narrow ? 38 : 46, right = narrow ? 4 : 8;
+    const top = 18, bottom = h - 31;
+    const slot = (width - left - right) / rows.length;
+    const bar = Math.min(49, Math.max(12, slot * 0.45));
+    const lowest = Math.min(...rows.map(r => r.low)), highest = Math.max(...rows.map(r => r.high));
+    const span = highest - lowest || Math.max(100, Math.abs(highest) * 0.08);
+    const step = niceStep(span / 4.5);
+    const lo = Math.floor((lowest - span * 0.025) / step) * step;
+    const hi = Math.ceil((highest + span * 0.025) / step) * step;
+    const y = v => top + (hi - v) / (hi - lo) * (bottom - top);
+    const x = i => left + slot * (i + 0.5);
+    const line = (attrs, cls) => svgEl('line', { ...attrs, class: cls });
+    const full = slot >= 86;
+    svg.replaceChildren();
+    svg.setAttribute('viewBox', '0 0 ' + width + ' ' + h);
+    stage.style.height = h + 'px';
+    clearTip();
+    positions = new Map();
+
+    const selectedIndex = rows.findIndex(row => row.id === active);
+    if (selectedIndex >= 0) {
+      svg.append(svgEl('rect', { x: x(selectedIndex) - slot * 0.43, y: 2, width: slot * 0.86,
+        height: bottom + 1, rx: 6, class: 'stb-selected-band' }));
+    }
+
+    const ticks = Math.round((hi - lo) / step);
+    for (let i = 0; i <= ticks; i++) {
+      const value = lo + step * i;
+      const axisY = y(value);
+      svg.append(line({ x1: left, y1: axisY, x2: width - right, y2: axisY }, i ? 'stb-grid' : 'stb-floor'),
+                 svgEl('text', { x: left - 7, y: axisY + 3.4, 'text-anchor': 'end', class: 'stb-axis' }, axisLabel(value)));
+    }
+
+    rows.forEach((row, i) => {
+      if (i === rows.length - 1) return;
+      const from = x(i) + bar / 2, to = x(i + 1) - bar / 2;
+      const current = y(row.close), next = y(rows[i + 1].open);
+      // An actual balance gap gets a step; it is never smoothed through a month.
+      const mid = (from + to) / 2;
+      svg.append(svgEl('path', { d: 'M' + from + ' ' + current + 'H' + mid + 'V' + next + 'H' + to,
+        class: 'stb-connector' }));
+    });
+
+    for (const [i, row] of rows.entries()) {
+      const cx = x(i), openY = y(row.open), closeY = y(row.close), highY = y(row.high), lowY = y(row.low);
+      const selected = row.id === active;
+      const cls = 'stb-mark' + (selected ? ' stb-selected' : '') + (row.change < 0 ? ' stb-loss' : '');
+      const group = svgEl('g', { class: cls });
+      const cap = Math.max(3, Math.min(6, bar / 6));
+      const bodyTop = Math.min(openY, closeY);
+      group.append(
+        line({ x1: cx, x2: cx, y1: highY, y2: lowY }, 'stb-wick'),
+        line({ x1: cx - cap, x2: cx + cap, y1: highY, y2: highY }, 'stb-wick'),
+        line({ x1: cx - cap, x2: cx + cap, y1: lowY, y2: lowY }, 'stb-wick'),
+        svgEl('rect', { x: cx - bar / 2, y: bodyTop, width: bar, height: Math.max(1.6, Math.abs(closeY - openY)),
+          rx: 2, class: 'stb-body' }),
+        line({ x1: cx - bar / 2 + 1, x2: cx + bar / 2 - 1, y1: closeY, y2: closeY }, 'stb-close-edge'),
+        svgEl('text', { x: cx, y: highY - 8, 'text-anchor': 'middle',
+          class: 'stb-change' + (slot < 55 ? ' stb-compact' : '') }, delta(row.change, full))
+      );
+      if (selected) {
+        group.append(svgEl('rect', { x: cx - 17, y: bottom + 8, width: 34, height: 19, rx: 5, class: 'stb-month-chip' }));
+      }
+      group.append(svgEl('text', { x: cx, y: bottom + 21, 'text-anchor': 'middle', class: 'stb-month' }, row.label.slice(0, 3)));
+      svg.append(group);
+      positions.set(row.id, { x: cx, group });
+      const btn = buttonFor(row.id);
+      btn.style.left = (cx - slot / 2 + 1) + 'px';
+      btn.style.width = Math.max(1, slot - 2) + 'px';
+      btn.tabIndex = selected ? 0 : -1;
+      btn.setAttribute('aria-pressed', String(selected));
+      btn.setAttribute('aria-label', row.label + ' ' + row.year + ', change ' + delta(row.change) + '. Opening ' + format(row.open) +
+        ', closing ' + format(row.close) + '. Range ' + format(row.low) + ' to ' + format(row.high) + '.');
+    }
+  }
+
+  function render(months, selectedMonthId) {
+    rows = months.map(month => {
+      const open = month.priorWorth, close = month.netWorth;
+      const closes = month.days.map(day => day.close);
+      return { id: month.id, label: month.label, year: month.year, open, close, change: close - open,
+        low: Math.min(open, close, ...closes), high: Math.max(open, close, ...closes) };
+    });
+    active = rows.some(row => row.id === selectedMonthId) ? selectedMonthId : rows.at(-1)?.id || '';
+    for (const [id, button] of buttons) {
+      if (!rows.some(row => row.id === id)) { button.remove(); buttons.delete(id); }
+    }
+    if (!rows.length) {
+      svg.replaceChildren();
+      clearTip();
+      return;
+    }
+    draw();
+  }
+
+  const observer = new ResizeObserver(() => {
+    if (Math.round(stage.getBoundingClientRect().width) !== width) draw();
+  });
+  observer.observe(stage);
+  return { render, destroy() { observer.disconnect(); host.replaceChildren(); } };
+}
+
+function makeDailyProfile(host, onDay) {
+  const ns = 'http://www.w3.org/2000/svg';
+  function element(tag, attrs, text) {
+    const node = document.createElementNS(ns, tag);
+    for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, String(value));
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+  const plot = element('svg', {'aria-hidden': 'true', focusable: 'false'});
+  const slider = document.createElement('input');
+  slider.type = 'range';
+  slider.className = 'stp-control';
+  slider.min = '1';
+  slider.step = '1';
+  slider.setAttribute('aria-label', 'Choose a day on the closing balance chart');
+  host.classList.add('stp-profile');
+  host.replaceChildren(plot, slider);
+
+  let days = [], selected = 0, width = 0, monthName = '';
+  const label = i => monthName + ' ' + Number(days[i].date.slice(-2));
+
+  function draw() {
+    width = Math.round(host.getBoundingClientRect().width);
+    if (!days.length || width < 1) { plot.replaceChildren(); return; }
+    const left = 4, right = width - 4, top = 6, bottom = 43, labelY = 63;
+    const values = days.map(day => day.close);
+    const min = Math.min(...values), max = Math.max(...values);
+    const x = i => days.length === 1 ? width / 2 : left + i / (days.length - 1) * (right - left);
+    const y = cents => min === max ? (top + bottom) / 2 : bottom - (cents - min) / (max - min) * (bottom - top);
+    const children = [];
+    const last = days.length - 1;
+    const sx = x(selected), sy = y(values[selected]);
+    plot.setAttribute('viewBox', '0 0 ' + width + ' 68');
+
+    for (const axis of [top, (top + bottom) / 2, bottom]) {
+      children.push(element('line', {x1: left, x2: right, y1: axis, y2: axis, class: 'stp-grid'}));
+    }
+    let path = 'M' + x(0) + ' ' + y(values[0]);
+    const steps = [path];
+    for (let i = 1; i < days.length; i++) {
+      path += 'H' + x(i) + 'V' + y(values[i]);
+      steps.push(path);
+    }
+    children.push(
+      element('path', {d: path, class: 'stp-line'}),
+      element('path', {d: steps[selected], class: 'stp-past'}),
+      element('line', {x1: sx, x2: sx, y1: top - 2, y2: bottom + 4, class: 'stp-cursor'}),
+      element('circle', {cx: sx, cy: sy, r: 3.25, class: 'stp-dot'})
+    );
+
+    // The selected date remains visible at either edge without colliding with end labels.
+    const textWidth = 36;
+    const selectedX = Math.max(left + textWidth / 2, Math.min(right - textWidth / 2, sx));
+    if (selected !== 0 && selectedX - textWidth / 2 > left + textWidth + 4) {
+      children.push(element('text', {x: left, y: labelY, class: 'stp-end', 'text-anchor': 'start'}, label(0)));
+    }
+    if (selected !== last && selectedX + textWidth / 2 < right - textWidth - 4) {
+      children.push(element('text', {x: right, y: labelY, class: 'stp-end', 'text-anchor': 'end'}, label(last)));
+    }
+    children.push(
+      element('rect', {x: selectedX - textWidth / 2, y: 50, width: textWidth, height: 17, rx: 4, class: 'stp-tag'}),
+      element('text', {x: selectedX, y: labelY, class: 'stp-date', 'text-anchor': 'middle'}, label(selected))
+    );
+    plot.replaceChildren(...children);
+  }
+
+  function syncSelection() {
+    slider.value = String(selected + 1);
+    const date = days[selected];
+    if (date) slider.setAttribute('aria-valuetext', label(selected) + ', closing balance ' +
+      (date.close / 100).toLocaleString('en-US', {style: 'currency', currency: 'USD'}));
+  }
+
+  slider.addEventListener('input', () => {
+    const next = Number(slider.value) - 1;
+    if (!days[next] || next === selected) return;
+    selected = next;
+    syncSelection();
+    draw();
+    onDay(days[selected].date);
+  });
+
+  function render(month, selectedDate) {
+    days = month.days;
+    monthName = month.label.slice(0, 3);
+    const match = days.findIndex(day => day.date === selectedDate);
+    selected = match >= 0 ? match : Math.max(0, days.length - 1);
+    slider.max = String(Math.max(1, days.length));
+    slider.disabled = days.length < 2;
+    syncSelection();
+    draw();
+  }
+
+  const observer = new ResizeObserver(() => {
+    if (Math.round(host.getBoundingClientRect().width) !== width) draw();
+  });
+  observer.observe(host);
+  return { render, destroy() { observer.disconnect(); host.classList.remove('stp-profile'); host.replaceChildren(); } };
+}
+
+const root = document.getElementById('stashed-flow-explorer');
+const get = id => root.querySelector('#st-' + id);
+const months = JSON.parse(document.getElementById('st-explorer-data').textContent).months;
+const leaves = ['Housing', 'Groceries', 'Dining', 'Shopping'];
+const colors = { Housing:'#853f57', Groceries:'#d48660', Dining:'#bd983e', Shopping:'#b48698', Other:'#92967a', Saved:'#59776e', Drawdown:'#916145' };
+const local = {month:months.at(-1), flow:'Housing', day:null, scope:'all'};
+const dollars = new Intl.NumberFormat('en-US', {style:'currency', currency:'USD'});
+const money = cents => dollars.format(cents / 100);
+const signed = cents => (cents < 0 ? '−' : cents > 0 ? '+' : '') + money(Math.abs(cents));
+const percent = (part,whole) => whole ? (100 * part / whole).toLocaleString('en-US',{maximumFractionDigits:1}) + '%' : '—';
+const dayLabel = iso => new Date(iso+'T12:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
+function node(tag, cls, content) {
+  const el = document.createElement(tag);
+  if(cls) el.className = cls;
+  if(content !== undefined) el.textContent = content;
+  return el;
+}
+function stats(entries) {
+  const list = node('dl','st-stats');
+  for(const [label,value] of entries) {
+    const row = node('div'); row.append(node('dt','',label),node('dd','',value)); list.append(row);
+  }
+  return list;
+}
+function record(title,tx) {
+  const wrap = node('div','st-ins-ledger'), row = node('div','st-record');
+  row.append(node('strong','',tx.merchant),node('b','',signed(tx.amount)),node('small','',dayLabel(tx.date)+' · '+tx.account));
+  wrap.append(node('span','st-kicker',title),row);
+  return wrap;
+}
+function available(key, m) {
+  if(key==='Saved') return m.saved>0;
+  if(key==='Drawdown') return m.saved<0;
+  return m.categories.some(c=>category(c.name)===key && c.spent>0);
+}
+function category(name) {return leaves.includes(name) ? name : 'Other';}
+function isNetFlow() {return local.flow==='Saved' || local.flow==='Drawdown';}
+function valueFor(m,key) {
+  if(key==='Saved') return Math.max(0,m.saved);
+  if(key==='Drawdown') return Math.max(0,-m.saved);
+  return m.categories.reduce((sum,c)=>sum+(category(c.name)===key?c.spent:0),0);
+}
+function transactions(scope) {
+  return local.month.transactions.filter(tx => {
+    if(scope==='day') return tx.date===local.day.date;
+    if(scope!=='flow') return true;
+    return !tx.transfer && (isNetFlow() || (tx.category!=='Income' && category(tx.category)===local.flow));
+  }).sort((a,b)=>b.date.localeCompare(a.date) || Math.abs(b.amount)-Math.abs(a.amount));
+}
+function biggestDay(m) {return m.days.reduce((best,d)=>Math.abs(d.change)>Math.abs(best.change)?d:best);}
+function showFlow() {
+  const m=local.month, key=local.flow, value=valueFor(m,key), index=months.indexOf(m);
+  const title = key==='Other' ? 'Other spending' : key;
+  const note = key==='Saved' ? percent(value,m.income)+' of income kept this month' :
+    key==='Drawdown' ? percent(value,m.spent)+' of spending came from balances' : percent(value,m.spent)+' of all spending';
+  const panel = get('flow-detail');
+  panel.replaceChildren(node('h3','st-flow-name',title),node('div','st-ins-amount',money(value)),node('p','st-share-note',note));
+  get('selection-dot').style.backgroundColor=colors[key];
+  if(isNetFlow()) {
+    panel.append(stats([['Money in',money(m.income)],['Money spent',money(m.spent)]]));
+  } else {
+    const comparisons=[['Share of income',percent(value,m.income)]];
+    if(index>0) comparisons.push(['vs. '+months[index-1].label,signed(value-valueFor(months[index-1],key))]);
+    panel.append(stats(comparisons));
+    if(key==='Other') {
+      const list=node('div','st-components');
+      const max=Math.max(...m.categories.filter(c=>category(c.name)==='Other').map(c=>c.spent));
+      for(const c of m.categories.filter(c=>category(c.name)==='Other').sort((a,b)=>b.spent-a.spent)) {
+        const row=node('div','st-component');
+        const meter=node('i'); meter.style.setProperty('--fill',(100*c.spent/max)+'%');
+        row.append(node('span','',c.name),meter,node('b','',money(c.spent))); list.append(row);
+      }
+      panel.append(list);
+    }
+    const txs=transactions('flow');
+    if(txs.length && key!=='Other') panel.append(record(txs.length===1?'Transaction':'Latest transaction',txs[0]));
+  }
+  get('show-entries').firstChild.textContent=isNetFlow()?'See cash flow entries ':'See transactions ';
+}
+function showDay() {
+  const d=local.day;
+  const panel=get('day-detail');
+  const delta=node('div','st-day-delta',signed(d.change)+(d.date===biggestDay(local.month).date?' · largest daily move':' · daily change'));
+  panel.replaceChildren(delta,stats([['Opening balance',money(d.close-d.change)],['Closing balance',money(d.close)]]));
+  const txs=transactions('day').filter(tx=>!tx.transfer).sort((a,b)=>Math.abs(b.amount)-Math.abs(a.amount));
+  if(txs.length) panel.append(record(txs.length===1?'Transaction':'Largest transaction',txs[0]));
+  get('day-entries').hidden=!transactions('day').length;
+}
+function showLedger() {
+  const scope=local.scope, txs=transactions(scope), month=local.month.label;
+  const label=scope==='day'?dayLabel(local.day.date):scope==='flow'?(isNetFlow()?'Cash flow':local.flow)+' · '+month:month+' '+local.month.year;
+  get('ledger-caption').textContent=label+' · '+txs.length+(txs.length===1?' entry':' entries');
+  get('ledger-label').textContent=label;
+  get('all-entries').hidden=scope==='all';
+  const rows=txs.map(tx=>{
+    const tr=node('tr');
+    for(const value of [dayLabel(tx.date),tx.merchant,tx.transfer?'Transfer':tx.category,signed(tx.amount)]) tr.append(node('td','',value));
+    return tr;
+  });
+  if(!rows.length) {
+    const r=node('tr'), cell=node('td','','No entries on this date.'); cell.colSpan=4; r.append(cell); rows.push(r);
+  }
+  get('rows').replaceChildren(...rows);
+}
+function save() {
+  window.openai?.setWidgetState?.({modelContent:{month:local.month.id,flow:local.flow},
+      privateContent:{day:local.day.date,scope:local.scope,ledger:get('ledger-disclosure').open}})?.catch(()=>{});
+}
+const flow=makeFlow(get('flow'),key=>{
+  local.flow=key; showFlow(); if(local.scope==='flow') showLedger(); save();
+});
+const bridge=makeBridge(get('bridge'),id=>chooseMonth(id));
+function chooseDay(date) {
+  const next=local.month.days.find(d=>d.date===date);
+  if(!next || next===local.day) return;
+  local.day=next; get('day').value=next.date;
+  profile.render(local.month,next.date);
+  showDay(); if(local.scope==='day') showLedger(); save();
+}
+const profile=makeDailyProfile(get('profile'),chooseDay);
+function draw() {
+  const m=local.month;
+  get('month-name').textContent=m.label; root.querySelector('.st-year').textContent=m.year;
+  get('worth').textContent=money(m.netWorth);
+  const diff=m.netWorth-m.priorWorth;
+  get('worth-change').textContent=signed(diff)+' ('+(diff<0?'−':diff>0?'+':'')+percent(Math.abs(diff),m.priorWorth)+') this month';
+  get('worth-change').style.color=diff<0?'#934c39':'';
+  for(const btn of root.querySelectorAll('[data-step]')) btn.disabled=!months[months.indexOf(m)+Number(btn.dataset.step)];
+  const dayPicker=get('day');
+  dayPicker.replaceChildren(...m.days.map(d=>new Option(dayLabel(d.date),d.date)));
+  dayPicker.value=local.day.date;
+  const perHundred=m.income ? Math.abs(m.saved)*100/m.income : 0;
+  const perHundredDisplay=perHundred.toLocaleString('en-US',{style:'currency',currency:'USD',maximumFractionDigits:0});
+  get('flow-caption').textContent=m.saved<0
+    ? 'Spending exceeded income by '+money(-m.saved)+' this month.'
+    : 'For every $100 earned, about '+perHundredDisplay+' remained after expenses.';
+  flow.render(m,local.flow); bridge.render(months,m.id); profile.render(m,local.day.date);
+  showFlow(); showDay(); showLedger();
+}
+function chooseMonth(id) {
+  const m=months.find(item=>item.id===id);
+  if(!m || local.month===m) return;
+  local.month=m; local.day=biggestDay(m);
+  if(!available(local.flow,m)) local.flow=isNetFlow()?(m.saved>0?'Saved':'Drawdown'):'Housing';
+  draw(); save();
+}
+function jump(key) {
+  const id={top:'top',flow:'money',balance:'balance',ledger:'ledger'}[key];
+  if(!id) return;
+  for(const b of root.querySelectorAll('[data-go]')) {
+    b.classList.toggle('is-current',b.dataset.go===key);
+    if(b.dataset.go===key) b.setAttribute('aria-current','location'); else b.removeAttribute('aria-current');
+  }
+  get(id).scrollIntoView({block:'start',behavior:'instant'});
+}
+function openLedger(scope) {
+  local.scope=scope; showLedger(); get('ledger-disclosure').open=true;
+  jump('ledger'); get('ledger-disclosure').querySelector('summary').focus({preventScroll:true}); save();
+}
+for(const btn of root.querySelectorAll('[data-step]')) btn.addEventListener('click',()=>{
+  const next=months[months.indexOf(local.month)+Number(btn.dataset.step)]; if(next) chooseMonth(next.id);
+});
+for(const btn of root.querySelectorAll('[data-go]')) btn.addEventListener('click',()=>{
+  const key=btn.dataset.go; if(key==='ledger') openLedger('all'); else jump(key);
+});
+get('day').addEventListener('change',e=>chooseDay(e.target.value));
+get('show-entries').addEventListener('click',()=>openLedger('flow'));
+get('day-entries').addEventListener('click',()=>openLedger('day'));
+get('all-entries').addEventListener('click',()=>{local.scope='all';showLedger();save();});
+get('ledger-disclosure').querySelector('summary').addEventListener('click',()=>setTimeout(save,0));
+function restore(state) {
+  const model=state?.modelContent || {}, view=state?.privateContent || {};
+  local.month=months.find(m=>m.id===model.month)||months.at(-1);
+  local.flow=available(model.flow,local.month)?model.flow:'Housing';
+  local.day=local.month.days.find(d=>d.date===view.day)||biggestDay(local.month);
+  local.scope=['all','day','flow'].includes(view.scope)?view.scope:'all';
+  get('ledger-disclosure').open=view.ledger===true;
+  draw();
+}
+restore(window.openai?.widgetState);
+window.addEventListener('openai:set_globals',event=>{
+  const values=event.detail?.globals;
+  if(values && Object.prototype.hasOwnProperty.call(values,'widgetState')) restore(values.widgetState);
+});
+
+})();
+</script>

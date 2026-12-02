@@ -1,0 +1,91 @@
+import Foundation
+
+public enum AccountKind: String, Codable, Sendable, CaseIterable {
+    case checking, savings, credit, investment, loan, other
+}
+
+public struct FinancialAccount: Identifiable, Codable, Sendable, Equatable {
+    public let id: String
+    public var name: String
+    public var institution: String
+    public var kind: AccountKind
+    public var currency: String
+    /// The signed contribution to net worth. Debt owed has a negative balance.
+    public var balance: Decimal
+    public var asOf: Date
+
+    public init(id: String, name: String, institution: String, kind: AccountKind, currency: String, balance: Decimal, asOf: Date) {
+        self.id = id
+        self.name = name
+        self.institution = institution
+        self.kind = kind
+        self.currency = currency
+        self.balance = balance
+        self.asOf = asOf
+    }
+}
+
+public struct LedgerTransaction: Identifiable, Codable, Sendable, Equatable {
+    public let id: String
+    public let accountID: String
+    public var date: Date
+    public var merchant: String
+    /// Inflows are positive and outflows are negative, in the account's currency.
+    public var amount: Decimal
+    public var category: String
+    public var isPending: Bool
+
+    public init(id: String, accountID: String, date: Date, merchant: String, amount: Decimal, category: String, isPending: Bool = false) {
+        self.id = id
+        self.accountID = accountID
+        self.date = date
+        self.merchant = merchant
+        self.amount = amount
+        self.category = category
+        self.isPending = isPending
+    }
+}
+
+public struct AccountBalance: Codable, Sendable, Equatable {
+    public let accountID: String
+    public let date: Date
+    public let amount: Decimal
+
+    public init(accountID: String, date: Date, amount: Decimal) {
+        self.accountID = accountID
+        self.date = date
+        self.amount = amount
+    }
+}
+
+public struct LedgerSnapshot: Codable, Sendable, Equatable {
+    public var accounts: [FinancialAccount]
+    public var transactions: [LedgerTransaction]
+    public var balances: [AccountBalance]
+
+    public init(accounts: [FinancialAccount] = [], transactions: [LedgerTransaction] = [], balances: [AccountBalance] = []) {
+        self.accounts = accounts
+        self.transactions = transactions
+        self.balances = balances
+    }
+}
+
+public protocol FinancialDataProvider: Sendable {
+    var id: String { get }
+    func fetchAccounts() async throws -> [FinancialAccount]
+    func fetchTransactions(accountID: String, from: Date, to: Date) async throws -> [LedgerTransaction]
+    func fetchBalances() async throws -> [AccountBalance]
+    func fetchSnapshot(from: Date, to: Date) async throws -> LedgerSnapshot
+}
+
+public extension FinancialDataProvider {
+    func fetchSnapshot(from: Date, to: Date) async throws -> LedgerSnapshot {
+        let accounts = try await fetchAccounts()
+        var transactions: [LedgerTransaction] = []
+        for account in accounts {
+            transactions += try await fetchTransactions(accountID: account.id, from: from, to: to)
+        }
+        let balances = try await fetchBalances()
+        return LedgerSnapshot(accounts: accounts, transactions: transactions, balances: balances)
+    }
+}

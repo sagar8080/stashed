@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Compare a purchase</title>
+  <link rel="stylesheet" href="popup.css">
+  <script src="popup.js" defer></script>
+</head>
+<body>
+  <header><span class="brand">Stashed</span><h1>Compare a purchase</h1></header>
+  <p id="merchant">Reading the current site…</p>
+  <form>
+    <label for="amount">Price in USD</label>
+    <input id="amount" inputmode="decimal" maxlength="12" autocomplete="off" placeholder="0.00" pattern="[0-9]{1,9}([.][0-9]{1,2})?" required autofocus>
+    <label for="category">Category</label>
+    <select id="category">
+      <option>Shopping</option><option>Groceries</option><option>Dining</option><option>Transport</option><option>Other</option>
+    </select>
+    <button disabled>Compare in Stashed</button>
+    <p id="status" role="status" hidden></p>
+  </form>
+</body>
+</html>

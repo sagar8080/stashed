@@ -1,0 +1,101 @@
+import AppKit
+import SwiftUI
+import FinanceCore
+#if DEBUG
+import FinanceStorage
+#endif
+
+@main
+struct StashedApp: App {
+    @State private var state: AppState
+    private let workspaceTitle: String
+    @AppStorage("menuBarEnabled") private var menuBarEnabled = true
+    @Environment(\.openWindow) private var openWindow
+
+    init() {
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["STASHED_EPHEMERAL_UI_TEST"] == "1" {
+            let identifier = UUID().uuidString
+            let suite = "com.stashed.uitests." + identifier
+            let defaults = UserDefaults(suiteName: suite)!
+            defaults.setVolatileDomain(["personalWorkspace": true, "autoSync": false, "paymentReminders": false], forName: UserDefaults.argumentDomain)
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("StashedUITest-" + identifier, isDirectory: true)
+            let file = directory.appendingPathComponent("ledger.sqlite")
+            let key = Data((0..<32).map { _ in UInt8.random(in: .min ... .max) })
+            // This alternate authenticator can only open the random, disposable UI-test ledger.
+            let privacyTest = ProcessInfo.processInfo.environment["STASHED_TEST_LOCK"] == "1"
+            var firstAttempt = true
+            _state = State(initialValue: AppState(defaults: defaults, openStore: { try LedgerStore(url: file, key: key) },
+                idleInterval: privacyTest ? 6 : 300, ownerCheck: { _ in
+                    defer { firstAttempt = false }
+                    return !privacyTest || !firstAttempt
+                }))
+            workspaceTitle = "Stashed UI Test Workspace"
+            _ = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
+                try? FileManager.default.removeItem(at: directory)
+                UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+            }
+            return
+        }
+        #endif
+        _state = State(initialValue: AppState())
+        workspaceTitle = "Stashed"
+    }
+
+    var body: some Scene {
+        Window(workspaceTitle, id: "workspace") {
+            WorkspaceView(state: state)
+                .task { await state.start(); await state.synchronize(automatic: true) }
+                .onOpenURL { url in state.openPurchase(url) }
+                .onDisappear { state.lock() }
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    Task { await state.synchronize(automatic: true) }
+                }
+        }
+        .restorationBehavior(.disabled)
+        .defaultLaunchBehavior(.presented)
+        .defaultSize(width: 1240, height: 868)
+        .windowResizability(.contentMinSize)
+        .windowStyle(.hiddenTitleBar)
+        .windowToolbarStyle(.unifiedCompact)
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("Add Financial Data…") { openWindow(id: "workspace"); state.add() }.keyboardShortcut("n")
+                Button("Import Statement…") { openWindow(id: "workspace"); state.add(.file) }.keyboardShortcut("i")
+                Button("Synchronize Accounts") { Task { await state.synchronize() } }
+                    .keyboardShortcut("r").disabled(!state.hasConnection || state.isBusy)
+            }
+            CommandMenu("Workspace") {
+                Button("Lock Personal Workspace") { state.lock() }
+                    .keyboardShortcut("l", modifiers: [.command, .shift])
+                    .disabled(state.isSample || state.isLocked)
+            }
+            CommandMenu("Navigate") {
+                ForEach(Array(Destination.finances.enumerated()), id: \.element) { index, item in
+                    Button(item.rawValue) { openWindow(id: "workspace"); state.destination = item }
+                        .keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
+                }
+            }
+        }
+        Settings { SettingsView(state: state).preferredColorScheme(.light) }
+        MenuBarExtra("Stashed", systemImage: "square.3.layers.3d", isInserted: $menuBarEnabled) {
+            Text(state.isSample ? "Stashed · Sample workspace" : "Stashed · Personal workspace")
+            if state.personalReady && state.preferences.showMenuBalance == true {
+                Text("Net worth  \(money(state.analytics.netWorth(asOf: state.reference), state.currency, cents: true))")
+            } else if state.isLocked { Text("Workspace locked") }
+            Divider()
+            Button("Open Stashed") {
+                NSApp.activate(ignoringOtherApps: true)
+                openWindow(id: "workspace")
+            }
+            if state.isReady && !state.isSample {
+                Button("Lock workspace") { state.lock() }
+            }
+            Button("Synchronize Accounts") { Task { await state.synchronize() } }
+                .disabled(!state.hasConnection || state.isBusy)
+            SettingsLink { Text("Settings…") }
+            Divider()
+            Button("Quit Stashed") { NSApp.terminate(nil) }
+        }
+    }
+}

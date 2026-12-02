@@ -1,0 +1,733 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		D0441A000100400EAA000001 /* Docling converter */ = {isa = PBXBuildFile; fileRef = D0441A000100400EAA000003; };
+		D0441A000100400EAA000002 /* Docling guide */ = {isa = PBXBuildFile; fileRef = D0441A000100400EAA000004; };
+		D0441A000100400EAA000007 /* Docling launcher */ = {isa = PBXBuildFile; fileRef = D0441A000100400EAA000008; };
+		E54C53354ED74001AD410001 /* ArchiveStatementFixture.swift in UI tests */ = {isa = PBXBuildFile; fileRef = E54C53354ED74001AD410002 /* ArchiveStatementFixture.swift */; };
+		BC648F63A0EEAEB64F7DD121 /* SafariWebExtension link FinanceCore */ = {
+			isa = PBXBuildFile;
+			productRef = BC648F63A0EEAEB64F7DD122 /* SafariWebExtension FinanceCore */;
+		};
+		D20609C977AC4C32AA0C4824 /* november.pdf in UI test resources */ = {isa = PBXBuildFile; fileRef = 26E8F42469E8477CA5A490E0 /* november.pdf */; };
+		D9F4F380A46A6F13E0C0E798 /* SafariWebExtension.appex in Embed App Extensions */ = {
+			isa = PBXBuildFile;
+			fileRef = F10227AB36D62220F3D7DDB7 /* SafariWebExtension.appex */;
+			settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); };
+		};
+		A7FE1519E30A2DF8E03D509C /* Stashed link FinanceCore */ = {
+			isa = PBXBuildFile;
+			productRef = C3ABED986FC28D7B9CAA15CB /* Stashed FinanceCore */;
+		};
+		2452930006E4B7830DB66198 /* Stashed link FinanceStorage */ = {
+			isa = PBXBuildFile;
+			productRef = E7B289256C0A7D21D7619FE7 /* Stashed FinanceStorage */;
+		};
+		7F3CF0A0CCB068929DAB5A80 /* Stashed link FinanceIntegrations */ = {
+			isa = PBXBuildFile;
+			productRef = 418CA52B5A2327AB3F99CA23 /* Stashed FinanceIntegrations */;
+		};
+		413C8D68CC6B30D80B90AA00 /* Stashed link FinanceIntelligence */ = {
+			isa = PBXBuildFile;
+			productRef = 46851B99B2DF9A323E8C9BD6 /* Stashed FinanceIntelligence */;
+		};
+		06D988D612E289D56D00833E /* Stashed link FinanceServices */ = {
+			isa = PBXBuildFile;
+			productRef = 804A50B20617294CD0C55275 /* Stashed FinanceServices */;
+		};
+		A741247539DB410CDC38550E /* StashedTests link FinanceCore */ = {
+			isa = PBXBuildFile;
+			productRef = 20FA5EA46250FC31DC4F35E1 /* StashedTests FinanceCore */;
+		};
+		ABC9364EB249300C97C9D094 /* StashedTests link FinanceStorage */ = {
+			isa = PBXBuildFile;
+			productRef = DDD59C455A641FACF323FB3C /* StashedTests FinanceStorage */;
+		};
+		7A84533BF5BFD35EF56857D5 /* StashedTests link FinanceIntegrations */ = {
+			isa = PBXBuildFile;
+			productRef = 2995CC817D2355702E69EA6F /* StashedTests FinanceIntegrations */;
+		};
+		D16FC9D8F0FD84967763264F /* StashedTests link FinanceServices */ = {
+			isa = PBXBuildFile;
+			productRef = 70F56B0B5C416272F214213C /* StashedTests FinanceServices */;
+		};
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		531245B9DAD090BBED2B8A30 /* Extension proxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A2C37EF125A7E9061C28E18E /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = D570001111F2459D7D9B40B4;
+			remoteInfo = SafariWebExtension;
+		};
+		B69C0D5152FF31010EF99B03 /* App UI-testing proxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A2C37EF125A7E9061C28E18E /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 73EAA90F2C4A9458684EC46F;
+			remoteInfo = Stashed;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		D0441A000100400EAA000005 /* Docling tools */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = Docling;
+			dstSubfolderSpec = 7;
+			files = (D0441A000100400EAA000001, D0441A000100400EAA000002, D0441A000100400EAA000007,);
+			name = "Copy Docling Tools";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		BE489A7AE058B482CE15F25D /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				D9F4F380A46A6F13E0C0E798 /* SafariWebExtension.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		D0441A000100400EAA000003 /* extract_statement.py */ = {isa = PBXFileReference; lastKnownFileType = text.script.python; path = extract_statement.py; sourceTree = "<group>"; };
+		D0441A000100400EAA000004 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
+		D0441A000100400EAA000008 /* Convert Statements.command */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "Convert Statements.command"; sourceTree = "<group>"; };
+		E54C53354ED74001AD410002 /* ArchiveStatementFixture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ArchiveStatementFixture.swift; path = Tests/ArchiveStatementFixture.swift; sourceTree = SOURCE_ROOT; };
+		26E8F42469E8477CA5A490E0 /* november.pdf */ = {isa = PBXFileReference; lastKnownFileType = image.pdf; name = november.pdf; path = Packages/FinanceIntegrations/Tests/FinanceIntegrationsTests/Fixtures/november.pdf; sourceTree = SOURCE_ROOT; };
+		466F7FFD5A9E2F22D5CD6077 /* Stashed.app */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = "Stashed.app";
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		F10227AB36D62220F3D7DDB7 /* SafariWebExtension.appex */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.app-extension;
+			includeInIndex = 0;
+			path = "SafariWebExtension.appex";
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		558526A510C7885D8F3BEF9B /* StashedTests.xctest */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = "StashedTests.xctest";
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		FF9AA1F981F5D0498BBE6126 /* StashedUITests.xctest */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = "StashedUITests.xctest";
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		8B847FA3E16693D9BDF52787 /* Extension membership exceptions */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+				README.md,
+			);
+			target = D570001111F2459D7D9B40B4 /* SafariWebExtension */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		FC4A695F02A8A53A129DCB9A /* App */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = "App";
+			sourceTree = "<group>";
+		};
+		87DF60DE337FB58864343E39 /* Resources */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = "Resources";
+			sourceTree = "<group>";
+		};
+		39FDEC1194D94212B871A28B /* Tests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = "Tests";
+			sourceTree = "<group>";
+		};
+		3974D48C5CC88DFEC804767D /* Extensions/SafariWebExtension */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = "Extensions/SafariWebExtension";
+			sourceTree = "<group>";
+			exceptions = (
+				8B847FA3E16693D9BDF52787 /* Extension membership exceptions */,
+			);
+		};
+		A99D187631F5FDB8E35847C2 /* UITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = "UITests";
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		DDE3DEB6D15E3BA6A33104FC /* Stashed Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A7FE1519E30A2DF8E03D509C /* Stashed link FinanceCore */,
+				2452930006E4B7830DB66198 /* Stashed link FinanceStorage */,
+				7F3CF0A0CCB068929DAB5A80 /* Stashed link FinanceIntegrations */,
+				413C8D68CC6B30D80B90AA00 /* Stashed link FinanceIntelligence */,
+				06D988D612E289D56D00833E /* Stashed link FinanceServices */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EDB875010B351646CA047720 /* SafariWebExtension Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BC648F63A0EEAEB64F7DD121 /* SafariWebExtension link FinanceCore */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		37EC16CBF2938FD2F093C38A /* StashedTests Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A741247539DB410CDC38550E /* StashedTests link FinanceCore */,
+				ABC9364EB249300C97C9D094 /* StashedTests link FinanceStorage */,
+				7A84533BF5BFD35EF56857D5 /* StashedTests link FinanceIntegrations */,
+				D16FC9D8F0FD84967763264F /* StashedTests link FinanceServices */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1482226117F0791DC9523ADC /* StashedUITests Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		D0441A000100400EAA000006 /* Docling */ = {
+			isa = PBXGroup;
+			children = (D0441A000100400EAA000008, D0441A000100400EAA000003, D0441A000100400EAA000004,);
+			name = Docling;
+			path = Tools/Docling;
+			sourceTree = "<group>";
+		};
+		179F2225059AAC9EC2BB31FD /* Main group */ = {
+			isa = PBXGroup;
+			children = (
+				FC4A695F02A8A53A129DCB9A /* App */,
+				87DF60DE337FB58864343E39 /* Resources */,
+				3974D48C5CC88DFEC804767D /* Extensions/SafariWebExtension */,
+				39FDEC1194D94212B871A28B /* Tests */,
+				FE0A091FDBFB3E9C31B7A1BD /* Products */,
+				A99D187631F5FDB8E35847C2 /* UITests */,
+				26E8F42469E8477CA5A490E0 /* november.pdf */,
+				D0441A000100400EAA000006 /* Docling */,
+				E54C53354ED74001AD410002 /* ArchiveStatementFixture.swift */,
+			);
+			sourceTree = "<group>";
+		};
+		FE0A091FDBFB3E9C31B7A1BD /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				466F7FFD5A9E2F22D5CD6077 /* Stashed.app */,
+				F10227AB36D62220F3D7DDB7 /* SafariWebExtension.appex */,
+				558526A510C7885D8F3BEF9B /* StashedTests.xctest */,
+				FF9AA1F981F5D0498BBE6126 /* StashedUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		73EAA90F2C4A9458684EC46F /* Stashed */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B0ABD3A036175AC9988449F9 /* Stashed configurations */;
+			buildPhases = (
+				62F97F73FDC79AE64A9EDFB8 /* Stashed Sources */,
+				DDE3DEB6D15E3BA6A33104FC /* Stashed Frameworks */,
+				94A85853F7886696F8744201 /* Stashed Resources */,
+				D0441A000100400EAA000005 /* Docling tools */,
+				BE489A7AE058B482CE15F25D /* Embed App Extensions */,
+			);
+			buildRules = ();
+			dependencies = (
+				45757ED9B7FFADA182AFDBE2 /* Build extension */,
+			);
+			fileSystemSynchronizedGroups = (
+				FC4A695F02A8A53A129DCB9A /* App */,
+				87DF60DE337FB58864343E39 /* Resources */,
+			);
+			name = Stashed;
+			packageProductDependencies = (
+				C3ABED986FC28D7B9CAA15CB /* Stashed FinanceCore */,
+				E7B289256C0A7D21D7619FE7 /* Stashed FinanceStorage */,
+				418CA52B5A2327AB3F99CA23 /* Stashed FinanceIntegrations */,
+				46851B99B2DF9A323E8C9BD6 /* Stashed FinanceIntelligence */,
+				804A50B20617294CD0C55275 /* Stashed FinanceServices */,
+			);
+			productName = Stashed;
+			productReference = 466F7FFD5A9E2F22D5CD6077 /* Stashed.app */;
+			productType = "com.apple.product-type.application";
+		};
+		D570001111F2459D7D9B40B4 /* SafariWebExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4D034E8524C176B690E2F6DB /* SafariWebExtension configurations */;
+			buildPhases = (
+				81E91F094E2E75BAD11FC31F /* SafariWebExtension Sources */,
+				EDB875010B351646CA047720 /* SafariWebExtension Frameworks */,
+				01B69FF8A90388DA1D7E1334 /* SafariWebExtension Resources */,
+			);
+			buildRules = ();
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				3974D48C5CC88DFEC804767D /* Extensions/SafariWebExtension */,
+			);
+			name = SafariWebExtension;
+			packageProductDependencies = (
+				BC648F63A0EEAEB64F7DD122 /* SafariWebExtension FinanceCore */,
+			);
+			productName = SafariWebExtension;
+			productReference = F10227AB36D62220F3D7DDB7 /* SafariWebExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		FAE05D820FD307949FC7A09D /* StashedTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 9C38D2BEB88C10583B6DBC97 /* StashedTests configurations */;
+			buildPhases = (
+				9ED9AD490FA8FA0D0FD27183 /* StashedTests Sources */,
+				37EC16CBF2938FD2F093C38A /* StashedTests Frameworks */,
+				849B8441E585FF6E369D8CAA /* StashedTests Resources */,
+			);
+			buildRules = ();
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				39FDEC1194D94212B871A28B /* Tests */,
+			);
+			name = StashedTests;
+			packageProductDependencies = (
+				20FA5EA46250FC31DC4F35E1 /* StashedTests FinanceCore */,
+				DDD59C455A641FACF323FB3C /* StashedTests FinanceStorage */,
+				2995CC817D2355702E69EA6F /* StashedTests FinanceIntegrations */,
+				70F56B0B5C416272F214213C /* StashedTests FinanceServices */,
+			);
+			productName = StashedTests;
+			productReference = 558526A510C7885D8F3BEF9B /* StashedTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		DFB4E3B69F22C22F773F0D36 /* StashedUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7D0433B67B7FE473C8AE2CF3 /* StashedUITests configurations */;
+			buildPhases = (
+				81B5B5B5CF6587DAB33A7C28 /* StashedUITests Sources */,
+				1482226117F0791DC9523ADC /* StashedUITests Frameworks */,
+				F7094433D7532F6F993F9C12 /* StashedUITests Resources */,
+			);
+			buildRules = ();
+			dependencies = (
+				FEA61F7D57FAB71AE821F808 /* Build UI-tested app */,
+			);
+			fileSystemSynchronizedGroups = (
+				A99D187631F5FDB8E35847C2 /* UITests */,
+			);
+			name = StashedUITests;
+			productName = StashedUITests;
+			productReference = FF9AA1F981F5D0498BBE6126 /* StashedUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A2C37EF125A7E9061C28E18E /* Project object */ = {
+			isa = PBXProject;
+			attributes = {BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 2600; LastUpgradeCheck = 2600; TargetAttributes = { DFB4E3B69F22C22F773F0D36 = { TestTargetID = 73EAA90F2C4A9458684EC46F; }; }; };
+			buildConfigurationList = EA4CB304C2116E38EA8A7F98 /* Project configurations */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base);
+			mainGroup = 179F2225059AAC9EC2BB31FD /* Main group */;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				7569175755EA85328DC731C4 /* Package FinanceCore */,
+				7FD0AE8DC032D5411D4C9803 /* Package FinanceStorage */,
+				C0ED467D1F6F93FD91890EFA /* Package FinanceIntegrations */,
+				02EB9AF6496FEEAD4D655BC9 /* Package FinanceIntelligence */,
+				BA52E52A853691857827A5AE /* Package FinanceServices */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = FE0A091FDBFB3E9C31B7A1BD /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				73EAA90F2C4A9458684EC46F /* Stashed */,
+				D570001111F2459D7D9B40B4 /* SafariWebExtension */,
+				FAE05D820FD307949FC7A09D /* StashedTests */,
+				DFB4E3B69F22C22F773F0D36 /* StashedUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		94A85853F7886696F8744201 /* Stashed Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		01B69FF8A90388DA1D7E1334 /* SafariWebExtension Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		849B8441E585FF6E369D8CAA /* StashedTests Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F7094433D7532F6F993F9C12 /* StashedUITests Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D20609C977AC4C32AA0C4824 /* november.pdf in UI test resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		62F97F73FDC79AE64A9EDFB8 /* Stashed Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		81E91F094E2E75BAD11FC31F /* SafariWebExtension Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9ED9AD490FA8FA0D0FD27183 /* StashedTests Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		81B5B5B5CF6587DAB33A7C28 /* StashedUITests Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (E54C53354ED74001AD410001 /* ArchiveStatementFixture.swift in UI tests */,);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		45757ED9B7FFADA182AFDBE2 /* Build extension */ = {
+			isa = PBXTargetDependency;
+			target = D570001111F2459D7D9B40B4 /* SafariWebExtension */;
+			targetProxy = 531245B9DAD090BBED2B8A30 /* Extension proxy */;
+		};
+		FEA61F7D57FAB71AE821F808 /* Build UI-tested app */ = {
+			isa = PBXTargetDependency;
+			target = 73EAA90F2C4A9458684EC46F /* Stashed */;
+			targetProxy = B69C0D5152FF31010EF99B03 /* App UI-testing proxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		40609A412964FFB79DAE9C3A /* Project Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		24B7DFA423B1C8A2130AE03E /* Project Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_HARDENED_RUNTIME = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				SDKROOT = macosx;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		47BB5DF995048EA58248F9BC /* Stashed Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "Config/Stashed.entitlements";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/Stashed-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.stashed.personal;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Debug;
+		};
+		044AC0DD4BDDCF2236102A37 /* Stashed Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "Config/Stashed.entitlements";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/Stashed-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.stashed.personal;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Release;
+		};
+		BE8AC0772F1395CBC785A978 /* SafariWebExtension Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = "Config/SafariWebExtension.entitlements";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Extensions/SafariWebExtension/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.stashed.personal.SafariWebExtension;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		50994B714F01404D765E8076 /* SafariWebExtension Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = "Config/SafariWebExtension.entitlements";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Extensions/SafariWebExtension/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.stashed.personal.SafariWebExtension;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+		79C076EAFD27807D16D39B6A /* StashedTests Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @loader_path/../Frameworks @executable_path/../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.stashed.personal.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Debug;
+		};
+		64CDD5C3D2969739EE87C7C5 /* StashedTests Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @loader_path/../Frameworks @executable_path/../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.stashed.personal.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Release;
+		};
+		F3C2D8D6301561B7803A05CD /* StashedUITests Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ENABLE_HARDENED_RUNTIME = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @loader_path/../Frameworks @executable_path/../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.stashed.personal.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = Stashed;
+			};
+			name = Debug;
+		};
+		795E391646CF99A7DFC9D209 /* StashedUITests Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @loader_path/../Frameworks @executable_path/../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.stashed.personal.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = Stashed;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		EA4CB304C2116E38EA8A7F98 /* Project configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				40609A412964FFB79DAE9C3A /* Project Debug */,
+				24B7DFA423B1C8A2130AE03E /* Project Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B0ABD3A036175AC9988449F9 /* Stashed configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				47BB5DF995048EA58248F9BC /* Stashed Debug */,
+				044AC0DD4BDDCF2236102A37 /* Stashed Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		4D034E8524C176B690E2F6DB /* SafariWebExtension configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BE8AC0772F1395CBC785A978 /* SafariWebExtension Debug */,
+				50994B714F01404D765E8076 /* SafariWebExtension Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		9C38D2BEB88C10583B6DBC97 /* StashedTests configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				79C076EAFD27807D16D39B6A /* StashedTests Debug */,
+				64CDD5C3D2969739EE87C7C5 /* StashedTests Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7D0433B67B7FE473C8AE2CF3 /* StashedUITests configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F3C2D8D6301561B7803A05CD /* StashedUITests Debug */,
+				795E391646CF99A7DFC9D209 /* StashedUITests Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		7569175755EA85328DC731C4 /* Package FinanceCore */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "Packages/FinanceCore";
+		};
+		7FD0AE8DC032D5411D4C9803 /* Package FinanceStorage */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "Packages/FinanceStorage";
+		};
+		C0ED467D1F6F93FD91890EFA /* Package FinanceIntegrations */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "Packages/FinanceIntegrations";
+		};
+		02EB9AF6496FEEAD4D655BC9 /* Package FinanceIntelligence */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "Packages/FinanceIntelligence";
+		};
+		BA52E52A853691857827A5AE /* Package FinanceServices */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "Packages/FinanceServices";
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		BC648F63A0EEAEB64F7DD122 /* SafariWebExtension FinanceCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7569175755EA85328DC731C4 /* Package FinanceCore */;
+			productName = FinanceCore;
+		};
+		C3ABED986FC28D7B9CAA15CB /* Stashed FinanceCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7569175755EA85328DC731C4 /* Package FinanceCore */;
+			productName = FinanceCore;
+		};
+		E7B289256C0A7D21D7619FE7 /* Stashed FinanceStorage */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7FD0AE8DC032D5411D4C9803 /* Package FinanceStorage */;
+			productName = FinanceStorage;
+		};
+		418CA52B5A2327AB3F99CA23 /* Stashed FinanceIntegrations */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C0ED467D1F6F93FD91890EFA /* Package FinanceIntegrations */;
+			productName = FinanceIntegrations;
+		};
+		46851B99B2DF9A323E8C9BD6 /* Stashed FinanceIntelligence */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 02EB9AF6496FEEAD4D655BC9 /* Package FinanceIntelligence */;
+			productName = FinanceIntelligence;
+		};
+		804A50B20617294CD0C55275 /* Stashed FinanceServices */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = BA52E52A853691857827A5AE /* Package FinanceServices */;
+			productName = FinanceServices;
+		};
+		20FA5EA46250FC31DC4F35E1 /* StashedTests FinanceCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7569175755EA85328DC731C4 /* Package FinanceCore */;
+			productName = FinanceCore;
+		};
+		DDD59C455A641FACF323FB3C /* StashedTests FinanceStorage */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7FD0AE8DC032D5411D4C9803 /* Package FinanceStorage */;
+			productName = FinanceStorage;
+		};
+		2995CC817D2355702E69EA6F /* StashedTests FinanceIntegrations */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C0ED467D1F6F93FD91890EFA /* Package FinanceIntegrations */;
+			productName = FinanceIntegrations;
+		};
+		70F56B0B5C416272F214213C /* StashedTests FinanceServices */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = BA52E52A853691857827A5AE /* Package FinanceServices */;
+			productName = FinanceServices;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = A2C37EF125A7E9061C28E18E /* Project object */;
+}
