@@ -1,36 +1,21 @@
 import Foundation
 import Security
 
-/// Nonsynchronizing generic-password items. The database key is created once and never updated.
+/// Nonsynchronizing generic-password items in the login Keychain: the SimpleFIN access URL,
+/// the pre-keyring ledger key, and wrapping keys on Macs without a Secure Enclave.
 public enum KeychainVault {
     private static let service = "com.stashed.finance.credentials"
     private static let databaseAccount = "ledger-key.v1"
     private static let simpleFINAccount = "simplefin-access-url.v1"
 
-    public static func databaseKey(createIfMissing: Bool = true) throws -> Data {
-        try databaseKey(createIfMissing: createIfMissing, read: { try read(databaseAccount) },
-                        insert: { insert($0, account: databaseAccount) })
+    /// The ledger key stored by releases before the keyring. Read only to migrate that ledger.
+    public static func legacyDatabaseKey() throws -> Data? {
+        try read(databaseAccount).map(checkedKey)
     }
 
-    static func databaseKey(createIfMissing: Bool, read: () throws -> Data?, insert: (Data) -> OSStatus) throws -> Data {
-        if let existing = try read() {
-            return try checkedKey(existing)
-        }
-        guard createIfMissing else { throw VaultError.missingDatabaseKey }
-
-        var key = Data(count: 32)
-        let status = key.withUnsafeMutableBytes { bytes in
-            SecRandomCopyBytes(kSecRandomDefault, bytes.count, bytes.baseAddress!)
-        }
-        try check(status)
-
-        // Two launches may both observe an absent item. Only the winning key may encrypt the file.
-        let insertStatus = insert(key)
-        if insertStatus == errSecDuplicateItem, let winner = try read() {
-            return try checkedKey(winner)
-        }
-        try check(insertStatus)
-        return key
+    /// Remove the pre-keyring copy once the person has confirmed their recovery key.
+    public static func deleteLegacyDatabaseKey() throws {
+        try deleteItem(databaseAccount)
     }
 
     /// Check connection status without requesting the bank secret's bytes.
@@ -69,6 +54,22 @@ public enum KeychainVault {
         } else {
             try check(status)
         }
+    }
+
+    static func item(_ account: String) throws -> Data? { try read(account) }
+
+    static func store(_ data: Data, account: String) throws {
+        let status = insert(data, account: account)
+        if status == errSecDuplicateItem {
+            try check(SecItemUpdate(query(account) as CFDictionary, [kSecValueData as String: data] as CFDictionary))
+        } else {
+            try check(status)
+        }
+    }
+
+    static func deleteItem(_ account: String) throws {
+        let status = SecItemDelete(query(account) as CFDictionary)
+        if status != errSecItemNotFound { try check(status) }
     }
 
     private static func checkedKey(_ key: Data) throws -> Data {
@@ -111,13 +112,11 @@ public enum KeychainVault {
 private enum VaultError: LocalizedError {
     case keychain(OSStatus)
     case invalidItem
-    case missingDatabaseKey
 
     var errorDescription: String? {
         switch self {
         case .keychain(let status): "Keychain access failed (\(status))."
         case .invalidItem: "A stored Stashed credential could not be read."
-        case .missingDatabaseKey: "The existing ledger’s encryption key was not found in Keychain."
         }
     }
 }

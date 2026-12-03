@@ -170,4 +170,23 @@ struct HistoricalPDFTests {
         #expect(result.issues.contains(where: { $0.contains("selectable text") }))
     }
 
+    @Test func germanTextPDFReadsDayFirstDatesCommaDecimalsAndReconciles() async throws {
+        let pdf = try printed(headings("Kontoauszug", "Zeitraum: 01.01.2026 bis 31.01.2026", "Alter Kontostand 1.000,00", "Neuer Kontostand 3.260,54") + [
+            [(40,"Datum"),(120,"Beschreibung"),(470,"Betrag")],
+            [(40,"02.01.2026"),(120,"Stadtwerke"),(470,"-234,56")],
+            [(40,"15.01."),(120,"Gehalt"),(470,"2.500,00")],
+            [(40,"31.01.2026"),(120,"Kontoführung"),(470,"-4,90")]
+        ])
+        let p = try await CardStatementImporter.preview(data: pdf, filename: "auszug.pdf", accountKind: .checking)
+        #expect(p.issues == [])
+        #expect(p.reconcilesPrintedBalances)
+        #expect(p.detectedStatementEnd == ImportValue.day("2026-01-31"))
+        #expect(p.rows.map(\.amount) == [Decimal(string: "-234.56")!, 2500, Decimal(string: "-4.9")!])
+        #expect(p.rows.map(\.date) == ["2026-01-02", "2026-01-15", "2026-01-31"].map { ImportValue.day($0)! })
+        // A digit group printed as its own word could belong to the description or the amount.
+        let split = try printed(headings("Période du 01/01/2026 au 31/01/2026", "Date Libellé Montant", "05/01/2026 Loyer 1 234,56", "20/01/2026 Boulangerie -12,50"))
+        let french = try await CardStatementImporter.preview(data: split, filename: "releve.pdf")
+        #expect(!french.canImport)
+        #expect(french.rows.map(\.amount) == [Decimal(string: "-12.5")!])
+    }
 }

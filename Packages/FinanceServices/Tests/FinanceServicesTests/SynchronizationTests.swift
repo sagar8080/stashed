@@ -52,3 +52,28 @@ private actor SuspendedProvider: FinancialDataProvider {
     await provider.finish()
     #expect(try await first == LedgerSnapshot())
 }
+
+@Test func syncPlansCoverTheGapSinceTheLastSync() {
+    let now = Date(timeIntervalSinceReferenceDate: 815_000_000)
+    let day: TimeInterval = 86400
+
+    let first = SyncPlan(lastSync: nil, now: now)
+    #expect(first.ranges == [DateInterval(start: now.addingTimeInterval(-89 * day), end: now)])
+    #expect(first.isComplete)
+
+    // A recent sync overlaps the previous one by five days to catch late postings.
+    let recent = SyncPlan(lastSync: now.addingTimeInterval(-day), now: now)
+    #expect(recent.ranges == [DateInterval(start: now.addingTimeInterval(-6 * day), end: now)])
+
+    // A last sync recorded in the future, after a clock change, is treated as now.
+    let future = SyncPlan(lastSync: now.addingTimeInterval(30 * day), now: now)
+    #expect(future.ranges == [DateInterval(start: now.addingTimeInterval(-5 * day), end: now)])
+
+    // A long absence is backfilled oldest first, two windows per sync.
+    let absent = SyncPlan(lastSync: now.addingTimeInterval(-300 * day), now: now)
+    let start = now.addingTimeInterval(-305 * day)
+    #expect(absent.ranges == [DateInterval(start: start, end: start.addingTimeInterval(89 * day)),
+                              DateInterval(start: start.addingTimeInterval(89 * day), end: start.addingTimeInterval(178 * day))])
+    #expect(!absent.isComplete)
+    #expect(SyncPlan(lastSync: absent.ranges[1].end, now: now).isComplete)
+}

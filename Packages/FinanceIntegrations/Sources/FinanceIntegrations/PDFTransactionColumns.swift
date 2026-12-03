@@ -11,14 +11,14 @@ extension CardPDF {
 
         init?(_ line: Line) {
             let key = CardValues.key(line.text)
-            guard key.contains("date"), key.contains("description") || key.contains("merchant") || key.contains("details") || key.contains("transaction") || key.contains("particulars") else { return nil }
+            guard CardPDF.mentions(key, english: ["date"], other: CardPDF.headingDates),
+                  CardPDF.mentions(key, english: ["description", "merchant", "details", "transaction", "particulars"], other: CardPDF.headingNames) else { return nil }
             usesSecondDate = key.range(of: #"(?:trans(?:action)?|purchase) date.*(?:post(?:ing|ed)?|effective) date"#, options: .regularExpression) != nil
             var found: [Column] = []
             let f = line.fragments
             for (i, fragment) in f.enumerated() {
-                let word = CardValues.key(fragment.text)
                 let role: Role
-                switch word {
+                switch CardTable.column(fragment.text) {
                 case "withdrawals subtractions", "withdrawals debits", "debits withdrawals", "debit", "debits", "withdrawal", "withdrawals", "charges", "subtractions", "out": role = .debit
                 case "deposits additions", "deposits credits", "credits deposits", "credit", "credits", "deposit", "deposits", "additions", "payments", "in": role = .credit
                 case "balance": role = .balance
@@ -55,7 +55,15 @@ extension CardPDF {
         let mayInferSign: Bool
     }
 
-    static func amounts(_ fields: [String], line: Line, columns: Columns?, convention: CardAmountConvention, balanceConvention: CardAmountConvention, section: String?) -> ParsedAmount? {
+    /// “Loyer 1 234,56” can print a thousands group as a separate word. Refuse to guess.
+    private static func splitsGroup(_ merchant: String, _ amount: String) -> Bool {
+        guard let last = merchant.split(separator: " ").last, (1...3).contains(last.count), last.allSatisfy(\.isASCIIDigit) else { return false }
+        let digits = amount.drop { !$0.isASCIIDigit }
+        return digits.prefix(while: \.isASCIIDigit).count == 3 && digits.dropFirst(3).first.map { $0 == "," || $0 == "." } == true
+    }
+
+    static func amounts(_ fields: [String], line: Line, columns: Columns?, convention: CardAmountConvention, balanceConvention: CardAmountConvention,
+                        section: String?, decimal: Character?) -> ParsedAmount? {
         var merchant = fields[3].trimmingCharacters(in: .whitespaces)
         let value = fields[4].trimmingCharacters(in: .whitespaces)
         let needsColumns = columns?.columns.contains(where: { $0.role != .amount }) == true
@@ -66,6 +74,7 @@ extension CardPDF {
             let prefix = ns.substring(to: first.range.location).trimmingCharacters(in: .whitespaces)
             guard let lead = groups(merchantPrefix, in: prefix) else { return nil }
             merchant = lead[1]
+            if decimal == ",", splitsGroup(merchant, ns.substring(with: first.range)) { return nil }
             var previousEnd = first.range.location
             var values: [Columns.Role: (Decimal, String)] = [:]
             for token in pieces {
@@ -74,7 +83,7 @@ extension CardPDF {
                       let center = line.center(of: token.range), let role = columns.role(at: center), values[role] == nil else { return nil }
                 let raw = ns.substring(with: token.range).trimmingCharacters(in: .whitespaces)
                 let sign = role == .balance ? balanceConvention : (role == .amount ? convention : .signedLedger)
-                guard let v = CardValues.amount(raw, convention: sign) else { return nil }
+                guard let v = CardValues.amount(raw, convention: sign, decimal: decimal) else { return nil }
                 if (role == .debit && raw.uppercased().hasSuffix("CR")) || (role == .credit && raw.uppercased().hasSuffix("DR")) { return nil }
                 values[role] = (v,raw)
                 previousEnd = NSMaxRange(token.range)
@@ -85,7 +94,8 @@ extension CardPDF {
             guard (values[.credit] != nil || values[.debit] != nil), debit == 0 || credit == 0 else { return nil }
             return ParsedAmount(amount: abs(credit) - abs(debit), runningBalance: values[.balance]?.0, merchant: merchant, mayInferSign: false)
         }
-        guard groups(extraAmount, in: merchant) == nil, let amount = CardValues.amount(value, convention: convention) else { return nil }
+        guard groups(extraAmount, in: merchant) == nil, !(decimal == "," && splitsGroup(merchant, value)),
+              let amount = CardValues.amount(value, convention: convention, decimal: decimal) else { return nil }
         return ParsedAmount(amount: sectionAmount(amount, raw: value, section: section), runningBalance: nil, merchant: merchant, mayInferSign: false)
     }
 

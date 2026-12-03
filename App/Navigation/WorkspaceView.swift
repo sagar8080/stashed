@@ -35,12 +35,7 @@ struct WorkspaceView: View {
                 if let notice = state.notice { noticeBanner(notice) }
                 if !state.isReady {
                     if state.isLocked || (!state.isSample && !state.isBusy) {
-                        VStack(spacing: 12) {
-                            EmptyMessage(symbol: "lock", title: "Open your personal workspace", detail: "Unlock the ledger stored on this Mac.")
-                            Button("Unlock workspace") { Task { await state.openPersonal() } }
-                                .accessibilityIdentifier("unlock-personal")
-                                .disabled(state.isBusy)
-                        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                        LockedWorkspaceView(state: state)
                     } else {
                         ProgressView("Opening workspace").frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
@@ -67,6 +62,13 @@ struct WorkspaceView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(OverviewStyle.paper.ignoresSafeArea())
+            .sheet(item: vaultSheet) { sheet in
+                switch sheet {
+                case .recoveryKey:
+                    if let key = state.pendingRecoveryKey { RecoveryKeySheet(state: state, key: key) }
+                case .restore: RestoreBackupSheet(state: state)
+                }
+            }
             .toolbar(removing: .title)
             .toolbar {
                 ToolbarItem(placement: .navigation) {
@@ -136,6 +138,19 @@ struct WorkspaceView: View {
             if destination != .overview { section = .top; jump = nil }
         }
         .onChange(of: state.isSample) { section = .top; jump = nil }
+    }
+
+    /// A new recovery key takes priority over a restore, and both wait for the data sheet to close.
+    private var vaultSheet: Binding<VaultSheet?> {
+        Binding(get: {
+            if state.showingAddData { return nil }
+            if state.pendingRecoveryKey != nil { return .recoveryKey }
+            return state.showingRestore ? .restore : nil
+        }, set: { sheet in
+            guard sheet == nil else { return }
+            if state.pendingRecoveryKey != nil { state.pendingRecoveryKey = nil }
+            else { state.showingRestore = false }
+        })
     }
 
     private func sidebarGroup(_ title: String) -> some View {

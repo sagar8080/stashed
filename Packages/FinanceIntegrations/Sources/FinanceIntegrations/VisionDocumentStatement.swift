@@ -108,7 +108,7 @@ private enum VisionStatementPage {
             var rows = try matrix(table, expectedLines: tableLines[index], number: number, budget: &budget)
             // A widely spaced terminal amount column can be recognized as independent
             // text. Match it to the printed date baselines before permitting a join.
-            if tables.count == 1, rows.first?.map(CardValues.key) == ["date", "description"] {
+            if tables.count == 1, rows.first?.map(CardTable.column) == ["date", "description"] {
                 let dates = table.rows.compactMap { cells -> CGRect? in
                     guard cells.count == 2,
                           let date = cells.first, date.columnRange == 0...0, date.rowRange.count == 1,
@@ -188,7 +188,7 @@ enum VisionAmountColumn {
 
     /// Returns the source line for each table row, including the printed Amount heading.
     static func match(rows: [[String]], dateBoxes: [CGRect], table: CGRect, outside: [Line]) -> [Int]? {
-        guard rows.count >= 2, dateBoxes.count == rows.count, rows.first?.map(CardValues.key) == ["date", "description"],
+        guard rows.count >= 2, dateBoxes.count == rows.count, rows.first?.map(CardTable.column) == ["date", "description"],
               rows.dropFirst().allSatisfy({ $0.count == 2 && !$0[1].isEmpty && CardPDF.groups(date, in: $0[0]) != nil }),
               let top = dateBoxes.first, let bottom = dateBoxes.last,
               zip(dateBoxes, dateBoxes.dropFirst()).allSatisfy({ $0.midY > $1.midY }) else { return nil }
@@ -197,7 +197,7 @@ enum VisionAmountColumn {
         let candidates = outside.indices.filter { band.contains(outside[$0].box.midY) }
             .sorted { outside[$0].box.midY > outside[$1].box.midY }
         guard candidates.count == rows.count, let first = candidates.first,
-              CardValues.key(outside[first].text) == "amount" else { return nil }
+              CardTable.column(outside[first].text) == "amount" else { return nil }
         let heading = outside[first].box
         // Allow the heading and numbers to share either a left or a right margin.
         // OCR jitter of at most one character height is tolerated across the column.
@@ -216,7 +216,7 @@ enum VisionAmountColumn {
             let line = outside[index]
             let aligned = (leading && abs(line.box.minX - heading.minX) <= tolerance) ||
                           (trailing && abs(line.box.maxX - heading.maxX) <= tolerance)
-            if aligned, CardValues.key(line.text) == "amount" || CardPDF.groups(amount, in: line.text) != nil { return nil }
+            if aligned, CardTable.column(line.text) == "amount" || CardPDF.groups(amount, in: line.text) != nil { return nil }
         }
         return candidates
     }

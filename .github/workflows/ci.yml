@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    name: Package · ${{ matrix.package }}
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [FinanceCore, FinanceStorage, FinanceIntegrations, FinanceIntelligence, FinanceServices]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Test ${{ matrix.package }}
+        run: swift test --package-path "Packages/${{ matrix.package }}"
+
+  app:
+    name: App · build, integration tests, lock checks
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Build and run integration tests
+        run: |
+          xcodebuild -project Stashed.xcodeproj -scheme Stashed -configuration Debug \
+            -destination 'platform=macOS' -derivedDataPath build/DerivedData \
+            -only-testing:StashedTests test
+      - name: Verify workspace locking
+        run: Scripts/verify-workspace-lock.sh build/DerivedData
+      # Interface tests need a logged-in desktop that allows UI automation. Run them on a
+      # self-hosted runner or locally with Scripts/check.sh --ui.

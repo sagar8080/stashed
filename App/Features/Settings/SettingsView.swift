@@ -57,6 +57,8 @@ struct SettingsView: View {
                 Toggle("Upcoming payment reminders", isOn: Binding(get: { reminders }, set: setReminders))
                     .disabled(state.isSample || !state.isReady || updatingReminders)
                 Divider()
+                VaultSettingsSection(state: state)
+                Divider()
                 OverviewCaption(title: "Privacy")
                 LabeledContent("Personal workspace", value: "Mac authentication required")
                 Text("Stashed locks after five minutes of inactivity and when your Mac’s screen locks or sleeps.")
@@ -66,7 +68,7 @@ struct SettingsView: View {
                 }
             }.padding(24).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(width: 500, height: 530).background(OverviewStyle.paper).foregroundStyle(OverviewStyle.ink)
+        .frame(width: 500, height: 600).background(OverviewStyle.paper).foregroundStyle(OverviewStyle.ink)
         .toggleStyle(.switch).tint(OverviewStyle.ink)
         .alert("Settings", isPresented: Binding(get: { localError != nil }, set: { if !$0 { localError = nil } })) {
             Button("OK") { localError = nil }

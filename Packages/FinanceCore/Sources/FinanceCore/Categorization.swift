@@ -17,6 +17,9 @@ public enum MerchantCategorizer {
         ("Shopping", ["amazon", "amzn", "target", "walmart", "best buy", "uniqlo", "everlane", "bookshop"])
     ]
 
+    /// The categories Stashed knows without being told, in the order a picker lists them.
+    public static let standardCategories = rules.map(\.category) + ["Other", "Uncategorized"]
+
     public static func category(merchant: String, amount: Decimal) -> String {
         let normalized = merchant.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
             .lowercased()

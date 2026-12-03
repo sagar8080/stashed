@@ -68,7 +68,8 @@ struct AddDataView: View {
                     formFooter("Save balance", disabled: manual.account(in: availableAccounts, manual: true) == nil) {
                         guard let account = manual.account(in: availableAccounts, manual: true) else { return }
                         Task {
-                            if await state.importData({ try ManualAccountProvider(account: account).snapshot }) { dismiss() }
+                            if await state.importData(origin: ImportSource(.manual, label: "Account added by hand"),
+                                                     { try ManualAccountProvider(account: account).snapshot }) { dismiss() }
                         }
                     }
                 } else {

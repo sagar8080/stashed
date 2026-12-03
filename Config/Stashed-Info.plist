@@ -5,6 +5,13 @@
     <key>UTExportedTypeDeclarations</key>
     <array>
         <dict>
+            <key>UTTypeIdentifier</key><string>com.stashed.personal.backup</string>
+            <key>UTTypeDescription</key><string>Stashed encrypted backup</string>
+            <key>UTTypeConformsTo</key><array><string>com.apple.package</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict><key>public.filename-extension</key><array><string>stashedbackup</string></array></dict>
+        </dict>
+        <dict>
             <key>UTTypeIdentifier</key><string>com.stashed.personal.statement-extract</string>
             <key>UTTypeDescription</key><string>Stashed statement extraction</string>
             <key>UTTypeConformsTo</key><array><string>public.json</string></array>

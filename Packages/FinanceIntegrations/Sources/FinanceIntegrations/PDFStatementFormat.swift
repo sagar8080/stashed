@@ -6,16 +6,17 @@ extension CardPDF {
     /// payment due date, filename or file creation time does not identify a statement period.
     enum Format {
         private static let namedDay = "(?:" + CardValues.namedDay + "|" + CardValues.reversedNamedDay + ")"
-        static let dated = #"(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}(?:[/-](?:\d{4}|\d{2}))?|"# + namedDay + #"(?:,?\s+\d{4})?)"#
-        private static let fullDate = #"(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-](?:\d{4}|\d{2})|"# + namedDay + #",?\s+\d{4})"#
-        private static let periodLabel = #"(?:(?:statement|billing)\s+(?:period|cycle|dates?)|opening\s*/\s*closing\s+dates?|for the (?:statement )?period(?: of)?|period\s+covered)"#
-        private static let between = #"\s*(?:to|through|thru|until|[-–—])\s*"#
+        private static let year = #"(?:,?\s+(?:de\s+)?\d{4}|[/.-]\d{4}|[/-]\d{2})"#
+        static let dated = #"(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}(?:[/-](?:\d{4}|\d{2}))?|\d{1,2}\.\d{1,2}\.(?:\d{4}|\d{2})?|"# + namedDay + year + "?)"
+        private static let fullDate = #"(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-](?:\d{4}|\d{2})|\d{1,2}\.\d{1,2}\.(?:\d{4}|\d{2})|"# + namedDay + year + ")"
+        private static let periodLabel = #"(?:(?:statement|billing)\s+(?:period|cycle|dates?)|opening\s*/\s*closing\s+dates?|for the (?:statement )?period(?: of)?|period\s+covered|(?:abrechnungs|auszugs)?zeitraum(?:\s+vom)?|kontoauszug\s+vom|p[ée]riode(?:\s+(?:du|van))?|per[ií]odo(?:\s+(?:del|dal|de))?|vom|du|del|dal|van|de)"#
+        private static let between = #"\s*(?:to|through|thru|until|bis|au|al|a|t/m|tot(?: en met)?|at[ée]|[-–—])\s*"#
         private static let period = regex("^(?:" + periodLabel + #"\s*[:]?\s*)?("# + dated + ")" + between + "(" + fullDate + ")$")
         private static let singleMonthPeriod = regex("^(?:" + periodLabel + #"\s*[:]?\s*)?("# + CardValues.monthName + #")\s+(\d{1,2})"# + between + #"(\d{1,2}),?\s+(\d{4})$"#)
-        private static let end = regex(#"^(?:statement (?:closing|end|ending) date|closing date|statement date|billing cycle end(?:ing)?|statement ending|(?:statement )?period ending|as of statement date)\s*[:.-]?\s*("# + fullDate + ")$")
-        private static let openingLabel = #"(?:previous (?:statement )?balance|opening balance|beginning balance|starting balance|balance (?:brought|carried) forward)"#
-        private static let closingLabel = #"(?:new balance(?: total)?|(?:statement|closing|ending|final) balance)"#
-        private static let balanceDate = #"(?:\s+(?:(?:as of|on|at)\s+)?("# + fullDate + "))?"
+        private static let end = regex(#"^(?:statement (?:closing|end|ending) date|closing date|statement date|billing cycle end(?:ing)?|statement ending|(?:statement )?period ending|as of statement date|auszugsdatum|abschlussdatum|kontoauszug vom|date d['’]arr[êe]t[ée]|fecha de (?:cierre|corte)|data (?:di )?chiusura|afsluitdatum|data de (?:fecho|fechamento))\s*[:.-]?\s*("# + fullDate + ")$")
+        private static let openingLabel = #"(?:previous (?:statement )?balance|opening balance|beginning balance|starting balance|balance (?:brought|carried) forward|alter (?:kontostand|saldo)|saldo alt|anfangssaldo|ancien solde|solde (?:pr[ée]c[ée]dent|initial|d['’]ouverture)|saldo (?:inicial|anterior|iniziale|precedente|di apertura)|beginsaldo|vorig saldo|oud saldo)"#
+        private static let closingLabel = #"(?:new balance(?: total)?|(?:statement|closing|ending|final) balance|neuer (?:kontostand|saldo)|saldo neu|endsaldo|schlusssaldo|nouveau solde|solde (?:final|de cl[ôo]ture)|saldo (?:final|actual|finale|di chiusura|atual)|eindsaldo|nieuw saldo)"#
+        private static let balanceDate = #"(?:\s+(?:(?:as of|on|at|vom|am|per|au|du|al|del|op|em)\s+)?("# + fullDate + "))?"
         private static let closing = regex("^" + closingLabel + balanceDate + #"\s*:?\s*("# + CardPDF.moneyToken + ")$")
         private static let opening = regex("^" + openingLabel + balanceDate + #"\s*:?\s*("# + CardPDF.moneyToken + ")$")
         private static let closingRow = regex("^(" + dated + #")\s+"# + closingLabel + #"\s*:?\s*("# + CardPDF.moneyToken + ")$")
@@ -27,17 +28,17 @@ extension CardPDF {
         static func closingFields(_ text: String) -> [String]? { CardPDF.groups(closing, in: text) ?? CardPDF.groups(closingRow, in: text) }
         static func openingFields(_ text: String) -> [String]? { CardPDF.groups(opening, in: text) ?? CardPDF.groups(openingRow, in: text) }
 
-        static func periodDays(_ text: String, anchor: Date) -> (start: Date?, end: Date)? {
-            if let fields = CardPDF.groups(period, in: text), let last = CardValues.date(fields[2], end: anchor) {
-                return (CardValues.date(fields[1], end: last), last)
-            }
-            if let f = CardPDF.groups(singleMonthPeriod, in: text), let last = CardValues.date(f[1] + " " + f[3] + " " + f[4], end: anchor) {
-                return (CardValues.date(f[1] + " " + f[2] + " " + f[4], end: anchor), last)
-            }
-            if let f = CardPDF.groups(end, in: text), let last = CardValues.date(f[1], end: anchor) {
-                return (nil, last)
-            }
+        /// A printed statement period, before either date is read in the document's day/month order.
+        static func periodText(_ text: String) -> (start: String?, end: String)? {
+            if let f = CardPDF.groups(period, in: text) { return (f[1], f[2]) }
+            if let f = CardPDF.groups(singleMonthPeriod, in: text) { return (f[1] + " " + f[2] + " " + f[4], f[1] + " " + f[3] + " " + f[4]) }
+            if let f = CardPDF.groups(end, in: text) { return (nil, f[1]) }
             return nil
+        }
+
+        static func periodDays(_ text: String, anchor: Date, order: DateOrder = .monthFirst) -> (start: Date?, end: Date)? {
+            guard let printed = periodText(text), let last = CardValues.date(printed.end, end: anchor, order: order) else { return nil }
+            return (printed.start.flatMap { CardValues.date($0, end: last, order: order) }, last)
         }
 
         static func accountKind(_ key: String) -> AccountKind? {

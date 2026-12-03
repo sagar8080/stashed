@@ -15,6 +15,6 @@ let package = Package(
             dependencies: ["FinanceCore", .product(name: "GRDB", package: "GRDB.swift")],
             resources: [.copy("Notices")]
         ),
-        .testTarget(name: "FinanceStorageTests", dependencies: ["FinanceStorage"])
+        .testTarget(name: "FinanceStorageTests", dependencies: ["FinanceStorage"], resources: [.copy("Fixtures")])
     ]
 )

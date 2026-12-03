@@ -34,7 +34,7 @@ struct Component {
 let sandbox = "com.apple.security.app-sandbox"
 let components = [
     Component(path: "", id: "com.stashed.personal",
-              entitlements: [sandbox, "com.apple.security.network.client", "com.apple.security.files.user-selected.read-only"]),
+              entitlements: [sandbox, "com.apple.security.network.client", "com.apple.security.files.user-selected.read-write"]),
     Component(path: "Contents/Frameworks/SQLCipher.framework", id: "net.zetetic.SQLCipher", entitlements: []),
     Component(path: "Contents/PlugIns/SafariWebExtension.appex", id: "com.stashed.personal.SafariWebExtension", entitlements: [sandbox])
 ]

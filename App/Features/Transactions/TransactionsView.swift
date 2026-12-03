@@ -207,7 +207,7 @@ struct TransactionInspector: View {
 
     var body: some View {
         let entry = row.transaction
-        let categories = Set(state.snapshot.transactions.map(\.category) + ["Income", "Housing", "Groceries", "Dining", "Shopping", "Transport", "Utilities", "Subscriptions", "Health", "Transfer", "Credit Card Payment", "Uncategorized"])
+        let categories = Set(state.categoryNames + ["Transfer", entry.category])
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
                 HStack {
@@ -225,7 +225,7 @@ struct TransactionInspector: View {
                 LabeledContent("Status", value: entry.isPending ? "Pending" : "Posted")
                 FeatureRule()
                 Picker("Category", selection: Binding(get: { entry.category }, set: { next in
-                    state.updatePreferences { $0.categories[row.id] = next }
+                    state.setCategory(next, for: entry)
                 })) { ForEach(categories.sorted(), id: \.self) { Text($0).tag($0) } }
                     .accessibilityIdentifier("transaction-category")
                 HStack {
@@ -233,8 +233,8 @@ struct TransactionInspector: View {
                     Button("Apply", action: save).disabled(custom.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .accessibilityIdentifier("transaction-apply-category")
                 }
-                if state.preferences.categories[row.id] != nil {
-                    Button("Restore imported category") { state.updatePreferences { $0.categories[row.id] = nil } }
+                if entry.splitParentID == nil, state.edit(for: entry).category != nil {
+                    Button("Restore imported category") { state.setCategory(nil, for: entry) }
                         .foregroundStyle(OverviewStyle.accent).accessibilityIdentifier("transaction-restore-category")
                 }
             }.padding(22)
@@ -244,7 +244,7 @@ struct TransactionInspector: View {
     private func save() {
         let value = custom.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return }
-        state.updatePreferences { $0.categories[row.id] = value }
+        state.setCategory(value, for: row.transaction)
         custom = ""
     }
 }

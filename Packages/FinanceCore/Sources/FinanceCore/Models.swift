@@ -34,8 +34,15 @@ public struct LedgerTransaction: Identifiable, Codable, Sendable, Equatable {
     public var amount: Decimal
     public var category: String
     public var isPending: Bool
+    /// The person's note. Imports never carry one.
+    public var note: String?
+    /// For one line of a split transaction, the ID of the transaction it divides.
+    public var splitParentID: String?
+    /// The other side of a transfer between the person's own accounts.
+    public var transferPeer: TransactionKey?
 
-    public init(id: String, accountID: String, date: Date, merchant: String, amount: Decimal, category: String, isPending: Bool = false) {
+    public init(id: String, accountID: String, date: Date, merchant: String, amount: Decimal, category: String,
+                isPending: Bool = false, note: String? = nil, splitParentID: String? = nil, transferPeer: TransactionKey? = nil) {
         self.id = id
         self.accountID = accountID
         self.date = date
@@ -43,7 +50,13 @@ public struct LedgerTransaction: Identifiable, Codable, Sendable, Equatable {
         self.amount = amount
         self.category = category
         self.isPending = isPending
+        self.note = note
+        self.splitParentID = splitParentID
+        self.transferPeer = transferPeer
     }
+
+    /// The stored transaction this row shows: itself, or the transaction a split line divides.
+    public var ledgerKey: TransactionKey { TransactionKey(accountID: accountID, transactionID: splitParentID ?? id) }
 }
 
 public struct AccountBalance: Codable, Sendable, Equatable {

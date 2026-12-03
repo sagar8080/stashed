@@ -162,8 +162,16 @@ extension StructuredStatement {
         case "money in", "additions", "deposits additions", "payments credits": return "credits"
         case "money out", "subtractions", "withdrawals subtractions": return "debits"
         case "ending daily balance", "running balance", "account balance": return "balance"
-        default: return key
+        default: return CardTable.column(text)
         }
+    }
+
+    /// Cells of a table's date columns, so a whole document can settle one day/month order.
+    static func dateCells(_ table: [[String]]) -> [String] {
+        guard let first = table.firstIndex(where: { CardTable.isHeader($0.map(header)) }) else { return [] }
+        let keys = table[first].map(header)
+        let columns = keys.indices.filter { CardTable.dates.contains(keys[$0]) || keys[$0] == "value date" }
+        return table.dropFirst(first + 1).flatMap { row in columns.map { row[$0] } }
     }
 
     /// A printed date, or a merchant with a populated money cell, identifies a data
@@ -183,12 +191,12 @@ extension StructuredStatement {
         }
     }
 
-    private static func summary(_ row: [String]) -> Bool {
+    private static func summary(_ row: [String], order: DateOrder) -> Bool {
         let populated = row.filter { !$0.isEmpty }
         let printed = populated.joined(separator: " ")
         let key = CardValues.key(printed)
         if key.isEmpty || CardPDF.Format.openingFields(printed) != nil || CardPDF.Format.closingFields(printed) != nil ||
-            CardPDF.Format.periodDays(printed, anchor: .now) != nil || CardPDF.Format.noActivity(key) || CardPDF.Format.accountSuffix(printed) != nil { return true }
+            CardPDF.Format.periodDays(printed, anchor: .now, order: order) != nil || CardPDF.Format.noActivity(key) || CardPDF.Format.accountSuffix(printed) != nil { return true }
         if populated.count == 1, printed.contains(where: \.isNumber) == false, CardPDF.Format.accountKind(key) != nil { return true }
         if ["account summary","payment information","balance summary","transaction summary","account activity"].contains(key) { return true }
         let label = CardValues.key(populated.first ?? "")
@@ -200,10 +208,11 @@ extension StructuredStatement {
 
     static func read(_ table: [[String]], label: String, section: String?, accountKind: AccountKind?,
                      convention: CardAmountConvention, anchor: Date?, start: Date?, printedEnd: Date?,
+                     order: DateOrder, mark: Character?,
                      result: inout CardStatementPreview, running: inout [Int: CardPDF.RunningBalance]) throws {
         var normalized = table
         guard let first = table.firstIndex(where: { CardTable.isHeader($0.map(header)) }) else {
-            if !table.allSatisfy(summary) { result.issues.append("\(label) has an unrecognized table. Export its transactions as CSV or use another reader.") }
+            if !table.allSatisfy({ summary($0, order: order) }) { result.issues.append("\(label) has an unrecognized table. Export its transactions as CSV or use another reader.") }
             return
         }
         let labels = table[first].map(header)
@@ -213,7 +222,7 @@ extension StructuredStatement {
         if keys.contains(where: posting.contains) {
             for i in keys.indices where ["transaction date", "trans date", "date"].contains(keys[i]) { keys[i] = "purchase date" }
         }
-        let references = ["id","transaction id","reference number","reference id","fitid","reference","check number","check no","purchase date"]
+        let references = ["id","transaction id","reference number","reference id","fitid","reference","check number","check no","purchase date","value date"]
         let extra = ["balance","currency","currency code","category","transaction category","type","transaction type","debit credit","credit debit"]
         let supported = Set(CardTable.dates + CardTable.merchants + CardTable.amounts + CardTable.debits + CardTable.credits + references + extra)
         let distinctAmountFamilies = keys.contains(where: CardTable.amounts.contains) && keys.contains(where: (CardTable.debits + CardTable.credits).contains)
@@ -227,13 +236,17 @@ extension StructuredStatement {
         let type = keys.firstIndex(where: { ["type", "transaction type", "debit credit", "credit debit"].contains($0) })
         let debit = keys.firstIndex(where: CardTable.debits.contains), credit = keys.firstIndex(where: CardTable.credits.contains)
         let liability = accountKind == .credit || accountKind == .loan
+        let balanceMark = balance.flatMap { column in
+            CardTable.decimalMarks(table[(first + 1)...], columns: [column: table[first][column]], source: label,
+                                   fallback: mark, issues: &result.issues, notices: &result.notices)[column]
+        }
         var balances: [String: CardPDF.RunningBalance] = [:]
         normalized[first] = keys
         for i in table.indices where i != first {
             if i.isMultiple(of: 128) { try Task.checkCancellation() }
             let row = table[i]
             if row.map(header) == labels { normalized[i] = keys; continue }
-            if !record.containsPosting(row), summary(row) { normalized[i] = Array(repeating: "", count: keys.count); continue }
+            if !record.containsPosting(row), summary(row, order: order) { normalized[i] = Array(repeating: "", count: keys.count); continue }
             let location = CardTable.location(source: label, rowIndex: i)
             let printed = row.filter { !$0.isEmpty }.joined(separator: " ")
             if CardPDF.Format.openingFields(printed) != nil || CardPDF.Format.closingFields(printed) != nil {
@@ -249,15 +262,17 @@ extension StructuredStatement {
                 result.issues.append("\(location) has a debit in a credit column.")
             }
             if let balance, !row[balance].isEmpty {
-                guard let value = CardValues.amount(row[balance], convention: liability ? .chargesPositive : .signedLedger) else {
+                guard let value = CardValues.amount(row[balance], convention: liability ? .chargesPositive : .signedLedger, decimal: balanceMark) else {
                     result.issues.append("\(location) has an unreadable running balance."); continue
                 }
                 let mayInfer = amount.map { !CardPDF.explicitSign(row[$0]) } == true && section == nil && type.map { row[$0].isEmpty } != false
                 balances[location] = CardPDF.RunningBalance(value: value, mayInferSign: mayInfer)
             }
         }
-        let rows = try CardTable.read(normalized, source: label, convention: convention, end: anchor, section: section, accountKind: accountKind)
+        let rows = try CardTable.read(normalized, source: label, convention: convention, end: anchor, section: section,
+                                      accountKind: accountKind, dateOrder: order, decimal: mark)
         result.issues.append(contentsOf: rows.issues)
+        result.notices.append(contentsOf: rows.notices)
         result.requiresStatementEnd = result.requiresStatementEnd || rows.requiresStatementEnd
         if let code = rows.detectedCurrency {
             if let previous = result.detectedCurrency, previous != code { result.issues.append("\(label) uses another currency.") }

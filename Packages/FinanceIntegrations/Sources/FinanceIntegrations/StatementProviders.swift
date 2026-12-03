@@ -36,6 +36,8 @@ public struct ManualAccountProvider: StatementProvider {
 public struct CSVImportProvider: StatementProvider {
     public let id = "csv"
     public let snapshot: LedgerSnapshot
+    /// Format assumptions to confirm, such as a date order taken from this Mac's region.
+    public let notices: [String]
 
     public init(data: Data, accountName: String, closingBalance: Decimal, currency: String = "USD",
                 institution: String = "Statement import", kind: AccountKind = .checking,
@@ -60,22 +62,38 @@ public struct CSVImportProvider: StatementProvider {
         guard let first = rows.first else { throw ProviderError.invalidStatement("The CSV file is empty.") }
         let headers = first.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
         guard Set(headers).count == headers.count else { throw ProviderError.invalidStatement("Each CSV column needs a unique header.") }
-        guard let dateIndex = headers.firstIndex(of: "date"), let amountIndex = headers.firstIndex(of: "amount"),
-              let merchantIndex = headers.firstIndex(of: "merchant") ?? headers.firstIndex(of: "description") else {
+        let keys = first.map(CardTable.column)
+        func index(_ names: [String]) -> Int? { names.compactMap { keys.firstIndex(of: $0) }.first }
+        guard let dateIndex = index(CardTable.dates), let amountIndex = index(CardTable.amounts),
+              let merchantIndex = index(CardTable.merchants) else {
             throw ProviderError.invalidStatement("The CSV needs date, merchant (or description) and amount columns.")
         }
-        let categoryIndex = headers.firstIndex(of: "category")
-        let idIndex = headers.firstIndex(of: "id")
+        let categoryIndex = index(["category"])
+        let idIndex = index(["id"])
+        let records = rows.dropFirst()
+        var issues: [String] = []
+        let days = records.compactMap { $0.indices.contains(dateIndex) ? $0[dateIndex].trimmingCharacters(in: .whitespacesAndNewlines) : nil }
+        let order = DateOrder.decide(days, source: "The CSV file") { candidate in
+            guard let balanceDate else { return true }
+            let last = ImportValue.dayString(balanceDate)
+            return days.allSatisfy { CardValues.date($0, end: balanceDate, order: candidate).map { ImportValue.dayString($0) <= last } ?? true }
+        }
+        var notices = [order.notice].compactMap { $0 }
+        if let issue = order.issue { issues.append(issue) }
+        let mark = CardTable.decimalMarks(records, columns: [amountIndex: headers[amountIndex]], source: "The CSV file",
+                                          fallback: nil, issues: &issues, notices: &notices)[amountIndex]
+        notices = issues + notices
         let accountID = account.id
         var occurrences: [String: Int] = [:]
         var seen = Set<String>()
         var ledger: [LedgerTransaction] = []
-        for (offset, row) in rows.dropFirst().enumerated() {
+        for (offset, row) in records.enumerated() {
             let fields = row.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             guard fields.count == headers.count, !fields[merchantIndex].isEmpty,
-                  let amount = ImportValue.statementAmount(fields[amountIndex]),
-                  let date = ImportValue.day(fields[dateIndex]) else {
-                throw ProviderError.invalidStatement("Check CSV record \(offset + 2). Use YYYY-MM-DD or M/D/YYYY dates and signed amounts.")
+                  let amount = CardValues.amount(fields[amountIndex], convention: .signedLedger, decimal: mark),
+                  !CardValues.yearless(fields[dateIndex]),
+                  let date = CardValues.date(fields[dateIndex], end: balanceDate ?? .now, order: order.order) else {
+                throw ProviderError.invalidStatement("Check CSV record \(offset + 2). Use dates with a year, such as YYYY-MM-DD, and signed amounts.")
             }
             let merchant = fields[merchantIndex]
             let identifier = ImportValue.statementID(accountID: accountID, date: date, merchant: merchant, amount: amount,
@@ -91,11 +109,45 @@ public struct CSVImportProvider: StatementProvider {
         let asOf = balanceDate ?? ledger.map(\.date).max() ?? Date()
         var updated = account
         updated.asOf = asOf
+        self.notices = notices
         snapshot = LedgerSnapshot(accounts: [updated], transactions: ledger,
                                   balances: [AccountBalance(accountID: accountID, date: asOf, amount: updated.balance)])
     }
 
-    static func rows(_ text: String) throws -> [[String]] {
+    /// Semicolons and tabs are common outside the US. Choose the candidate that splits the most of
+    /// the first lines into the same number of fields; a comma wins ties.
+    static func delimiter(_ text: Substring) -> Character {
+        let candidates: [Character] = [",", ";", "\t", "|"]
+        var lines: [[Int]] = [], counts = [0, 0, 0, 0], quoted = false
+        for character in text.prefix(65_536) {
+            if character == "\"" { quoted.toggle() }
+            else if quoted { continue }
+            else if character.isNewline {
+                lines.append(counts)
+                counts = [0, 0, 0, 0]
+                if lines.count == 100 { break }
+            } else if let i = candidates.firstIndex(of: character) { counts[i] += 1 }
+        }
+        lines.append(counts)
+        var best: (lines: Int, fields: Int, delimiter: Character) = (0, 0, ",")
+        for (i, candidate) in candidates.enumerated() {
+            let frequency = Dictionary(grouping: lines.map { $0[i] }.filter { $0 > 0 }, by: { $0 }).mapValues(\.count)
+            guard let (fields, count) = frequency.max(by: { ($0.value, $0.key) < ($1.value, $1.key) }),
+                  (count, fields) > (best.lines, best.fields) else { continue }
+            best = (count, fields, candidate)
+        }
+        return best.delimiter
+    }
+
+    static func rows(_ source: String) throws -> [[String]] {
+        var text = Substring(source)
+        var delimiter = Self.delimiter(text)
+        // Excel writes a “sep=;” line when the separator differs from the region's list separator.
+        let directive = text.prefix { !$0.isNewline }
+        if directive.count == 5, directive.lowercased().hasPrefix("sep="), let mark = directive.last {
+            delimiter = mark
+            text = text.dropFirst(5).drop(while: \.isNewline)
+        }
         enum State { case plain, quoted, afterQuote }
         var state = State.plain
         var rows: [[String]] = [], row: [String] = []
@@ -129,14 +181,14 @@ public struct CSVImportProvider: StatementProvider {
                 field.append(character)
                 state = .quoted
             case (.quoted, _): field.append(character)
-            case (_, ","):
+            case (_, delimiter):
                 try endField()
                 state = .plain
             case (_, _) where character.isNewline:
                 try endRow()
                 state = .plain
             case (.afterQuote, " "), (.afterQuote, "\t"): break
-            case (.afterQuote, _): throw ProviderError.invalidStatement("Expected a comma after a quoted CSV field.")
+            case (.afterQuote, _): throw ProviderError.invalidStatement("Expected a field separator after a quoted CSV field.")
             default: field.append(character)
             }
         }

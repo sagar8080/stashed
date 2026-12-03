@@ -1,8 +1,9 @@
 import AppKit
 import SwiftUI
 import FinanceCore
+import FinanceServices
 #if DEBUG
-import FinanceStorage
+import LocalAuthentication
 #endif
 
 @main
@@ -20,12 +21,17 @@ struct StashedApp: App {
             let defaults = UserDefaults(suiteName: suite)!
             defaults.setVolatileDomain(["personalWorkspace": true, "autoSync": false, "paymentReminders": false], forName: UserDefaults.argumentDomain)
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent("StashedUITest-" + identifier, isDirectory: true)
-            let file = directory.appendingPathComponent("ledger.sqlite")
-            let key = Data((0..<32).map { _ in UInt8.random(in: .min ... .max) })
+            // A software device key that ignores authentication. It can open only this disposable ledger.
+            let vault = LedgerVault(location: .init(folder: directory), device: TestingKeyProtector(), legacy: .none)
+            if ProcessInfo.processInfo.environment["STASHED_TEST_RECOVERY"] != "1" {
+                // Provision the ledger so interface tests skip the one-time recovery key sheet.
+                _ = try? vault.open(authentication: OwnerAuthentication(LAContext()))
+                try? vault.confirmRecoveryKey()
+            }
             // This alternate authenticator can only open the random, disposable UI-test ledger.
             let privacyTest = ProcessInfo.processInfo.environment["STASHED_TEST_LOCK"] == "1"
             var firstAttempt = true
-            _state = State(initialValue: AppState(defaults: defaults, openStore: { try LedgerStore(url: file, key: key) },
+            _state = State(initialValue: AppState(defaults: defaults, vault: vault,
                 idleInterval: privacyTest ? 6 : 300, ownerCheck: { _ in
                     defer { firstAttempt = false }
                     return !privacyTest || !firstAttempt
@@ -69,6 +75,11 @@ struct StashedApp: App {
                 Button("Lock Personal Workspace") { state.lock() }
                     .keyboardShortcut("l", modifiers: [.command, .shift])
                     .disabled(state.isSample || state.isLocked)
+                Divider()
+                Button("Back Up Ledger…") { BackupPanel.export(state) }
+                    .disabled(!state.personalReady || state.isBusy)
+                Button("Restore from Backup…") { openWindow(id: "workspace"); state.showingRestore = true }
+                    .disabled(state.isBusy)
             }
             CommandMenu("Navigate") {
                 ForEach(Array(Destination.finances.enumerated()), id: \.element) { index, item in

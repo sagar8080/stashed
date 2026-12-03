@@ -36,11 +36,16 @@ enum CardPDF {
     }
 
     private static let dateToken = Format.dated
-    static let moneyToken = #"(?:\(?(?:[+−-]?\s*[$€£]?|[$€£]\s*[+−-]?)\s*\d[\d,]*\.\d{2}(?:\)|[+−-])?(?:\s*(?:CR|DR))?)"#
+    // Thousands groups (1,234.56, 1.234,56, 1'234.50, Indian 1,23,456.78) and exactly two decimals,
+    // so a dotted date such as 31.01.26 is never read as an amount.
+    private static let number = #"(?:\d{1,3}(?:[,.'’]\d{3})+|\d{1,2}(?:,\d{2})+,\d{3}|\d+)[.,]\d{2}"#
+    private static let symbol = #"(?:[$€£¥₹]|R\$)"#
+    static let moneyToken = #"(?:\(?(?:[+−-]?\s*"# + symbol + #"?|"# + symbol + #"\s*[+−-]?)\s*"# + number +
+        #"(?:\s?(?:[$€£¥₹]|kr\.?|CHF|EUR|USD|GBP|CAD|AUD|INR|SEK|NOK|DKK|BRL))?(?:\)|[+−-])?(?:\s*(?:CR|DR))?)"#
     private static let posting = try! NSRegularExpression(pattern: "^(" + dateToken + ")\\s+(?:(" + dateToken + ")\\s+)?(.+?)\\s+(" + moneyToken + ")$", options: .caseInsensitive)
     static let merchantPrefix = try! NSRegularExpression(pattern: "^" + dateToken + "\\s+(?:" + dateToken + "\\s+)?(.+)$", options: .caseInsensitive)
     static let financialAmounts = try! NSRegularExpression(pattern: #"(?<!\S)"# + moneyToken + #"(?=\s|$)"#, options: .caseInsensitive)
-    static let extraAmount = try! NSRegularExpression(pattern: #"(?:^|\s)[$€£]?[+−-]?\d[\d,]*\.\d{2}(?:\s|$)"#)
+    static let extraAmount = try! NSRegularExpression(pattern: #"(?:^|\s)"# + symbol + #"?[+−-]?"# + number + #"(?:\s|$)"#)
     private static let amountEnd = try! NSRegularExpression(pattern: moneyToken + "$", options: .caseInsensitive)
     private static let startsDated = try! NSRegularExpression(pattern: "^(?:" + dateToken + #"|\d{1,4}[/\-]\d{1,2})(?=\s|$)"#, options: .caseInsensitive)
     private static let words = try! NSRegularExpression(pattern: #"\S+"#)
@@ -77,7 +82,7 @@ enum CardPDF {
                 } catch let error as ProviderError { throw error }
                 catch { result.issues.append("Page \(i+1) could not be read with on-device text recognition. Export a searchable PDF or CSV.") }
             }
-            if lines.contains(where: { let k = CardValues.key($0.text); return k.contains("date") && k.contains("amount") && (k.contains("description") || k.contains("merchant")) }),
+            if lines.contains(where: { transactionHeading(CardValues.key($0.text)) }),
                !lines.contains(where: { groups(posting, in: $0.text) != nil }),
                !lines.contains(where: { Format.noActivity(CardValues.key($0.text)) }) {
                 result.issues.append("Page \(i+1) has transaction headings without readable postings. Check the original or export as CSV.")
@@ -93,6 +98,7 @@ enum CardPDF {
                        end: Date?, accountKind: AccountKind?) throws -> CardStatementPreview {
         var result = initial
         let dateReference = end ?? Date()
+        let (order, mark) = formats(pages, end: end, issues: &result.issues, notices: &result.notices)
         var statementStart: Date?
         var rawOpening: String?
         var rawClosing: String?
@@ -112,8 +118,8 @@ enum CardPDF {
                     } else { result.detectedAccountKind = kind }
                 }
                 let opening = Format.openingFields(line.text), closing = Format.closingFields(line.text)
-                var period = Format.periodDays(line.text, anchor: dateReference)
-                if let closing, !CardValues.yearless(closing[1]), let day = CardValues.date(closing[1], end: dateReference) { period = (nil, day) }
+                var period = Format.periodDays(line.text, anchor: dateReference, order: order)
+                if let closing, !CardValues.yearless(closing[1]), let day = CardValues.date(closing[1], end: dateReference, order: order) { period = (nil, day) }
                 if let period {
                     if let prior = result.detectedStatementEnd, prior != period.end {
                         result.issues.append("Page \(page.number) has a different statement closing date. Import one statement at a time.")
@@ -125,12 +131,12 @@ enum CardPDF {
                     }
                 }
                 if let opening {
-                    if let previous = rawOpening, CardValues.amount(previous, convention: .signedLedger) != CardValues.amount(opening[2], convention: .signedLedger) {
+                    if let previous = rawOpening, CardValues.amount(previous, convention: .signedLedger, decimal: mark) != CardValues.amount(opening[2], convention: .signedLedger, decimal: mark) {
                         result.issues.append("Page \(page.number) lists another opening balance. Import one statement at a time.")
                     } else { rawOpening = opening[2] }
                 }
                 if let closing {
-                    if let previous = rawClosing, CardValues.amount(previous, convention: .signedLedger) != CardValues.amount(closing[2], convention: .signedLedger) {
+                    if let previous = rawClosing, CardValues.amount(previous, convention: .signedLedger, decimal: mark) != CardValues.amount(closing[2], convention: .signedLedger, decimal: mark) {
                         result.issues.append("Page \(page.number) lists a different closing balance. Import one statement at a time.")
                     } else { rawClosing = closing[2] }
                 }
@@ -147,9 +153,9 @@ enum CardPDF {
         // unsigned balance as a liability. A user can supply the actual signed balance.
         let isLiability = kind == .credit || kind == .loan
         let balanceConvention: CardAmountConvention = isLiability ? .chargesPositive : .signedLedger
-        let opening = kind == nil ? nil : rawOpening.flatMap { CardValues.amount($0, convention: balanceConvention) }
+        let opening = kind == nil ? nil : rawOpening.flatMap { CardValues.amount($0, convention: balanceConvention, decimal: mark) }
         result.detectedOpeningBalance = opening
-        result.detectedBalance = kind == nil ? nil : rawClosing.flatMap { CardValues.amount($0, convention: balanceConvention) }
+        result.detectedBalance = kind == nil ? nil : rawClosing.flatMap { CardValues.amount($0, convention: balanceConvention, decimal: mark) }
         if let detected = result.detectedAccountKind, let accountKind, detected != accountKind {
             result.issues.append("The PDF identifies a \(detected.rawValue) account. Choose a matching account type.")
         }
@@ -170,14 +176,14 @@ enum CardPDF {
                     let label = "Page \(page.number), table \(tableNumber)"
                     try StructuredStatement.read(table, label: label, section: section, accountKind: kind,
                         convention: convention, anchor: anchor, start: statementStart, printedEnd: result.detectedStatementEnd,
-                        result: &result, running: &runningBalances)
+                        order: order, mark: mark, result: &result, running: &runningBalances)
                     continue
                 }
                 let text = line.text
                 let location = "Page \(page.number), line \(offset + 1)"
                 let key = CardValues.key(text)
                 // Period spans and dated balance headers can resemble postings.
-                if Format.periodDays(text, anchor: dateReference) != nil || Format.openingFields(text) != nil || Format.closingFields(text) != nil { continue }
+                if Format.periodDays(text, anchor: dateReference, order: order) != nil || Format.openingFields(text) != nil || Format.closingFields(text) != nil { continue }
                 if let parts = groups(posting, in: text) {
                     if result.extractionSource != .native {
                         result.issues.append("\(location): a possible posting was extracted outside the transaction tables. Compare the original PDF or use the native reader.")
@@ -185,8 +191,9 @@ enum CardPDF {
                     }
                     let stamp = columns?.usesSecondDate == true && !parts[2].isEmpty ? parts[2] : parts[1]
                     if anchor == nil && CardValues.yearless(stamp) { result.requiresStatementEnd = true; continue }
-                    guard !unrecognizedColumns, let date = CardValues.date(stamp, end: anchor ?? dateReference),
-                          let values = amounts(parts, line: line, columns: columns, convention: convention, balanceConvention: balanceConvention, section: section) else {
+                    guard !unrecognizedColumns, let date = CardValues.date(stamp, end: anchor ?? dateReference, order: order),
+                          let values = amounts(parts, line: line, columns: columns, convention: convention, balanceConvention: balanceConvention,
+                                               section: section, decimal: mark) else {
                         result.issues.append("\(location): check the date and amount columns in “\(text.prefix(105))”.")
                         continue
                     }
@@ -245,12 +252,82 @@ enum CardPDF {
         return result
     }
 
+    /// One date order and one decimal mark for the whole statement, so no posting is read differently
+    /// from another. Periods, balances, postings and table date columns all count as evidence.
+    private static func formats(_ pages: [Page], end: Date?, issues: inout [String], notices: inout [String]) -> (order: DateOrder, mark: Character?) {
+        var dates: [String] = [], postings: [String] = [], periods: [(start: String?, end: String)] = []
+        var marks: [Character: Int] = [:]
+        func money(_ raw: String) {
+            if case .mark(let mark) = CardValues.evidence(raw) { marks[mark, default: 0] += 1 }
+        }
+        for page in pages {
+            var tableLines = IndexSet()
+            for (offset, table) in page.tables {
+                tableLines.insert(integersIn: offset..<offset + table.count)
+                postings += StructuredStatement.dateCells(table)
+            }
+            for (offset, line) in page.lines.enumerated() where !tableLines.contains(offset) {
+                if let period = Format.periodText(line.text) {
+                    periods.append(period)
+                    dates += [period.start, period.end].compactMap { $0 }
+                }
+                for fields in [Format.openingFields(line.text), Format.closingFields(line.text)].compactMap({ $0 }) {
+                    dates.append(fields[1])
+                    money(fields[2])
+                }
+                if let parts = groups(posting, in: line.text) {
+                    postings += [parts[1], parts[2]].filter { !$0.isEmpty }
+                    money(parts[4])
+                }
+            }
+        }
+        if marks.count > 1 { issues.append("The statement mixes decimal commas and decimal points. Compare the PDF or export the transactions as CSV.") }
+        let mark: Character? = marks.isEmpty ? nil : (marks["."] ?? 0) >= (marks[","] ?? 0) ? "." : ","
+        // An order that puts a posting outside the printed period is ruled out.
+        let decision = DateOrder.decide(dates + postings, source: "The statement") { order in
+            let windows = periods.compactMap { period -> (start: Date?, end: Date)? in
+                guard let last = CardValues.date(period.end, end: end ?? .now, order: order) else { return nil }
+                return (period.start.flatMap { CardValues.date($0, end: last, order: order) }, last)
+            }
+            guard let close = windows.map(\.end).max() ?? end else { return true }
+            let open = windows.compactMap(\.start).min().map(ImportValue.dayString), last = ImportValue.dayString(close)
+            return postings.allSatisfy { value in
+                guard let day = CardValues.date(value, end: close, order: order).map(ImportValue.dayString) else { return true }
+                return day <= last && open.map { day >= $0 } != false
+            }
+        }
+        if let issue = decision.issue { issues.append(issue) }
+        if let notice = decision.notice { notices.append(notice) }
+        return (decision.order, mark)
+    }
+
+    // Heading words beyond English, after `CardValues.key` folding.
+    static let headingDates = ["datum", "fecha", "data", "buchungstag", "wertstellung", "valuta"]
+    static let headingNames = ["beschreibung", "verwendungszweck", "buchungstext", "vorgang", "libelle", "descripcion", "concepto",
+                               "descrizione", "operazione", "omschrijving", "descricao", "historico", "lancamento"]
+    static let headingAmounts = ["betrag", "umsatz", "montant", "importe", "importo", "bedrag", "valor"]
+    private static let headingMoney = headingAmounts + ["soll", "haben", "saldo", "solde", "debit", "credit", "cargo", "abono",
+                                                        "dare", "avere", "af", "bij", "debito", "credito"]
+
+    /// English heading words match inside longer words, as before. Other languages match whole
+    /// words, or compounds such as “Buchungsdatum” for words of five or more letters.
+    static func mentions(_ key: String, english: [String], other: [String]) -> Bool {
+        if english.contains(where: key.contains) { return true }
+        let words = key.split(separator: " ")
+        return other.contains { $0.count >= 5 ? key.contains($0) : words.contains(Substring($0)) }
+    }
+
+    private static func transactionHeading(_ key: String) -> Bool {
+        mentions(key, english: ["date"], other: headingDates) && mentions(key, english: ["amount"], other: headingAmounts) &&
+            mentions(key, english: ["description", "merchant"], other: headingNames)
+    }
+
     private static func activityHeading(_ key: String) -> Bool {
         if Format.section(key) != nil { return true }
         if ["transaction activity", "account activity", "transactions", "transaction detail", "transaction details", "transaction history"].contains(key) { return true }
-        let identity = ["description", "merchant", "details", "transaction", "particulars"].contains(where: key.contains)
-        let money = ["amount", "debit", "credit", "deposit", "withdrawal", "balance"].contains(where: key.contains)
-        return key.contains("date") && identity && money
+        let identity = mentions(key, english: ["description", "merchant", "details", "transaction", "particulars"], other: headingNames)
+        let money = mentions(key, english: ["amount", "debit", "credit", "deposit", "withdrawal", "balance"], other: headingMoney)
+        return mentions(key, english: ["date"], other: headingDates) && identity && money
     }
 
     static func groups(_ regex: NSRegularExpression, in value: String) -> [String]? {

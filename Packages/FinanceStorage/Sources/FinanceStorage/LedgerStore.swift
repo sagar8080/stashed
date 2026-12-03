@@ -4,11 +4,18 @@ import FinanceCore
 
 /// One serialized database queue per open ledger. Each import commits as a single transaction.
 public final class LedgerStore: Sendable {
-    private let queue: DatabaseQueue
+    let queue: DatabaseQueue
+    private let key: Data
 
     public init(url: URL, key: Data) throws {
         guard key.count == 32 else { throw LedgerStoreError.invalidKey }
         try LedgerFiles.prepare(url)
+        self.key = key
+        queue = try DatabaseQueue(path: url.path, configuration: Self.configuration(key: key))
+        try Self.migrator.migrate(queue)
+    }
+
+    private static func configuration(key: Data) -> Configuration {
         var configuration = Configuration()
         configuration.foreignKeysEnabled = true
         configuration.prepareDatabase { db in
@@ -23,9 +30,30 @@ public final class LedgerStore: Sendable {
             // Keep temporary sorting and materialization data in memory. Journaling stays enabled.
             try db.execute(sql: "PRAGMA temp_store = MEMORY")
         }
-        queue = try DatabaseQueue(path: url.path, configuration: configuration)
-        try Self.migrator.migrate(queue)
+        return configuration
     }
+
+    /// Copies the ledger to a new file encrypted with the same key, then checks the copy.
+    /// The destination must not exist.
+    public func backup(to url: URL) throws {
+        guard !FileManager.default.fileExists(atPath: url.path) else { throw LedgerStoreError.unsafeFile }
+        try LedgerFiles.prepare(url)
+        let destination = try DatabaseQueue(path: url.path, configuration: Self.configuration(key: key))
+        try queue.backup(to: destination)
+        try destination.read { db in
+            guard try String.fetchOne(db, sql: "PRAGMA quick_check") == "ok" else { throw LedgerStoreError.corruptLedger }
+        }
+        try destination.close()
+    }
+
+    #if DEBUG
+    /// Opens a ledger at an earlier schema version so tests can prepare migration inputs.
+    static func openForTesting(url: URL, key: Data, upTo migration: String) throws -> DatabaseQueue {
+        let queue = try DatabaseQueue(path: url.path, configuration: configuration(key: key))
+        try migrator.migrate(queue, upTo: migration)
+        return queue
+    }
+    #endif
 
     private static var migrator: DatabaseMigrator {
         var migrator = DatabaseMigrator()
@@ -63,45 +91,14 @@ public final class LedgerStore: Sendable {
                 );
                 """)
         }
-        return migrator
-    }
-
-    public func merge(_ snapshot: LedgerSnapshot) throws {
-        try queue.write { db in
-            for account in snapshot.accounts {
-                // An older statement can extend history without rewinding today's balance.
-                try db.execute(sql: """
-                    INSERT INTO account (id, name, institution, kind, currency, balance, asOf)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(id) DO UPDATE SET
-                        name = excluded.name, institution = excluded.institution, kind = excluded.kind,
-                        currency = excluded.currency, balance = excluded.balance, asOf = excluded.asOf
-                    WHERE excluded.asOf >= account.asOf
-                    """, arguments: [
-                        account.id, account.name, account.institution, account.kind.rawValue,
-                        account.currency, try Self.encode(account.balance), account.asOf.timeIntervalSinceReferenceDate
-                    ])
-            }
-            for tx in snapshot.transactions {
-                try db.execute(sql: """
-                    INSERT INTO ledgerTransaction (accountID, id, date, merchant, amount, category, isPending)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(accountID, id) DO UPDATE SET
-                        date = excluded.date, merchant = excluded.merchant, amount = excluded.amount,
-                        category = excluded.category, isPending = excluded.isPending
-                    WHERE ledgerTransaction.isPending OR NOT excluded.isPending
-                    """, arguments: [
-                        tx.accountID, tx.id, tx.date.timeIntervalSinceReferenceDate, tx.merchant,
-                        try Self.encode(tx.amount), tx.category, tx.isPending
-                    ])
-            }
-            for balance in snapshot.balances {
-                try db.execute(sql: """
-                    INSERT INTO accountBalance (accountID, date, amount) VALUES (?, ?, ?)
-                    ON CONFLICT(accountID, date) DO UPDATE SET amount = excluded.amount
-                    """, arguments: [balance.accountID, balance.date.timeIntervalSinceReferenceDate, try Self.encode(balance.amount)])
-            }
+        // Budgets, goals, cards, category edits and sync state move out of the "workspace.v1" document.
+        migrator.registerMigration("v2-workspace") { db in try WorkspaceTables.migrateV2(db) }
+        // Import history makes every import undoable; edits, rules, splits and transfers sit on top.
+        migrator.registerMigration("v3-history") { db in
+            try LedgerHistory.migrateV3(db)
+            try LedgerEdits.migrateV3(db)
         }
+        return migrator
     }
 
     public func snapshot() throws -> LedgerSnapshot {
@@ -144,13 +141,13 @@ public final class LedgerStore: Sendable {
     }
 
     // SQLite numeric affinity would round values through binary floating point.
-    private static func encode(_ value: Decimal) throws -> String {
+    static func encode(_ value: Decimal) throws -> String {
         guard !value.isNaN else { throw LedgerStoreError.invalidAmount }
         var decimal = value
         return NSDecimalString(&decimal, Locale(identifier: "en_US_POSIX"))
     }
 
-    private static func decode(_ text: String) throws -> Decimal {
+    static func decode(_ text: String) throws -> Decimal {
         guard let value = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")), !value.isNaN else {
             throw LedgerStoreError.corruptLedger
         }
@@ -159,7 +156,8 @@ public final class LedgerStore: Sendable {
 }
 
 public enum LedgerStoreError: LocalizedError {
-    case invalidKey, encryptionUnavailable, invalidAmount, corruptLedger, unsafeFile, memoryProtectionUnavailable
+    case invalidKey, encryptionUnavailable, invalidAmount, corruptLedger, unsafeFile, memoryProtectionUnavailable, invalidReference
+    case unknownImport, notManual, invalidSplit, invalidTransfer, invalidCategory
 
     public var errorDescription: String? {
         switch self {
@@ -169,6 +167,12 @@ public enum LedgerStoreError: LocalizedError {
         case .invalidAmount: "The ledger contains an invalid monetary amount."
         case .corruptLedger: "A stored ledger record could not be read."
         case .unsafeFile: "The ledger and its journal files must be regular files owned by this user."
+        case .invalidReference: "That transaction or account isn’t in the ledger."
+        case .unknownImport: "That import isn’t in the ledger’s history."
+        case .notManual: "Only transactions entered by hand can be changed or deleted this way."
+        case .invalidSplit: "A split needs two or more parts that add up exactly to the transaction."
+        case .invalidTransfer: "A transfer needs money leaving one account and arriving in another."
+        case .invalidCategory: "A category needs a name, and Transfer and Income categories keep theirs."
         }
     }
 }

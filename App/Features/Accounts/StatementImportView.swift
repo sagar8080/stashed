@@ -449,6 +449,12 @@ private struct StatementFileReview: View {
                     if preview.issues.count > 8 { Text("Plus \(preview.issues.count - 8) more issues.").font(.caption) }
                 }.foregroundStyle(Ink.rust).textSelection(.enabled)
             }
+            if !preview.notices.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Check before importing").font(.headline)
+                    ForEach(Array(preview.notices.prefix(4).enumerated()), id: \.offset) { _, notice in Text(notice).font(.caption) }
+                }.textSelection(.enabled).accessibilityIdentifier("import-notices")
+            }
             HStack(spacing: 22) {
                 metric("Transactions", String(preview.rows.count))
                 metric("Money out", money(preview.charges, currency, cents: true))
@@ -528,7 +534,7 @@ private struct StatementFileReview: View {
         plan.printedEnd = value.detectedStatementEnd
         if !plan.initialSuggestionsApplied {
             plan.initialSuggestionsApplied = true
-            inspected = value.usedOCR || value.extractionSource != .native || !value.issues.isEmpty
+            inspected = value.usedOCR || value.extractionSource != .native || !value.issues.isEmpty || !value.notices.isEmpty
         }
     }
 
@@ -564,7 +570,7 @@ private struct StatementFileReview: View {
             defer { saving = false }
             guard state.statementBatch.activeID == file.id, state.showingAddData, state.source == .file,
                   policyID == nil || state.statementBatch.automatic?.id == policyID else { return }
-            let saved = await state.importData {
+            let saved = await state.importData(origin: ImportSource(.statement, label: file.url.lastPathComponent)) {
                 switch parsed {
                 case .bank(let snapshot): return snapshot
                 case .tabular(let preview):

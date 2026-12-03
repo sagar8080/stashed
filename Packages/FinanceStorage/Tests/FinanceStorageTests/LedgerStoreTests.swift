@@ -146,3 +146,18 @@ private struct LedgerFixture {
     let reopened = try LedgerStore(url: fixture.url, key: fixture.key)
     #expect(try reopened.snapshot() == expected)
 }
+
+@Test func backupIsAnEncryptedCopyThatOpensOnlyWithTheSameKey() throws {
+    let fixture = LedgerFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.folder) }
+    let batch = LedgerSnapshot(accounts: [fixture.account], transactions: [fixture.transaction])
+    let store = try LedgerStore(url: fixture.url, key: fixture.key)
+    try store.merge(batch)
+    let copy = fixture.folder.appendingPathComponent("copy.sqlite")
+    try store.backup(to: copy)
+    #expect(throws: (any Error).self) { try store.backup(to: copy) }
+    let bytes = try Data(contentsOf: copy)
+    #expect(bytes.range(of: Data("Canary Merchant".utf8)) == nil)
+    #expect(throws: (any Error).self) { _ = try LedgerStore(url: copy, key: Data(repeating: 1, count: 32)) }
+    #expect(try LedgerStore(url: copy, key: fixture.key).snapshot() == batch)
+}
