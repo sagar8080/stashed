@@ -1,130 +1,67 @@
 # Stashed
 
-Stashed is a native, local-first personal finance app for macOS 26 and later. It opens with a fictional November 2026 workspace. Its separate personal workspace stores accounts, posted transactions, balance history, category edits, budgets, goals, and reward rules in a SQLCipher-encrypted database.
+**Every dollar you have, tracked on your Mac and nowhere else.**
 
-## Run
+Stashed is a native, local-first personal finance app for macOS, inspired by Rocket Money and built entirely in Swift. Your accounts and transactions live in an encrypted database on your Mac, not on someone's server. The goal: track every dollar, cut unnecessary spending, get the most out of your rewards, and build wealth faster.
 
-Open **Stashed.xcodeproj**, select **Stashed** and **My Mac**, then press **⌘R**. Use Xcode with the macOS 26 SDK or newer and Swift 6.2 or newer. The first build downloads the pinned GRDB and SQLCipher packages. The Run configuration signs the app and its Safari extension locally. The Release configuration uses automatic Apple signing. Select your development team for the app and extension before archiving a hardened build.
+> **Early development.** Stashed isn't released. The MVP list below is what the first version is meant to do, not a list of finished features.
 
-To build a local app for Apple silicon and Intel Macs from the command line, run the following command.
+## What works today
+
+- **An encrypted ledger that stays local.** SQLCipher, with the key sealed by your Mac's Secure Enclave and by a recovery key only you hold.
+- **Your data, your way in.** Read-only bank sync through SimpleFIN, or statements as PDF, CSV, Excel or OFX/QFX. Statements are read on-device, scanned pages included, with non-US dates, decimals and headers.
+- **Imports you can check.** PDF statements reconcile against their printed balances, and importing the same statement twice never duplicates it.
+- **The picture.** Cash flow, spending, net worth and five years of history; budgets, savings goals and a calendar of recurring payments; card rewards, local insights and net worth in the menu bar.
+- **A ledger engine ahead of its screens.** Rules, splits, transfer matching, undo for any import, search and CSV export are built and tested; their screens come next.
+
+## MVP scope
+
+- **Account aggregation:** bank accounts, credit cards and savings in one place
+- **Expense tracking:** automatic categorization and spending analysis
+- **Subscriptions:** detect recurring payments and price increases
+- **Budgeting:** monthly budgets with limits you can watch
+- **Net worth:** assets, liabilities and balance history together
+- **Savings:** goals, plus places to cut back
+- **Cash flow forecasting:** future balances, expenses and shortfalls
+- **Financial calendar:** upcoming bills, paychecks and due dates
+- **Insights:** unusual spending, with what to do about it
+
+## Where it's headed
+
+Next up:
+
+1. **Finish the ledger screens:** rules, splits, transfer suggestions, import history and undo, search and export, with a full design pass and dark mode.
+2. **Scale and sync:** analytics in SQL, a background sync inbox, duplicate detection across bank sync and statements, on-device categorization.
+3. **Ship:** onboarding, accessibility, a privacy manifest, then TestFlight and the App Store.
+4. **iPhone:** the packages already target iOS; add encrypted CloudKit sync between devices.
+
+After the MVP:
+
+- **Credit card optimization:** the best card you own for each purchase
+- **Cashback:** Rakuten, Capital One Shopping and merchant offers
+- **Shopping assistant:** prices, discounts, rewards and whether you can afford it
+- **Rewards tracking:** cashback, points, unused benefits and missed rewards
+- **Subscription cancellation:** help cancelling subscriptions and negotiating bills
+- **Credit monitoring:** score, utilization and outstanding debt
+- **Investments:** portfolio performance and asset allocation
+- **Simulation:** major purchases, income changes and long-term wealth
+- **Personal AI assistant:** answers to money questions and proactive recommendations
+- **Menu bar companion:** summaries, alerts and savings opportunities
+
+## Build and run
+
+You need macOS 26 and Xcode with Swift 6.2 or newer. Open `Stashed.xcodeproj`, choose the **Stashed** scheme and **My Mac**, and press **⌘R**. The app opens with a fictional workspace; your personal workspace is separate, locked and encrypted.
 
 ```sh
-xcodebuild -project Stashed.xcodeproj -scheme Stashed -configuration Debug \
-  -destination 'generic/platform=macOS' -derivedDataPath build/DerivedData \
-  ONLY_ACTIVE_ARCH=NO build
+Scripts/check.sh
 ```
 
-The resulting bundle is `build/DerivedData/Build/Products/Debug/Stashed.app`.
+That runs every package's tests, the app tests and the workspace lock checks, the same as CI. The [guide](docs/guide.md) covers importing data, using the ledger, storage and security, release signing and the full test suite.
 
-For a hardened Release on your Mac, set `STASHED_TEAM_ID` to the team of your Apple Development certificate and build the app and its embedded components together.
-
-```sh
-xcodebuild -project Stashed.xcodeproj -scheme Stashed -configuration Release \
-  -destination 'generic/platform=macOS' -derivedDataPath build/DerivedData \
-  DEVELOPMENT_TEAM="$STASHED_TEAM_ID" CODE_SIGN_STYLE=Manual \
-  CODE_SIGN_IDENTITY="Apple Development" ONLY_ACTIVE_ARCH=NO build
-```
-
-The hardened app and its embedded components use the same signing identity. After copying the finished bundle, verify its signature and test it from a logged-in macOS desktop.
-
-```sh
-xcrun swift Scripts/verify-release.swift build/Stashed.app
-xcrun swift Scripts/verify-launch.swift build/Stashed.app
-```
-
-The release check validates the signature, Hardened Runtime and allowed entitlements on both architectures for the app, SQLCipher and the Safari extension. The launch test opens a separate instance with sample data, checks for a visible workspace window, and verifies that the instance responds to Quit.
-
-## Bring in your data
-
-Choose **Add data** in the workspace toolbar, or drop your statement files into the window.
-
-- **SimpleFIN** opens the Bridge setup page and accepts a single-use token. The app saves the resulting access URL in Keychain. The first synchronization requests up to 89 days of posted history, subject to each institution's availability. Subsequent requests overlap the previous sync by five days to pick up late postings. Long gaps backfill in batches. Settings includes manual sync and disconnect controls. [SimpleFIN protocol](https://www.simplefin.org/protocol.html)
-- **Statement** accepts PDF, CSV, Excel workbooks (`.xlsx`), OFX and OFX-based QFX up to 64 MiB per file. Stashed asks you to unlock your personal workspace before reading a statement. PDF tables are read locally, with on-device OCR for scanned pages. Workbook expansion, PDF rendering and import rows have additional limits. For an older Excel `.xls` file, export a copy as `.xlsx` or CSV. Excel imports expect a single populated transaction sheet. PDF and workbook table support is designed for English headers and US-style dates.
-- **Review and post** shows the transactions and their signed amounts. Use the purchase-sign control for exports with a single amount column. Separate debit/credit columns carry their own direction. Confirm the destination account, closing date and signed balance. Credit card debt is negative. PDF imports can prefill these from the statement. The importer flags unreadable postings and conflicting printed totals for review. Reuse the same account for later statements.
-- **Manual** records an asset or liability with its observed balance. Enter debt as a negative amount.
-
-### Import several years of PDF statements
-
-1. Unlock your personal workspace and press **⌘I**. Choose the monthly PDFs or drag them into Stashed together. Each PDF should contain one statement for one account.
-2. Review the first file’s transactions, destination account, closing date and signed balance. For files from the same account, select **Use this account for the remaining files**. **Import and continue** posts the current file.
-3. For eligible files, **Import matching PDFs** lets you confirm the destination for the batch. Stashed checks each PDF’s printed account suffix, account type, currency and closing date, and reconciles the postings against the printed opening and closing balances. A scan, a mismatch or missing evidence pauses automatic import for review. You can skip a file and return to it from the summary.
-4. Choose **View history** to explore the posted records. Reimporting the same statement into the same account reconciles existing postings. The file list is cleared when you close the sheet or lock the workspace; posted transactions stay in the encrypted ledger.
-
-Stashed reads common English-language bank and card layouts, including supported debit, credit and running-balance columns. An unreadable or ambiguous PDF may require the bank’s CSV or Excel export. For a password-protected PDF, unlock and export a readable copy locally before importing it.
-
-### Read a difficult PDF
-
-Open the original PDF in the unlocked statement importer. If the default reader mixes columns or misses rows, open **PDF reader** and choose **Recognize table layout on this Mac**. Apple Vision reads the page images and looks for rows and columns, including empty debit or credit cells. It runs on-device without additional setup. [Apple document recognition](https://developer.apple.com/documentation/vision/recognizedocumentsrequest)
-
-For a second reading, use **PDF reader → Show Docling converter and guide in Finder**. Double-click **Convert Statements.command**, select your PDFs, and choose a private output folder. The optional converter needs a local model installation once per Mac. It writes a separate `.stashed-extract` for each PDF. Choose **PDF reader → Choose Docling extraction…** while reviewing the corresponding original. Stashed checks that both files match and shows the extracted transactions with their page and row references. The extracts contain plaintext financial information. Delete them when you finish reviewing. [Local Docling setup and conversion](Tools/Docling/README.md)
-
-Check money in, money out, the account and the closing balance before posting. When the PDF includes opening and closing balances, the review tells you whether the extracted amounts reconcile. Both table readers require individual review. Posted transactions appear in the ledger and History, including statements from earlier years.
-
-A CSV can contain the following columns. Dates support YYYY-MM-DD and M/D/YYYY. The parser accepts **description** as an alternative to **merchant**.
-
-```csv
-date,merchant,amount,category,id
-2026-11-02,Example Payroll,3200.00,Income,pay-1102
-2026-11-03,Example Market,-54.27,Groceries,tx-1103
-```
-
-Import each real account through one source to keep the ledger consistent. Account and transaction identifiers are scoped to their source. Use the workspace switcher at the top of the sidebar to return to the fictional ledger. Changes there last for the current app session.
-
-## Use the ledger
-
-- **Overview** traces income into spending and savings. Select a ribbon or its label to inspect a category, then choose **See transactions** to open its ledger entries. Savings and drawdown open the underlying cash-flow entries. Refund credits and income reversals have distinct flows when they affect the period.
-- **Balance movement** compares six months of opening and closing net worth with the range of reported daily closes. Select a month, then choose a date or scrub its daily chart to inspect the activity. Personal balances come from dated account reports. Missing observations and carried-forward values are identified in the daily detail.
-- Use the month title or arrows to browse history. The currency picker keeps amounts in their original currency. The **Overview sections** menu jumps to cash flow, balance movement or the ledger.
-- **History** plots one, three or five years ending at the latest observed record. Use **Through** to explore an older archive. **Cash flow** compares income with spending, **Spending** shows monthly costs after categorized refunds, and **Balances** shows reported amounts. Choose a month for its dollar amounts, largest spending changes and underlying ledger entries. The coverage grid distinguishes posted transactions, balance-only months and months with no records.
-- **Transactions** provides search, filters, sorting and a category inspector. Category edits survive subsequent imports. Transfers and credit card payments are excluded from cash flow. Explicitly categorized refunds offset category spending.
-- **Accounts** groups balances by institution and opens each account’s history, recent transactions and next statement import. **Net Worth** charts dated balance reports. Select a month to inspect its balance sheet and jump into the ledger. **Recurring** builds a calendar of expected payments and shows the past charges supporting each estimate.
-- **Budgets** compares monthly limits with posted spending after refunds. Open a category to see the transactions behind the total. **Savings** records contributions, tracks funded amounts and projects goal dates from fixed monthly contributions.
-- **Credit Cards** records the cashback terms of cards you own. Link a reward program to a ledger account to include it in card insights. **Shopping** compares the cashback on a purchase and checks its category budget.
-- **Insights** evaluates deterministic rules locally. The Safari companion passes a purchase amount, category and merchant hostname to the app after a click. [Safari setup](Extensions/SafariWebExtension/README.md)
-
-**⌘1–⌘7** opens the finance sections. **⌘7** opens History. **⌘I** imports statements, **⌘N** opens Add data and **⌘R** syncs a connected account. **⌘,** opens Settings.
-
-## Local storage and background activity
-
-Your personal workspace opens locked. Click **Unlock workspace** and authenticate with macOS. Press **⌘⇧L** to lock immediately. Closing the workspace window, locking the screen, display or system sleep, switching away from the Mac user session, and five minutes without input in Stashed also lock the ledger. Locking clears the displayed accounts, statement preview, selections and purchase details.
-
-The sandboxed app stores `Stashed/ledger.sqlite` in its Application Support directory. Its ledger directory and database files are accessible only to the owning user through their Unix permissions. Stashed verifies that SQLCipher encryption and database memory sanitization are active when opening the ledger. It stores the random 256-bit database secret and the optional SimpleFIN access URL as separate generic-password items in the Mac login Keychain. If an existing ledger’s key is missing, Stashed stops before generating a replacement. A restorable backup needs both the ledger and its original Keychain item.
-
-Net worth is hidden in the menu bar by default. Enable it in Settings while your personal workspace is unlocked. Optional payment reminders show a due day and generic text. Multiple payments due the same day share one reminder. Turning reminders off clears Stashed’s pending and delivered payment notifications.
-
-Automatic sync checks on launch, activation and while the process is running, with at least six hours between automatic attempts. Sleep, shutdown, a locked workspace and unavailable network access can delay updates. The bank connection is read-only.
-
-## Project
-
-| Local Swift package | Responsibility |
+| Package | Responsibility |
 | --- | --- |
-| FinanceCore | Ledger models, Decimal calculations, recurring dates, budgeting and goal projections |
-| FinanceStorage | GRDB migrations, transactional reconciliation, encrypted settings and balance history |
-| FinanceIntegrations | SimpleFIN, reviewed CSV/XLSX/PDF statements, OFX/QFX, manual accounts and an optional Plaid transport adapter |
-| FinanceIntelligence | Local insight rules, card rewards and purchase comparisons |
-| FinanceServices | Keychain services and serialized synchronization |
-
-The app owns its macOS scenes, navigation, permissions and native integration. The packages also declare iOS compatibility. Plaid needs a separately supplied trusted transport. Cashback offer feeds and MLX are future integrations.
-
-The pinned GRDB and SQLCipher distributions include their license notices in the app bundle. [SQLCipher GRDB fork](https://github.com/sqlcipher/GRDB.swift) · [SQLCipher Swift package](https://github.com/sqlcipher/SQLCipher.swift)
-
-## Verify
-
-With full Xcode selected, run the app integration and interface tests and each local package suite.
-
-```sh
-xcodebuild -project Stashed.xcodeproj -scheme Stashed -destination 'platform=macOS' test
-for package in Packages/*; do
-  swift test --package-path "$package"
-done
-```
-
-The interface tests use fictional records and require macOS to allow Xcode UI automation. The native file-picker test imports a bundled PDF into a temporary encrypted workspace, then follows its payment and purchases into Transactions. Use `-only-testing:StashedTests` for the encrypted import workflows. These include three consecutive CSV, XLSX and PDF statements, repeat imports, a database reopen and assertions on spending, payments, net worth, budgets and recurring charges.
-
-The five-year archive tests generate 60 monthly checking PDFs. One test imports newest first, repeats the oldest statement, reopens the encrypted ledger and compares every chart month with the source figures. A native interface test selects the full archive in the macOS file picker, approves matching statements and drills from a month in History into its transactions.
-
-The document-reader interface test opens a fictional checking PDF, switches readers, rejects an unrelated extraction, and posts four transactions from a real Docling conversion. Its opening balance of $4,200 plus $3,200 in credits and $2,224 in debits equals the printed $5,176 closing balance. A separate image-only fixture exercises Apple Vision with empty debit and credit cells.
-
-After a test-enabled Debug build, run `Scripts/verify-workspace-lock.sh <DerivedData-directory>`. If your checkout uses a separate Xcode package directory, pass it as the second argument. This verifies authentication denial, lock events and cancellation during authentication and import against a temporary encrypted ledger.
-
-If the system selects Command Line Tools, set `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` in your shell for the build. Tests use fictional records and disposable databases.
+| FinanceCore | Ledger models, Decimal math, categorization, transfers, search, budgets and goals |
+| FinanceStorage | Encrypted GRDB database, migrations, import history and edits |
+| FinanceIntegrations | SimpleFIN, statement readers (PDF, CSV, Excel, OFX/QFX) and manual accounts |
+| FinanceIntelligence | Local insights, card rewards and purchase comparisons |
+| FinanceServices | Vault and keyring, Keychain and sync |
