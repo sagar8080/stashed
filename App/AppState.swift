@@ -52,6 +52,16 @@ enum UnlockIssue: Equatable {
     }
 }
 
+/// The SimpleFIN credentials as releases before the encrypted-ledger move kept them, in the
+/// login Keychain. The first unlock moves them into the ledger and deletes the Keychain copy.
+struct LegacyBankAccess: Sendable {
+    let read: @Sendable () throws -> String?
+    let delete: @Sendable () throws -> Void
+
+    static let keychain = LegacyBankAccess(read: { try KeychainVault.accessURL() },
+                                           delete: { try KeychainVault.setAccessURL(nil) })
+}
+
 struct LedgerRequest: Identifiable, Equatable {
     let id = UUID()
     let accountID: String?
@@ -72,6 +82,8 @@ final class AppState {
     var isLocked = false
     var isReady = false
     var hasConnection = false
+    /// Bumped to put the cursor in the workbook's question field.
+    var askRequest = 0
     var showingAddData = false {
         didSet { if !showingAddData { statementBatch.cancelPendingActions() } }
     }
@@ -107,6 +119,35 @@ final class AppState {
     private(set) var overlay = LedgerOverlay()
     private(set) var hiddenTransactions: [LedgerTransaction] = []
     private(set) var suggestedTransfers: [TransferPair] = []
+    /// What the person decided on the Review screen. Saved in the encrypted ledger; in memory for the sample.
+    var reviewDecisions = ReviewDecisions()
+    @ObservationIgnored var sampleReviewDecisions = ReviewDecisions()
+    /// What Stashed learned from this ledger. Rebuilt when the ledger changes, never saved, dropped on lock.
+    @ObservationIgnored var learned: LearnedCategorizer?
+    /// Recurring charges and possible problems found in this ledger today. Never saved, dropped on lock.
+    @ObservationIgnored var watched: WatchedLedger?
+    /// How Stashed may use models, and what they answered. Saved in the encrypted ledger; in memory for the sample.
+    var intelligence = IntelligenceSettings()
+    var modelSuggestions = ModelSuggestionCache()
+    var cloudLog = CloudLog()
+    @ObservationIgnored var sampleIntelligence = IntelligenceSettings()
+    @ObservationIgnored var sampleModelSuggestions = ModelSuggestionCache()
+    @ObservationIgnored var sampleCloudLog = CloudLog()
+    /// Ask Stashed's pages. Saved in the encrypted ledger; in memory for the sample; dropped on lock.
+    var workbook = Workbook()
+    @ObservationIgnored var sampleWorkbook = Workbook()
+    /// Each page's conversation with Claude while the ledger is open. Never saved.
+    @ObservationIgnored var assistantChats: [UUID: AssistantChat] = [:]
+    /// The merchants a model is being asked about right now, and the engine asked.
+    var suggesting: (engine: Engine, count: Int)?
+    /// Open models on this Mac and the sealed helper that runs them. Holds nothing from the ledger.
+    @ObservationIgnored let models: ModelLibrary
+    #if DEBUG
+    /// Replaces the engine in checks, so they don't depend on which models this Mac has.
+    @ObservationIgnored var testEngine: (any MerchantCategorizing)?
+    @ObservationIgnored var testQuestionReader: (any QuestionReader)?
+    @ObservationIgnored var testAssistant: (any AssistantEngine)?
+    #endif
     private(set) var imports: [ImportRecord] = []
     var query = LedgerQuery()
     private(set) var ledgerRevision: UInt64 = 0
@@ -117,18 +158,20 @@ final class AppState {
     @ObservationIgnored let synchronizer = LedgerSynchronizer()
     @ObservationIgnored let defaults: UserDefaults
     @ObservationIgnored let vault: LedgerVault
-    @ObservationIgnored let hasBankAccess: (@Sendable () throws -> Bool)?
+    /// Set in the shipping app, where bank sync is offered; tests leave it nil.
+    @ObservationIgnored let bankAccess: LegacyBankAccess?
     @ObservationIgnored private var samplePreferences = WorkspacePreferences.sample
     @ObservationIgnored var sampleOverlay = LedgerOverlay()
     @ObservationIgnored private var started = false
     @ObservationIgnored private var preparedReminders = false
 
     convenience init() {
-        self.init(defaults: .standard, vault: .standard(), hasBankAccess: KeychainVault.hasAccessURL)
+        self.init(defaults: .standard, vault: .standard(), bankAccess: .keychain)
     }
 
     init(defaults: UserDefaults, vault: LedgerVault,
-         hasBankAccess: (@Sendable () throws -> Bool)? = nil,
+         bankAccess: LegacyBankAccess? = nil,
+         models: ModelLibrary? = nil,
          idleInterval: TimeInterval = 5 * 60,
          ownerCheck: @escaping @MainActor (LAContext) async throws -> Bool = { context in
              try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Unlock your Stashed personal workspace.")
@@ -137,7 +180,8 @@ final class AppState {
         self.ownerCheck = ownerCheck
         self.defaults = defaults
         self.vault = vault
-        self.hasBankAccess = hasBankAccess
+        self.bankAccess = bankAccess
+        self.models = models ?? ModelLibrary()
     }
 
     func openLedger(accountID: String? = nil, category: String? = nil, merchant: String? = nil,
@@ -200,6 +244,7 @@ final class AppState {
         if !restoringHandoff { queuedPurchase = nil }
         clearWorkspaceDetails()
         privacyMonitor.disarm()
+        store?.close()
         store = nil
         hasConnection = false
         isSample = true
@@ -209,6 +254,11 @@ final class AppState {
         selectionDate = Self.sampleDate
         preferences = samplePreferences
         overlay = sampleOverlay
+        reviewDecisions = sampleReviewDecisions
+        intelligence = sampleIntelligence
+        modelSuggestions = sampleModelSuggestions
+        cloudLog = sampleCloudLog
+        workbook = sampleWorkbook
         imports = []
         currency = "USD"
         apply(SampleLedger.make(reference: Self.sampleDate))
@@ -292,13 +342,20 @@ final class AppState {
 
     /// Opens the ledger in the background, then replaces whatever the window was showing.
     func openWorkspace(_ open: @escaping @Sendable () throws -> LedgerVault.Opening) async throws {
-        let hasBankAccess = self.hasBankAccess
+        let bankAccess = self.bankAccess
         let (opening, ledger, settings, connected) = try await Self.background {
             let opening = try open()
             let settings = try opening.store.workspace()
-            return (opening, try opening.store.snapshot(), settings, try? (hasBankAccess?() ?? false))
+            return (opening, try opening.store.snapshot(), settings, try? Self.bankConnection(in: opening.store, legacy: bankAccess))
         }
-        let (edits, history) = try await Self.background { (try opening.store.overlay(), try opening.store.imports()) }
+        let (edits, history, decisions) = try await Self.background {
+            (try opening.store.overlay(), try opening.store.imports(), try ReviewDecisions.load(from: opening.store))
+        }
+        let (modelSettings, suggestions, sentLog) = try await Self.background {
+            (try IntelligenceSettings.load(from: opening.store), try ModelSuggestionCache.load(from: opening.store),
+             try CloudLog.load(from: opening.store))
+        }
+        let pages = try await Self.background { try Workbook.load(from: opening.store) }
         try Task.checkCancellation()
         await prepareReminders()
         try Task.checkCancellation()
@@ -311,6 +368,11 @@ final class AppState {
         keyProtection = opening.protection
         preferences = settings
         overlay = edits
+        reviewDecisions = decisions
+        intelligence = modelSettings
+        modelSuggestions = suggestions
+        cloudLog = sentLog
+        workbook = pages
         imports = history
         isSample = false
         hasConnection = connected ?? false
@@ -323,6 +385,19 @@ final class AppState {
         defaults.set(true, forKey: "personalWorkspace")
     }
 
+    /// Whether the ledger holds bank credentials, after moving any that an earlier release
+    /// left in the login Keychain into the encrypted ledger.
+    nonisolated static func bankConnection(in store: LedgerStore, legacy: LegacyBankAccess?) throws -> Bool {
+        guard let legacy else { return false }
+        if try store.bankAccessURL() == nil, let address = try legacy.read() {
+            try store.setBankAccessURL(address)
+        }
+        let connected = try store.bankAccessURL() != nil
+        // Best effort: a copy left behind is removed on the next unlock.
+        if connected { try? legacy.delete() }
+        return connected
+    }
+
     private func clearWorkspaceDetails() {
         ledgerRequest = nil
         purchaseAmount = ""
@@ -330,6 +405,12 @@ final class AppState {
         purchaseMerchant = ""
         notice = nil
         errorMessage = nil
+        learned = nil
+        watched = nil
+        suggesting = nil
+        endAssistantChats()
+        // A helper that saw this ledger's merchants ends with it.
+        models.ledgerLocked()
     }
 
     func openPurchase(_ url: URL) {
@@ -370,8 +451,10 @@ final class AppState {
         statementBatch = StatementBatch()
         statementAccountID = nil
         showingAddData = false
+        SensitivePasteboard.clearIfStillOurs()
         guard protectLedger else { return }
         isSample = false
+        store?.close()
         store = nil
         rawSnapshot = LedgerSnapshot()
         snapshot = LedgerSnapshot()
@@ -380,6 +463,11 @@ final class AppState {
         overlay = LedgerOverlay()
         hiddenTransactions = []
         suggestedTransfers = []
+        reviewDecisions = ReviewDecisions()
+        intelligence = IntelligenceSettings()
+        modelSuggestions = ModelSuggestionCache()
+        cloudLog = CloudLog()
+        workbook = Workbook()
         imports = []
         query = LedgerQuery()
         pendingRecoveryKey = nil
@@ -433,14 +521,14 @@ final class AppState {
     nonisolated static func rowKey(_ row: LedgerTransaction) -> String { TransactionKey(row).rowKey }
 
     private func prepareReminders() async {
-        guard !preparedReminders, hasBankAccess != nil else { return }
+        guard !preparedReminders, bankAccess != nil else { return }
         preparedReminders = true
         await PaymentNotifications.prepare(enabled: defaults.bool(forKey: "paymentReminders"))
     }
 
     func refreshReminders() async {
         guard defaults.bool(forKey: "paymentReminders"), !isSample else { return }
-        do { try await PaymentNotifications.refresh(snapshot, now: .now) }
+        do { try await PaymentNotifications.refresh(snapshot, now: .now, excluding: reviewDecisions.notBills) }
         catch { if !Task.isCancelled && !isLocked { errorMessage = "The ledger was saved. Payment reminders could not be scheduled." } }
     }
 }

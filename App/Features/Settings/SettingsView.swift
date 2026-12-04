@@ -17,9 +17,9 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 13) {
-                Text("Settings").font(.system(size: 26, weight: .semibold)).foregroundStyle(OverviewStyle.ink)
+                Text("Settings").font(.role(.title)).foregroundStyle(Color.text)
                 Divider()
-                OverviewCaption(title: "Banking")
+                Caption("Banking")
                 LabeledContent("Workspace", value: state.isSample ? "Sample" : (state.isReady ? "Personal" : "Locked"))
                 LabeledContent("SimpleFIN", value: state.hasConnection ? "Connected" : "Disconnected")
                 if let last = state.preferences.lastSync {
@@ -38,7 +38,7 @@ struct SettingsView: View {
                     if state.personalReady { autoSync = $0 }
                 })).disabled(!state.personalReady)
                 Divider()
-                OverviewCaption(title: "On this Mac")
+                Caption("On this Mac")
                 Toggle("Show Stashed in the menu bar", isOn: $menuBarEnabled)
                 Toggle("Show net worth in the menu bar menu", isOn: Binding(get: {
                     state.personalReady && state.preferences.showMenuBalance == true
@@ -57,19 +57,21 @@ struct SettingsView: View {
                 Toggle("Upcoming payment reminders", isOn: Binding(get: { reminders }, set: setReminders))
                     .disabled(state.isSample || !state.isReady || updatingReminders)
                 Divider()
+                IntelligenceSettingsSection(state: state)
+                Divider()
                 VaultSettingsSection(state: state)
                 Divider()
-                OverviewCaption(title: "Privacy")
+                Caption("Privacy")
                 LabeledContent("Personal workspace", value: "Mac authentication required")
                 Text("Stashed locks after five minutes of inactivity and when your Mac’s screen locks or sleeps.")
-                    .font(.callout).foregroundStyle(OverviewStyle.muted)
+                    .font(.role(.body)).foregroundStyle(Color.textSecondary)
                 if !state.isSample && state.isReady {
                     Button("Lock workspace") { state.lock() }.accessibilityIdentifier("lock-personal")
                 }
             }.padding(24).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(width: 500, height: 600).background(OverviewStyle.paper).foregroundStyle(OverviewStyle.ink)
-        .toggleStyle(.switch).tint(OverviewStyle.ink)
+        .frame(width: 500, height: 600).background(Color.canvas).foregroundStyle(Color.text)
+        .toggleStyle(.switch).tint(Color.text)
         .alert("Settings", isPresented: Binding(get: { localError != nil }, set: { if !$0 { localError = nil } })) {
             Button("OK") { localError = nil }
         } message: { Text(localError ?? "") }

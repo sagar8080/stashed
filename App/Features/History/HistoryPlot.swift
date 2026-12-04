@@ -30,9 +30,9 @@ struct HistoryPlot: View {
         let ticks = [0, points.count / 4, points.count / 2, points.count * 3 / 4, points.count - 1]
         return Chart {
             RuleMark(x: .value("Selected month", Double(selection)))
-                .foregroundStyle(OverviewStyle.muted.opacity(0.55)).lineStyle(.init(lineWidth: 1, dash: [3, 4]))
+                .foregroundStyle(Color.ruleStrong).lineStyle(.init(lineWidth: Metrics.hairline, dash: [3, 4]))
             if !data.isEmpty {
-                RuleMark(y: .value("Zero", 0)).foregroundStyle(OverviewStyle.rule)
+                RuleMark(y: .value("Zero", 0)).foregroundStyle(Color.rule)
             }
             if metric == .cash {
                 cashBands(data)
@@ -40,25 +40,29 @@ struct HistoryPlot: View {
             ForEach(data) { item in
                 let x = Double(item.id)
                 if metric == .cash, let income = item.income, let spending = item.spending {
+                    // Income is money in, so it is green, solid, with round points. Spending is the
+                    // accent, dashed, with diamonds: line style and point shape tell them apart
+                    // without colour.
                     LineMark(x: .value("Month", x), y: .value("Income", income), series: .value("Series", "income-\(item.segment)"))
-                        .lineStyle(.init(lineWidth: 2.2)).foregroundStyle(OverviewStyle.green)
+                        .lineStyle(.init(lineWidth: 2.2)).foregroundStyle(Color.gain)
                     LineMark(x: .value("Month", x), y: .value("Spending", spending), series: .value("Series", "spending-\(item.segment)"))
-                        .lineStyle(.init(lineWidth: 1.9, dash: [5, 2])).foregroundStyle(OverviewStyle.accent)
+                        .lineStyle(.init(lineWidth: 1.9, dash: [5, 2])).foregroundStyle(Color.accent)
                     PointMark(x: .value("Month", x), y: .value("Income", income))
-                        .symbol(.circle).symbolSize(item.id == selection ? 50 : 12).foregroundStyle(OverviewStyle.green)
+                        .symbol(.circle).symbolSize(item.id == selection ? 50 : 12).foregroundStyle(Color.gain)
                     PointMark(x: .value("Month", x), y: .value("Spending", spending))
-                        .symbol(.diamond).symbolSize(item.id == selection || item.id == peak ? 43 : 11).foregroundStyle(OverviewStyle.accent)
+                        .symbol(.diamond).symbolSize(item.id == selection || item.id == peak ? 43 : 11).foregroundStyle(Color.accent)
                 } else if metric == .balance {
                     LineMark(x: .value("Month", x), y: .value("Reported balance", item.amount), series: .value("Reporting period", item.segment))
-                        .lineStyle(.init(lineWidth: 2)).foregroundStyle(OverviewStyle.accent)
+                        .lineStyle(.init(lineWidth: 2)).foregroundStyle(Color.accent)
                     PointMark(x: .value("Month", x), y: .value("Reported balance", item.amount))
-                        .symbolSize(item.id == selection ? 46 : 13).foregroundStyle(OverviewStyle.accent)
+                        .symbolSize(item.id == selection ? 46 : 13).foregroundStyle(Color.accent)
                 } else if item.amount == 0 {
                     PointMark(x: .value("Month", x), y: .value("Recorded zero", 0))
-                        .symbolSize(item.id == selection ? 35 : 14).foregroundStyle(OverviewStyle.muted)
+                        .symbolSize(item.id == selection ? 35 : 14).foregroundStyle(Color.dataNeutral)
                 } else {
+                    // A chosen category's bars wear its colour; all spending wears the accent.
                     BarMark(x: .value("Month", x), yStart: .value("Zero", 0), yEnd: .value(metric.rawValue, item.amount), width: .ratio(0.67))
-                        .foregroundStyle(OverviewStyle.accent.opacity(item.id == selection ? 1 : 0.76))
+                        .foregroundStyle((category.map { Color.category($0) } ?? Color.accent).opacity(item.id == selection ? 1 : 0.6))
                 }
             }
         }
@@ -67,14 +71,14 @@ struct HistoryPlot: View {
         .chartXAxis {
             AxisMarks(values: ticks.map(Double.init)) { value in
                 if let position = value.as(Double.self), points.indices.contains(Int(position)) {
-                    AxisValueLabel { Text(points[Int(position)].date.formatted(.dateTime.month(.abbreviated).year(.twoDigits))).font(.caption2) }
+                    AxisValueLabel { Text(points[Int(position)].date.formatted(.dateTime.month(.abbreviated).year(.twoDigits))).font(.role(.caption)) }
                 }
             }
         }
         .chartYAxis {
             AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
-                AxisGridLine().foregroundStyle(OverviewStyle.rule.opacity(0.62))
-                AxisValueLabel { if let n = value.as(Double.self) { Text(n.formatted(.number.notation(.compactName))).font(.caption2) } }
+                AxisGridLine().foregroundStyle(Color.rule)
+                AxisValueLabel { if let n = value.as(Double.self) { Text(n.formatted(.number.notation(.compactName))).font(.role(.caption)) } }
             }
         }
         .chartOverlay { proxy in
@@ -92,7 +96,7 @@ struct HistoryPlot: View {
         .overlay {
             if data.isEmpty {
                 Text(metric == .balance ? "No month has a report for every selected account." : "No posted transactions in this range.")
-                    .font(.callout).foregroundStyle(OverviewStyle.muted).padding(8).background(OverviewStyle.paper)
+                    .font(.role(.body)).foregroundStyle(Color.textSecondary).padding(Space.x2).background(Color.canvas)
                     .allowsHitTesting(false)
             }
         }
@@ -110,9 +114,9 @@ struct HistoryPlot: View {
         let month = points[selection]
         let title = month.date.formatted(.dateTime.month(.wide).year())
         if metric == .cash, let income = month.income, let spending = month.spending {
-            return "\(title), income \(money(income, currency, cents: true)), spending \(money(spending, currency, cents: true))."
+            return "\(title), income \(money(income, currency)), spending \(money(spending, currency))."
         }
-        return title + ", " + (metric.amount(month, category: category).map { money($0, currency, cents: true) } ?? "No recorded value")
+        return title + ", " + (metric.amount(month, category: category).map { money($0, currency) } ?? "No recorded value")
     }
 
     // Each pair is shaded separately. Split at the exact intersection when the two
@@ -149,10 +153,10 @@ struct HistoryPlot: View {
         ForEach(bands(data)) { band in
             AreaMark(x: .value("Month", band.x0), yStart: .value("Lower", band.low0), yEnd: .value("Upper", band.high0),
                      series: .value("Interval", band.id))
-                .foregroundStyle((band.surplus ? OverviewStyle.green : OverviewStyle.accent).opacity(0.12))
+                .foregroundStyle(band.surplus ? Color.gainWash : Color.lossWash)
             AreaMark(x: .value("Month", band.x1), yStart: .value("Lower", band.low1), yEnd: .value("Upper", band.high1),
                      series: .value("Interval", band.id))
-                .foregroundStyle((band.surplus ? OverviewStyle.green : OverviewStyle.accent).opacity(0.12))
+                .foregroundStyle(band.surplus ? Color.gainWash : Color.lossWash)
         }
     }
 

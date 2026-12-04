@@ -25,14 +25,14 @@ struct AddDataView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
             HStack {
-                OverviewCaption(title: "Personal workspace")
+                Caption("Personal workspace")
                 Spacer()
-                Button { dismiss() } label: { Image(systemName: "xmark.circle").font(.title3) }
+                Button { dismiss() } label: { Image(systemName: "xmark.circle").font(.role(.heading)) }
                     .buttonStyle(.plain).accessibilityLabel("Close").disabled(state.isBusy)
             }
             Text(state.source == .file ? (state.statementBatch.isBatch ? "Import statements" : "Import a statement") :
                     state.source == .bank ? "Connect a bank" : "Record a balance")
-                .font(.system(size: 26, weight: .semibold)).foregroundStyle(OverviewStyle.ink)
+                .font(.role(.title)).foregroundStyle(Color.text)
             Picker("Data source", selection: $state.source) {
                 Text("Statement").tag(DataSource.file)
                 Text("SimpleFIN").tag(DataSource.bank)
@@ -45,8 +45,8 @@ struct AddDataView: View {
             case .bank:
                 VStack(alignment: .leading, spacing: 12) {
                     if state.hasConnection {
-                        Label("SimpleFIN is connected", systemImage: "checkmark.circle").font(.headline)
-                        Text("Sync posted transactions and current balances.").foregroundStyle(OverviewStyle.muted)
+                        Label("SimpleFIN is connected", systemImage: "checkmark.circle").font(.role(.bodyStrong))
+                        Text("Sync posted transactions and current balances.").foregroundStyle(Color.textSecondary)
                     } else {
                         Text("Get a single-use setup token from SimpleFIN Bridge to connect your bank in read-only mode.")
                         Link("Get a setup token ↗", destination: URL(string: "https://bridge.simplefin.org/simplefin/create")!)
@@ -77,11 +77,11 @@ struct AddDataView: View {
                 }
             }
             if let error = state.errorMessage {
-                Label(error, systemImage: "exclamationmark.circle").font(.callout).foregroundStyle(Ink.rust).textSelection(.enabled)
+                Label(error, systemImage: "exclamationmark.circle").font(.role(.body)).foregroundStyle(Color.attention).textSelection(.enabled)
             }
         }
         .padding(22).frame(width: state.source == .file ? 654 : 490)
-        .foregroundStyle(OverviewStyle.ink).tint(OverviewStyle.ink).background(OverviewStyle.paper)
+        .foregroundStyle(Color.text).tint(Color.text).background(Color.canvas)
         .interactiveDismissDisabled(state.isBusy)
         .task(id: state.source) {
             if state.source == .manual, !personalReady { await state.openPersonal() }
@@ -92,7 +92,7 @@ struct AddDataView: View {
 
     private func formFooter(_ title: String, disabled: Bool, action: @escaping () -> Void) -> some View {
         HStack {
-            Label("Stored on this Mac", systemImage: "lock").font(.caption).foregroundStyle(OverviewStyle.muted)
+            Label("Stored on this Mac", systemImage: "lock").font(.role(.caption)).foregroundStyle(Color.textSecondary)
             Spacer()
             if state.isBusy { ProgressView().controlSize(.small) }
             Button(title, action: action).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)

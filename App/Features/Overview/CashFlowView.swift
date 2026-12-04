@@ -5,6 +5,8 @@ import FinanceCore
 struct CashFlowView: View {
     let flow: MonthlyCashFlow
     let previous: MonthlyCashFlow?
+    /// Names what `previous` covers: the whole prior month, or its first days while this one runs.
+    var previousLabel = "vs. prior month"
     let accounts: [FinancialAccount]
     @Binding var selection: String
     let onShowEntries: (String) -> Void
@@ -20,26 +22,26 @@ struct CashFlowView: View {
         layout {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("Cash flow").font(.system(size: 18, weight: .semibold)).tracking(-0.4)
-                    Text(summary).font(.system(size: 12)).foregroundStyle(OverviewStyle.muted)
+                    Text("Cash flow").font(.role(.heading))
+                    Text(summary).font(.role(.body)).foregroundStyle(Color.textSecondary)
                 }
                 if model.sources.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("No posted cash flow").font(.headline)
-                        Text("Choose a month with income or expenses.").font(.callout).foregroundStyle(OverviewStyle.muted)
+                        Text("No posted cash flow").font(.role(.bodyStrong))
+                        Text("Choose a month with income or expenses.").font(.role(.body)).foregroundStyle(Color.textSecondary)
                     }.padding(.vertical, 27)
                 } else {
                     RibbonDiagram(model: model, currency: flow.currency, selection: $selection)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
             if !model.sources.isEmpty {
-                if stacked { Rectangle().fill(OverviewStyle.rule).frame(height: 1) }
-                else { Rectangle().fill(OverviewStyle.rule).frame(width: 1) }
-                RibbonInspector(flow: flow, previous: previous, accounts: accounts, key: selected, onShowEntries: onShowEntries)
+                if stacked { Rectangle().fill(Color.rule).frame(height: 1) }
+                else { Rectangle().fill(Color.rule).frame(width: 1) }
+                RibbonInspector(flow: flow, previous: previous, previousLabel: previousLabel, accounts: accounts, key: selected, onShowEntries: onShowEntries)
                     .frame(width: stacked ? nil : min(258, max(211, width * 0.225)), alignment: .leading)
             }
         }
-        .foregroundStyle(OverviewStyle.ink)
+        .foregroundStyle(Color.text)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onChange(of: selected, initial: true) {
             if selection != selected { selection = selected }
@@ -64,20 +66,25 @@ struct CashFlowView: View {
     }
 }
 
-private func flowMoney(_ amount: Decimal, _ code: String) -> String {
-    var number = amount, whole: Decimal = 0
-    NSDecimalRound(&whole, &number, 0, .plain)
-    return money(amount, code, cents: whole != number)
-}
+/// The diagram is a summary, so it speaks in whole units (DESIGN.md § Money).
+private func flowMoney(_ amount: Decimal, _ code: String) -> String { money(amount, code) }
 
 private enum RibbonInk {
+    /// Money in and money kept are green, money that ran short is red, the spending trunk is
+    /// neutral, and each spending category flows in its own colour, the one its icon wears
+    /// in the ledger and its bar in Budgets.
     static func color(_ key: String) -> Color {
         switch key {
-        case "Saved", "Refunds": OverviewStyle.green
-        case "Drawdown", "Income reversals": Ink.rust
-        case "Income", "Spent": OverviewStyle.muted
-        default: Color(red: 0.49, green: 0.54, blue: 0.62)
+        case "Income", "Refunds", "Saved": Color.gain
+        case "Drawdown", "Income reversals": Color.loss
+        case "Spent": Color.textSecondary
+        default: Color.category(key)
         }
+    }
+
+    /// Whether a rise in this flow is good news: more income or more saved is, more spending isn't.
+    static func risingIsGood(_ key: String) -> Bool {
+        ["Income", "Refunds", "Saved"].contains(key)
     }
 }
 
@@ -211,19 +218,21 @@ private struct RibbonDiagram: View {
                 let g = RibbonGeometry(model: model, size: proxy.size, compact: compact)
                 ZStack(alignment: .topLeading) {
                     ForEach(g.ribbons) { ribbon in
-                        let accent = ribbon.key == selection ? OverviewStyle.accent : RibbonInk.color(ribbon.key)
+                        let ink = RibbonInk.color(ribbon.key)
                         let emphasis = hovered == ribbon.key || focused == ribbon.key ? 0.12 : 0
-                        ribbon.path.fill(LinearGradient(colors: [accent.opacity(ribbon.strengths.lowerBound + emphasis),
-                                                                 accent.opacity(min(1, ribbon.strengths.upperBound + emphasis))],
-                                                        startPoint: .leading, endPoint: .trailing))
+                        // Flat, translucent fills so crossing ribbons stay readable. The selected flow
+                        // keeps its own colour and comes forward; the rest step back.
+                        let strength = ribbon.key == selection ? ribbon.strengths.upperBound
+                            : (ribbon.strengths.lowerBound + ribbon.strengths.upperBound) / 2 * 0.8
+                        ribbon.path.fill(ink.opacity(min(1, strength + emphasis)))
                             .contentShape(ribbon.path)
                             .onTapGesture { selection = ribbon.key }
                             .onHover { inside in hovered = inside ? ribbon.key : nil }
                             .accessibilityHidden(true)
                     }
-                    if let pool = g.pool { Path(pool).fill(OverviewStyle.muted.opacity(0.55)).allowsHitTesting(false) }
+                    if let pool = g.pool { Path(pool).fill(Color.textSecondary.opacity(0.55)).allowsHitTesting(false) }
                     ForEach(g.sources + g.allocations + g.categories) { node in
-                        Rectangle().fill(node.id == selection ? OverviewStyle.accent : RibbonInk.color(node.id)).frame(width: RibbonGeometry.rail, height: max(0.75, node.height))
+                        Rectangle().fill(RibbonInk.color(node.id)).frame(width: RibbonGeometry.rail, height: max(0.75, node.height))
                             .position(x: node.x + RibbonGeometry.rail / 2, y: node.center).allowsHitTesting(false)
                     }
                     heading("Money in", x: 0, width: compact ? proxy.size.width * 0.28 : g.firstX + 5)
@@ -273,19 +282,20 @@ private struct RibbonDiagram: View {
 
     private func heading(_ title: String, x: CGFloat, width: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text(title).font(.system(size: compact ? 9 : 10.5, weight: .medium)).lineLimit(1)
-                .minimumScaleFactor(0.72).foregroundStyle(OverviewStyle.muted)
-            Rectangle().fill(OverviewStyle.rule).frame(height: 1)
+            Text(title).font(.role(.caption)).lineLimit(1)
+                .minimumScaleFactor(0.72).foregroundStyle(Color.textSecondary)
+            Rectangle().fill(Color.rule).frame(height: 1)
         }.frame(width: width, height: 20, alignment: .topLeading).position(x: x + width / 2, y: 10)
     }
 
     private func amountButton(_ metric: RibbonMetric) -> some View {
         Button { selection = metric.id } label: {
             VStack(alignment: .leading, spacing: 1) {
-                Text(metric.id).font(.system(size: 11.5, weight: selection == metric.id ? .semibold : .regular))
-                Text(flowMoney(metric.amount, currency)).font(.system(size: metric.id == "Income" ? 18 : 16, weight: .semibold)).monospacedDigit()
+                Text(metric.id).font(.role(selection == metric.id ? .bodyStrong : .body))
+                Text(flowMoney(metric.amount, currency)).font(.role(metric.id == "Income" ? .figure : .heading)).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.65)
-            }.foregroundStyle(metric.id == "Saved" ? OverviewStyle.green : OverviewStyle.ink)
+                    .foregroundStyle(metric.id == "Saved" || metric.id == "Drawdown" ? RibbonInk.color(metric.id) : Color.text)
+            }.foregroundStyle(Color.text)
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).focused($focused, equals: metric.id)
             .accessibilityLabel("\(metric.id), \(money(metric.amount, currency, cents: true))")
@@ -296,15 +306,20 @@ private struct RibbonDiagram: View {
     private func categoryButton(_ metric: RibbonMetric) -> some View {
         Button { selection = metric.id } label: {
             VStack(spacing: 4) {
-                HStack(spacing: 5) {
-                    if compact { Rectangle().fill(RibbonInk.color(metric.id)).frame(width: 6, height: 6) }
-                    Text(metric.id).font(.system(size: 11.5, weight: selection == metric.id ? .semibold : .regular))
+                HStack(spacing: Space.x2) {
+                    if compact {
+                        RoundedRectangle(cornerRadius: 2).fill(RibbonInk.color(metric.id)).frame(width: 8, height: 8)
+                    } else {
+                        CategoryIcon(category: metric.id, size: 18)
+                    }
+                    Text(metric.id).font(.role(selection == metric.id ? .bodyStrong : .body))
                     Spacer(minLength: 0)
-                    Text(flowMoney(metric.amount, currency)).font(.system(size: 12, weight: .semibold)).monospacedDigit()
+                    Text(flowMoney(metric.amount, currency)).font(.role(.bodyStrong)).monospacedDigit()
                 }.lineLimit(1).minimumScaleFactor(0.72)
-                Rectangle().fill(selection == metric.id || hovered == metric.id ? OverviewStyle.accent : OverviewStyle.rule).frame(height: 1)
+                Rectangle().fill(selection == metric.id || hovered == metric.id ? RibbonInk.color(metric.id) : Color.rule)
+                    .frame(height: selection == metric.id ? 2 : 1)
             }.padding(.vertical, 4).contentShape(Rectangle())
-        }.buttonStyle(.plain).foregroundStyle(selection == metric.id ? OverviewStyle.accent : OverviewStyle.ink)
+        }.buttonStyle(.plain).foregroundStyle(Color.text)
             .onHover { inside in hovered = inside ? metric.id : nil }
             .focused($focused, equals: metric.id)
             .accessibilityLabel("\(metric.id), \(money(metric.amount, currency, cents: true))")
@@ -315,6 +330,7 @@ private struct RibbonDiagram: View {
 
 private struct RibbonInspector: View {
     let flow: MonthlyCashFlow, previous: MonthlyCashFlow?
+    let previousLabel: String
     let accounts: [FinancialAccount]
     let key: String
     let onShowEntries: (String) -> Void
@@ -329,16 +345,17 @@ private struct RibbonInspector: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 6) {
-                Circle().fill(OverviewStyle.accent).frame(width: 6, height: 6)
-                OverviewCaption(title: "Selected flow")
-            }
+            Caption("Selected flow")
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.system(size: 18, weight: .semibold)).tracking(-0.35).foregroundStyle(OverviewStyle.ink)
-                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                Text(money(value, flow.currency, cents: true)).font(.system(size: 23, weight: .medium)).tracking(-0.65)
-                    .lineLimit(1).minimumScaleFactor(0.6).monospacedDigit()
-                Text(note).font(.system(size: 11.5)).foregroundStyle(OverviewStyle.muted)
+                HStack(spacing: Space.x2) {
+                    if model.categories.contains(where: { $0.id == key }) { CategoryIcon(category: key, size: 22) }
+                    Text(title).font(.role(.heading)).foregroundStyle(Color.text)
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                }
+                Text(money(value, flow.currency)).font(.role(.figure))
+                    .foregroundStyle(isNet ? RibbonInk.color(key) : Color.text)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                Text(note).font(.role(.caption)).foregroundStyle(Color.textSecondary)
             }
             separator
             VStack(alignment: .leading, spacing: 6) {
@@ -350,45 +367,46 @@ private struct RibbonInspector: View {
                 } else {
                     if key != "Income" && flow.income > 0 { statistic("Share of income", percent(value, of: flow.income)) }
                     if let previous {
-                        statistic("vs. prior month", signed(value - RibbonModel(previous).amount(for: key)))
+                        let delta = value - RibbonModel(previous).amount(for: key)
+                        statistic(previousLabel, signed(delta),
+                                  tint: .change(delta, risingIsGood: RibbonInk.risingIsGood(key)))
                     }
                 }
             }
             if key == "Other" || key == "Spent", !details.isEmpty {
                 separator
                 VStack(alignment: .leading, spacing: 6) {
-                    OverviewCaption(title: "Categories")
+                    Caption("Categories")
                     let limit = expandedBreakdown ? details.count : min(details.count, 4)
                     ForEach(details.prefix(limit)) { item in
                         statistic(item.category, flowMoney(item.amount, flow.currency))
                     }
                     if details.count > 4 {
                         Button(expandedBreakdown ? "Show fewer" : "Show all \(details.count) categories") { expandedBreakdown.toggle() }
-                            .font(.caption).buttonStyle(.link).foregroundStyle(OverviewStyle.ink)
+                            .font(.role(.caption)).buttonStyle(.link).foregroundStyle(Color.text)
                     }
                 }
             } else if let row = rows.first {
                 separator
                 VStack(alignment: .leading, spacing: 5) {
-                    OverviewCaption(title: rows.count == 1 ? "Transaction" : "Latest transaction")
+                    Caption(rows.count == 1 ? "Transaction" : "Latest transaction")
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(row.merchant).font(.system(size: 12, weight: .semibold)).lineLimit(2)
+                        Text(row.merchant).font(.role(.bodyStrong)).lineLimit(2)
                         Spacer(minLength: 0)
-                        Text(signed(row.amount)).font(.system(size: 11.5, weight: .semibold)).monospacedDigit().fixedSize()
+                        Text(signed(row.amount)).font(.role(.caption)).monospacedDigit().fixedSize()
+                            .foregroundStyle(Color.amount(row.amount, category: row.category))
                     }
                     let name = accounts.first { $0.id == row.accountID }?.name
-                    Text([row.date.formatted(.dateTime.month(.abbreviated).day()), name].compactMap { $0 }.joined(separator: " · "))
-                        .font(.system(size: 10.5)).foregroundStyle(OverviewStyle.muted).lineLimit(2)
+                    Text([row.date.formatted(.dateTime.month(.abbreviated).day()), name].compactMap { $0 }.joined(separator: ", "))
+                        .font(.role(.caption)).foregroundStyle(Color.textSecondary).lineLimit(2)
                 }
             }
             let count = isNet ? flow.transactions.count : rows.count
             if count > 0 {
                 Button { onShowEntries(key) } label: {
-                    HStack(spacing: 5) {
-                        Text(isNet ? "See cash flow entries" : "See transactions")
-                        Image(systemName: "arrow.up.right").font(.system(size: 9, weight: .semibold))
-                    }.font(.system(size: 11.5, weight: .semibold)).contentShape(Rectangle())
-                }.buttonStyle(.plain).foregroundStyle(OverviewStyle.ink)
+                    Text(isNet ? "See cash flow entries" : "See transactions")
+                        .font(.role(.body)).contentShape(Rectangle())
+                }.buttonStyle(.plain).foregroundStyle(Color.accent)
                     .accessibilityLabel("Show \(count) ledger entries for \(title)")
                     .accessibilityIdentifier("flow-show-entries")
             }
@@ -397,7 +415,7 @@ private struct RibbonInspector: View {
         .onChange(of: key) { expandedBreakdown = false }
     }
 
-    private var separator: some View { Rectangle().fill(OverviewStyle.rule).frame(height: 1) }
+    private var separator: some View { Rectangle().fill(Color.rule).frame(height: 1) }
 
     private var note: String {
         switch key {
@@ -415,14 +433,14 @@ private struct RibbonInspector: View {
     }
 
     private func signed(_ amount: Decimal) -> String {
-        (amount > 0 ? "+" : amount < 0 ? "−" : "") + money(abs(amount), flow.currency, cents: true)
+        signedMoney(amount, flow.currency)
     }
 
-    private func statistic(_ label: String, _ value: String) -> some View {
+    private func statistic(_ label: String, _ value: String, tint: Color = .text) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 7) {
-            Text(label).foregroundStyle(OverviewStyle.muted)
+            Text(label).foregroundStyle(Color.textSecondary)
             Spacer(minLength: 0)
-            Text(value).fontWeight(.semibold).monospacedDigit()
-        }.font(.system(size: 11.5))
+            Text(value).fontWeight(.semibold).monospacedDigit().foregroundStyle(tint)
+        }.font(.role(.caption))
     }
 }

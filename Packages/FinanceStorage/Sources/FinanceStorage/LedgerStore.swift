@@ -4,22 +4,40 @@ import FinanceCore
 
 /// One serialized database queue per open ledger. Each import commits as a single transaction.
 public final class LedgerStore: Sendable {
-    let queue: DatabaseQueue
-    private let key: Data
+    private let database: DatabaseQueue
+    /// Held in memory Stashed can zero, so locking leaves no copy of the key behind.
+    private let key: SecretBytes
+
+    /// The open database. Throws once the store is closed, so work that outlives a lock
+    /// fails cleanly instead of reading the ledger.
+    var queue: DatabaseQueue {
+        get throws {
+            guard !key.isWiped else { throw LedgerStoreError.closed }
+            return database
+        }
+    }
 
     public init(url: URL, key: Data) throws {
         guard key.count == 32 else { throw LedgerStoreError.invalidKey }
         try LedgerFiles.prepare(url)
-        self.key = key
-        queue = try DatabaseQueue(path: url.path, configuration: Self.configuration(key: key))
-        try Self.migrator.migrate(queue)
+        let secret = SecretBytes(key)
+        self.key = secret
+        database = try DatabaseQueue(path: url.path, configuration: Self.configuration(key: secret))
+        try Self.migrator.migrate(database)
     }
 
-    private static func configuration(key: Data) -> Configuration {
+    /// Overwrites the key with zeros and refuses any further use. Locking calls this.
+    /// The connection itself closes when the last reference goes, so a read already under way
+    /// finishes instead of crashing; SQLCipher's memory security zeroes its own copies.
+    public func close() {
+        key.wipe()
+    }
+
+    private static func configuration(key: SecretBytes) -> Configuration {
         var configuration = Configuration()
         configuration.foreignKeysEnabled = true
         configuration.prepareDatabase { db in
-            try db.usePassphrase(key)
+            try key.withData { try db.usePassphrase($0) }
             try db.execute(sql: "PRAGMA cipher_memory_security = ON")
             guard try Int.fetchOne(db, sql: "PRAGMA cipher_status") == 1 else {
                 throw LedgerStoreError.encryptionUnavailable
@@ -49,7 +67,7 @@ public final class LedgerStore: Sendable {
     #if DEBUG
     /// Opens a ledger at an earlier schema version so tests can prepare migration inputs.
     static func openForTesting(url: URL, key: Data, upTo migration: String) throws -> DatabaseQueue {
-        let queue = try DatabaseQueue(path: url.path, configuration: configuration(key: key))
+        let queue = try DatabaseQueue(path: url.path, configuration: configuration(key: SecretBytes(key)))
         try migrator.migrate(queue, upTo: migration)
         return queue
     }
@@ -131,6 +149,23 @@ public final class LedgerStore: Sendable {
         }
     }
 
+    /// The SimpleFIN access URL. It carries the bank connection's credentials, so it lives
+    /// inside the encrypted ledger and is readable only while the ledger is unlocked.
+    public func bankAccessURL() throws -> String? {
+        guard let data = try setting(Self.bankAccessSetting) else { return nil }
+        guard let text = String(data: data, encoding: .utf8) else { throw LedgerStoreError.corruptLedger }
+        return text
+    }
+
+    public func setBankAccessURL(_ value: String?) throws {
+        if let value { try setSetting(Data(value.utf8), for: Self.bankAccessSetting); return }
+        try queue.write { db in
+            try db.execute(sql: "DELETE FROM setting WHERE name = ?", arguments: [Self.bankAccessSetting])
+        }
+    }
+
+    private static let bankAccessSetting = "bank.simplefin.accessURL.v1"
+
     public func setSetting(_ data: Data, for name: String) throws {
         try queue.write { db in
             try db.execute(sql: """
@@ -156,12 +191,13 @@ public final class LedgerStore: Sendable {
 }
 
 public enum LedgerStoreError: LocalizedError {
-    case invalidKey, encryptionUnavailable, invalidAmount, corruptLedger, unsafeFile, memoryProtectionUnavailable, invalidReference
+    case invalidKey, encryptionUnavailable, invalidAmount, corruptLedger, unsafeFile, memoryProtectionUnavailable, invalidReference, closed
     case unknownImport, notManual, invalidSplit, invalidTransfer, invalidCategory
 
     public var errorDescription: String? {
         switch self {
         case .invalidKey: "The database key must contain 32 bytes."
+        case .closed: "The ledger is locked."
         case .encryptionUnavailable: "SQLCipher encryption is unavailable."
         case .memoryProtectionUnavailable: "SQLCipher memory protection is unavailable."
         case .invalidAmount: "The ledger contains an invalid monetary amount."

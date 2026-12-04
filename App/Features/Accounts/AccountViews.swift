@@ -32,9 +32,9 @@ struct AccountsView: View {
         let groups = Dictionary(grouping: accounts.filter(scope.includes)) { $0.institution }
         VStack(alignment: .leading, spacing: 19) {
             BalanceSummary(accounts: accounts, currency: state.currency)
-            FeatureRule()
+            Rule()
             HStack {
-                Text("Accounts by institution").font(.system(size: 15, weight: .semibold))
+                Text("Accounts by institution").font(.role(.heading))
                 Spacer()
                 Picker("Show accounts", selection: $scope) {
                     ForEach(AccountScope.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -49,16 +49,16 @@ struct AccountsView: View {
                 let members = (groups[institution] ?? []).sorted { ($0.name, $0.id) < ($1.name, $1.id) }
                 VStack(alignment: .leading, spacing: 0) {
                     HStack {
-                        OverviewCaption(title: institution.isEmpty ? "Unspecified institution" : institution)
+                        Caption(institution.isEmpty ? "Unspecified institution" : institution)
                         Spacer()
                         Text("\(members.count) \(members.count == 1 ? "account" : "accounts")")
-                            .font(.caption).foregroundStyle(OverviewStyle.muted)
+                            .font(.role(.caption)).foregroundStyle(Color.textSecondary)
                     }.padding(.bottom, 8)
-                    FeatureRule()
+                    Rule()
                     ForEach(members) { account in accountRow(account) }
                 }
             }
-        }.foregroundStyle(OverviewStyle.ink)
+        }.foregroundStyle(Color.text)
         .onChange(of: state.currency) { expanded = nil; scope = .all }
         .onChange(of: state.isSample) { expanded = nil; scope = .all }
     }
@@ -68,58 +68,58 @@ struct AccountsView: View {
             expanded = expanded == account.id ? nil : account.id
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: account.kind.ledgerSymbol).font(.system(size: 16, weight: .regular))
-                    .foregroundStyle(OverviewStyle.muted).frame(width: 27).accessibilityHidden(true)
+                Image(systemName: account.kind.ledgerSymbol).font(.role(.heading))
+                    .foregroundStyle(Color.textSecondary).frame(width: 27).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(account.name).font(.system(size: 14, weight: .semibold))
-                    Text(account.kind.rawValue.capitalized).font(.caption).foregroundStyle(OverviewStyle.muted)
+                    Text(account.name).font(.role(.bodyStrong))
+                    Text(account.kind.rawValue.capitalized).font(.role(.caption)).foregroundStyle(Color.textSecondary)
                 }
                 Spacer(minLength: 6)
                 VStack(alignment: .trailing, spacing: 3) {
-                    Text(money(account.balance, account.currency, cents: true)).font(.system(size: 14, weight: .semibold)).monospacedDigit()
-                    Text(account.asOf.formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(OverviewStyle.muted)
+                    Text(money(account.balance, account.currency, cents: true)).font(.role(.bodyStrong)).monospacedDigit()
+                    Text(account.asOf.formatted(date: .abbreviated, time: .omitted)).font(.role(.caption)).foregroundStyle(Color.textSecondary)
                 }
-                Image(systemName: expanded == account.id ? "chevron.up" : "chevron.down").font(.caption)
+                Image(systemName: expanded == account.id ? "chevron.up" : "chevron.down").font(.role(.caption))
             }.padding(.vertical, 11).contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityLabel("\(account.name), \(money(account.balance, account.currency, cents: true))")
          .accessibilityHint("Shows balance reports and recent activity")
          .accessibilityIdentifier("account-row-" + account.id)
         if expanded == account.id { accountDetail(account) }
-        FeatureRule()
+        Rule()
     }
 
     private func accountDetail(_ account: FinancialAccount) -> some View {
         let rows = state.snapshot.transactions.filter { $0.accountID == account.id }.sorted { ($0.date, $0.id) > ($1.date, $1.id) }
         return VStack(alignment: .leading, spacing: 11) {
             AccountReportHistory(account: account, reports: state.snapshot.balances)
-            OverviewCaption(title: "Recent activity")
-            if rows.isEmpty { Text("No transactions recorded.").font(.callout).foregroundStyle(OverviewStyle.muted) }
+            Caption("Recent activity")
+            if rows.isEmpty { Text("No transactions recorded.").font(.role(.body)).foregroundStyle(Color.textSecondary) }
             ForEach(rows.prefix(4)) { row in
                 Button { state.openLedger(transaction: row) } label: {
                     HStack(spacing: 10) {
-                        Text(row.date.formatted(.dateTime.month(.abbreviated).day())).font(.caption).foregroundStyle(OverviewStyle.muted)
+                        Text(row.date.formatted(.dateTime.month(.abbreviated).day())).font(.role(.caption)).foregroundStyle(Color.textSecondary)
                             .frame(width: 46, alignment: .leading)
                         Text(row.merchant).lineLimit(1)
                         Spacer()
                         Text(money(row.amount, account.currency, cents: true)).monospacedDigit()
-                        Image(systemName: "arrow.up.right").font(.system(size: 9))
+                        RowDisclosure()
                     }.contentShape(Rectangle())
-                }.font(.callout).buttonStyle(.plain).accessibilityIdentifier("account-entry-" + row.id)
+                }.font(.role(.body)).buttonStyle(.plain).accessibilityIdentifier("account-entry-" + row.id)
             }
             Divider()
             HStack(spacing: 18) {
                 let latest = rows.first?.date ?? account.asOf
-                LedgerLink(title: "Open ledger · " + latest.formatted(.dateTime.month(.abbreviated).year())) {
+                LedgerLink(title: "Open " + latest.formatted(.dateTime.month(.wide).year()) + " in the ledger") {
                     state.openLedger(accountID: account.id, month: latest)
                 }.accessibilityIdentifier("account-open-ledger")
                 if account.id.hasPrefix("manual-") || account.id.hasPrefix("csv:") {
                     Button("Import statement") { state.addStatement(forAccountID: account.id) }
-                        .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(OverviewStyle.muted)
+                        .buttonStyle(.plain).font(.role(.body)).foregroundStyle(Color.textSecondary)
                         .accessibilityIdentifier("account-import-statement")
                 }
             }
         }.padding(15).frame(maxWidth: .infinity, alignment: .leading)
-         .background(OverviewStyle.rule.opacity(0.17), in: RoundedRectangle(cornerRadius: 5)).padding(.bottom, 10)
+         .background(Color.rule.opacity(0.17), in: RoundedRectangle(cornerRadius: 5)).padding(.bottom, 10)
     }
 }
 
@@ -135,16 +135,16 @@ private struct AccountReportHistory: View {
         if let start = months.first, let end = months.last, months.count >= 2 {
             HStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 4) {
-                    OverviewCaption(title: "Balance reports")
+                    Caption("Balance reports")
                     Text(start.date.formatted(.dateTime.month(.abbreviated).year()) + "–" + end.date.formatted(.dateTime.month(.abbreviated).year()))
-                        .font(.caption).foregroundStyle(OverviewStyle.muted)
+                        .font(.role(.caption)).foregroundStyle(Color.textSecondary)
                 }
                 Spacer()
                 Chart(months, id: \.date) { point in
                     LineMark(x: .value("Report", point.date), y: .value("Balance", amountValue(point.amount)))
-                        .foregroundStyle(OverviewStyle.accent).lineStyle(StrokeStyle(lineWidth: 1.5))
+                        .foregroundStyle(Color.accent).lineStyle(StrokeStyle(lineWidth: 1.5))
                     PointMark(x: .value("Report", point.date), y: .value("Balance", amountValue(point.amount)))
-                        .foregroundStyle(OverviewStyle.accent).symbolSize(17)
+                        .foregroundStyle(Color.accent).symbolSize(17)
                 }.chartYAxis(.hidden).chartXAxis(.hidden).chartYScale(domain: .automatic(includesZero: false))
                  .frame(maxWidth: 160).frame(height: 32).accessibilityLabel("Monthly balance reports for " + account.name)
             }.padding(.bottom, 4)
@@ -159,11 +159,12 @@ private struct BalanceSummary: View {
     var body: some View {
         let assets = accounts.reduce(Decimal.zero) { $0 + max(0, $1.balance) }
         let debt = accounts.reduce(Decimal.zero) { $0 - min(0, $1.balance) }
-        HStack(spacing: 16) {
-            FinanceFigure(label: "Assets", amount: money(assets, currency, cents: true))
-            FinanceFigure(label: "Liabilities", amount: money(debt, currency, cents: true))
-            FinanceFigure(label: partial ? "Reported net balance" : "Net balance", amount: money(assets - debt, currency, cents: true))
-        }.padding(.vertical, 4)
+        HStack(alignment: .bottom, spacing: Space.x10) {
+            Figure(label: "Assets", value: money(assets, currency))
+            Figure(label: "Liabilities", value: money(debt, currency))
+            Figure(label: partial ? "Reported net balance" : "Net balance", value: money(assets - debt, currency))
+            Spacer(minLength: 0)
+        }.padding(.vertical, Space.x1)
     }
 }
 
@@ -182,7 +183,7 @@ struct NetWorthView: View {
         VStack(alignment: .leading, spacing: 19) {
             VStack(alignment: .leading, spacing: 13) {
                 HStack {
-                    OverviewCaption(title: "Net worth history")
+                    Caption("Net worth history")
                     Spacer()
                     Picker("History range", selection: $length) {
                         Text("3 months").tag(3); Text("6 months").tag(6); Text("1 year").tag(12)
@@ -190,29 +191,29 @@ struct NetWorthView: View {
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(selected?.closing.map { money($0, state.currency, cents: true) } ?? "—")
-                        .font(.system(size: 28, weight: .semibold)).tracking(-0.7).monospacedDigit()
+                        .font(.role(.title)).monospacedDigit()
                         .accessibilityIdentifier("worth-selected-value")
                     Text(date.formatted(.dateTime.month(.abbreviated).day().year()))
-                        .font(.callout).foregroundStyle(OverviewStyle.muted)
+                        .font(.role(.body)).foregroundStyle(Color.textSecondary)
                 }
                 if !accounts.isEmpty {
                     WorthHistoryChart(history: history, focus: selected?.date, currency: state.currency, select: { focus = $0 })
-                } else { Text("Add an account balance to start tracking net worth.").font(.callout) }
+                } else { Text("Add an account balance to start tracking net worth.").font(.role(.body)) }
                 if let selected {
                     if selected.closing == nil {
                         Text("A total will appear once every account in \(state.currency) has a balance report.")
-                            .font(.caption).foregroundStyle(OverviewStyle.muted)
+                            .font(.role(.caption)).foregroundStyle(Color.textSecondary)
                     } else if selected.high == nil {
                         Text("This closing balance carries forward the latest available reports.")
-                            .font(.caption).foregroundStyle(OverviewStyle.muted)
+                            .font(.role(.caption)).foregroundStyle(Color.textSecondary)
                     }
                 }
             }.padding(16)
-             .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(OverviewStyle.rule, lineWidth: 1) }
+             .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.rule, lineWidth: 1) }
             HStack {
-                Text("Balance sheet").font(.system(size: 15, weight: .semibold))
+                Text("Balance sheet").font(.role(.heading))
                 Spacer()
-                Text("\(reported.count) of \(accounts.count) accounts reported").font(.caption).foregroundStyle(OverviewStyle.muted)
+                Text("\(reported.count) of \(accounts.count) accounts reported").font(.role(.caption)).foregroundStyle(Color.textSecondary)
             }
             if !reported.isEmpty {
                 BalanceSummary(accounts: reported, currency: state.currency, partial: reported.count < accounts.count)
@@ -221,7 +222,7 @@ struct NetWorthView: View {
             if !accounts.isEmpty {
                 accountBreakdown(accounts: accounts, reported: reported, month: selected?.date ?? state.selectionDate)
             }
-        }.foregroundStyle(OverviewStyle.ink)
+        }.foregroundStyle(Color.text)
         .onChange(of: state.currency) { focus = nil }.onChange(of: state.selectionDate) { focus = nil }
         .onChange(of: length) { focus = nil }.onChange(of: state.isSample) { focus = nil }
     }
@@ -229,21 +230,21 @@ struct NetWorthView: View {
     private func accountBreakdown(accounts: [FinancialAccount], reported: [FinancialAccount], month: Date) -> some View {
         let byID = Dictionary(uniqueKeysWithValues: reported.map { ($0.id,$0) })
         return VStack(alignment: .leading, spacing: 0) {
-            FeatureRule()
+            Rule()
             ForEach(accounts.sorted { ($0.name, $0.id) < ($1.name, $1.id) }) { account in
                 Button { state.openLedger(accountID: account.id, month: month) } label: {
                     HStack(spacing: 10) {
-                        Image(systemName: account.kind.ledgerSymbol).foregroundStyle(OverviewStyle.muted).frame(width: 22)
-                        Text(account.name).font(.system(size: 13, weight: .medium))
+                        Image(systemName: account.kind.ledgerSymbol).foregroundStyle(Color.textSecondary).frame(width: 22)
+                        Text(account.name).font(.role(.body))
                         Spacer()
                         if let record = byID[account.id] {
-                            Text(record.asOf.formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(OverviewStyle.muted)
+                            Text(record.asOf.formatted(date: .abbreviated, time: .omitted)).font(.role(.caption)).foregroundStyle(Color.textSecondary)
                             Text(money(record.balance, account.currency, cents: true)).monospacedDigit().fontWeight(.semibold)
-                        } else { Text("No report").font(.caption).foregroundStyle(OverviewStyle.muted) }
-                        Image(systemName: "arrow.up.right").font(.system(size: 10)).foregroundStyle(OverviewStyle.muted)
+                        } else { Text("No report").font(.role(.caption)).foregroundStyle(Color.textSecondary) }
+                        RowDisclosure()
                     }.padding(.vertical, 9).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityIdentifier("worth-account-" + account.id)
-                FeatureRule()
+                Rule()
             }
         }
     }
@@ -267,19 +268,19 @@ private struct WorthHistoryChart: View {
                 ForEach(Array(history.enumerated()), id: \.element.date) { index, month in
                     if let amount = month.closing {
                         LineMark(x: .value("Month", Double(index)), y: .value("Net worth", amountValue(amount)))
-                            .foregroundStyle(OverviewStyle.accent).lineStyle(StrokeStyle(lineWidth: 2))
+                            .foregroundStyle(Color.accent).lineStyle(StrokeStyle(lineWidth: 2))
                         PointMark(x: .value("Month", Double(index)), y: .value("Net worth", amountValue(amount)))
                             .symbolSize(month.date == focus ? 36 : 12)
-                            .foregroundStyle(month.low != nil ? OverviewStyle.accent : OverviewStyle.muted)
+                            .foregroundStyle(month.low != nil ? Color.accent : Color.textSecondary)
                     }
                 }
-                if let focusIndex { RuleMark(x: .value("Selected month", Double(focusIndex))).lineStyle(StrokeStyle(dash: [2,3])).foregroundStyle(OverviewStyle.ink.opacity(0.3)) }
+                if let focusIndex { RuleMark(x: .value("Selected month", Double(focusIndex))).lineStyle(StrokeStyle(dash: [2,3])).foregroundStyle(Color.text.opacity(0.3)) }
             }
             .chartXScale(domain: -0.5...(Double(max(1, history.count)) - 0.5), range: .plotDimension(startPadding: 0, endPadding: 0))
             .chartYScale(domain: (low-pad)...(high+pad))
             .chartXAxis(.hidden)
             .chartYAxis { AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { v in
-                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.8, dash: [2,3])).foregroundStyle(OverviewStyle.ink.opacity(0.2))
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.8, dash: [2,3])).foregroundStyle(Color.text.opacity(0.2))
                 if let value = v.as(Double.self) { AxisValueLabel { Text(value.formatted(.currency(code: currency).notation(.compactName))) } }
             } }
             .chartXSelection(value: Binding<Double?>(get: { focusIndex.map(Double.init) }, set: { x in
@@ -303,9 +304,9 @@ private struct WorthHistoryChart: View {
                 ForEach(history) { month in
                     let selected = month.date == focus
                     Button { select(month.date) } label: {
-                        Text(month.date.formatted(.dateTime.month(.abbreviated))).font(.system(size: 10, weight: selected ? .semibold : .regular))
-                            .foregroundStyle(selected ? OverviewStyle.accent : OverviewStyle.muted).padding(.vertical, 4).frame(maxWidth: .infinity)
-                            .overlay(alignment: .bottom) { if selected { Capsule().fill(OverviewStyle.accent).frame(width: 18, height: 2) } }
+                        Text(month.date.formatted(.dateTime.month(.abbreviated))).font(.role(.caption)).fontWeight(selected ? .semibold : .regular)
+                            .foregroundStyle(selected ? Color.accent : Color.textSecondary).padding(.vertical, 4).frame(maxWidth: .infinity)
+                            .overlay(alignment: .bottom) { if selected { Capsule().fill(Color.accent).frame(width: 18, height: 2) } }
                             .contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityLabel(month.date.formatted(.dateTime.month(.wide).year()))
                         .accessibilityValue(month.closing.map { money($0, currency, cents: true) } ?? "No complete balance")

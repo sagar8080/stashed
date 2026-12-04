@@ -6,17 +6,18 @@ import FinanceServices
 /// The SimpleFIN connection and its periodic sync.
 extension AppState {
     func connect(token: String) async -> Bool {
-        guard hasBankAccess != nil, !isLocked else { return false }
+        guard bankAccess != nil, !isLocked else { return false }
         return await performOperation { [self] in
             try await activatePersonal()
-            if let existing = try KeychainVault.accessURL() {
+            guard let store else { throw AppIssue.workspaceUnavailable }
+            if let existing = try store.bankAccessURL() {
                 hasConnection = true
                 try await sync(address: existing)
                 return
             }
             let address = try await SimpleFINProvider.claim(setupToken: token)
             try Task.checkCancellation()
-            try KeychainVault.setAccessURL(address)
+            try store.setBankAccessURL(address)
             hasConnection = true
             preferences.lastSync = nil
             try await sync(address: address)
@@ -24,14 +25,14 @@ extension AppState {
     }
 
     func synchronize(automatic: Bool = false) async {
-        guard hasBankAccess != nil, !isSample, !isBusy, hasConnection, store != nil else { return }
+        guard bankAccess != nil, !isSample, !isBusy, hasConnection, store != nil else { return }
         if automatic {
             guard defaults.object(forKey: "autoSync") as? Bool ?? true else { return }
             if let last = defaults.object(forKey: "lastAutoAttempt") as? Date, Date().timeIntervalSince(last) < 6 * 3600 { return }
         }
         _ = await performOperation(automatic: automatic) { [self] in
             defaults.set(Date(), forKey: "lastAutoAttempt")
-            guard let address = try KeychainVault.accessURL() else { hasConnection = false; return }
+            guard let address = try store?.bankAccessURL() else { hasConnection = false; return }
             try await sync(address: address)
         }
     }
@@ -64,9 +65,9 @@ extension AppState {
     }
 
     func disconnect() {
-        guard hasBankAccess != nil, isReady, !isLocked, !isSample, !isBusy else { return }
+        guard bankAccess != nil, isReady, !isLocked, !isSample, !isBusy, let store else { return }
         do {
-            try KeychainVault.setAccessURL(nil)
+            try store.setBankAccessURL(nil)
             hasConnection = false
             updatePreferences { $0.lastSync = nil }
             notice = "SimpleFIN disconnected. Imported records are available locally."

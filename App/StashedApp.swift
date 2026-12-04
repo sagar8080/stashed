@@ -15,6 +15,7 @@ struct StashedApp: App {
 
     init() {
         #if DEBUG
+        if ModelBenchmark.requested != nil { Task { @MainActor in await ModelBenchmark.run() } }
         if ProcessInfo.processInfo.environment["STASHED_EPHEMERAL_UI_TEST"] == "1" {
             let identifier = UUID().uuidString
             let suite = "com.stashed.uitests." + identifier
@@ -31,7 +32,7 @@ struct StashedApp: App {
             // This alternate authenticator can only open the random, disposable UI-test ledger.
             let privacyTest = ProcessInfo.processInfo.environment["STASHED_TEST_LOCK"] == "1"
             var firstAttempt = true
-            _state = State(initialValue: AppState(defaults: defaults, vault: vault,
+            _state = State(initialValue: AppState(defaults: defaults, vault: vault, models: ModelLibrary(directory: nil),
                 idleInterval: privacyTest ? 6 : 300, ownerCheck: { _ in
                     defer { firstAttempt = false }
                     return !privacyTest || !firstAttempt
@@ -72,6 +73,10 @@ struct StashedApp: App {
                     .keyboardShortcut("r").disabled(!state.hasConnection || state.isBusy)
             }
             CommandMenu("Workspace") {
+                Button("Ask Stashed…") { openWindow(id: "workspace"); state.ask() }
+                    .keyboardShortcut("k", modifiers: .command)
+                    .disabled(!state.isReady || state.isLocked || state.snapshot.accounts.isEmpty)
+                Divider()
                 Button("Lock Personal Workspace") { state.lock() }
                     .keyboardShortcut("l", modifiers: [.command, .shift])
                     .disabled(state.isSample || state.isLocked)
@@ -88,11 +93,11 @@ struct StashedApp: App {
                 }
             }
         }
-        Settings { SettingsView(state: state).preferredColorScheme(.light) }
+        Settings { SettingsView(state: state) }
         MenuBarExtra("Stashed", systemImage: "square.3.layers.3d", isInserted: $menuBarEnabled) {
-            Text(state.isSample ? "Stashed · Sample workspace" : "Stashed · Personal workspace")
+            Text(state.isSample ? "Stashed sample workspace" : "Stashed personal workspace")
             if state.personalReady && state.preferences.showMenuBalance == true {
-                Text("Net worth  \(money(state.analytics.netWorth(asOf: state.reference), state.currency, cents: true))")
+                Text("Net worth  \(money(state.analytics.netWorth(asOf: state.reference), state.currency))")
             } else if state.isLocked { Text("Workspace locked") }
             Divider()
             Button("Open Stashed") {

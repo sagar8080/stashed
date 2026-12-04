@@ -64,14 +64,14 @@ final class StatementArchiveUITests: XCTestCase {
         expectText("import-batch-summary", "60 of 60", timeout: 120)
         press("import-view-history")
         expectText("history-month", "December 2025")
-        expectText("history-value", "$2,482.00")
+        expectText("history-value", "$2,482")
         let screen = XCTAttachment(screenshot: window.screenshot())
         screen.name = "Five years in Stashed History"
         screen.lifetime = .keepAlways
         add(screen)
         press("history-earlier")
         expectText("history-month", "November 2025")
-        expectText("history-value", "$2,005.00")
+        expectText("history-value", "$2,005")
         press("history-ledger")
         expectText("ledger-count", "4 entries")
     }

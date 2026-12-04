@@ -37,16 +37,16 @@ struct StatementImportView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 11) {
-                Image(systemName: "doc.text").font(.title2).foregroundStyle(OverviewStyle.muted)
+                Image(systemName: "doc.text").font(.role(.heading)).foregroundStyle(Color.textSecondary)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(headerTitle)
-                        .font(.headline).lineLimit(1).truncationMode(.middle)
+                        .font(.role(.bodyStrong)).lineLimit(1).truncationMode(.middle)
                     if state.statementBatch.isBatch, let index = state.statementBatch.files.firstIndex(where: { $0.id == state.statementBatch.activeID }) {
-                        Text("File \(index + 1) of \(state.statementBatch.files.count) · \(state.statementBatch.importedCount) imported")
-                            .font(.caption).foregroundStyle(OverviewStyle.muted).accessibilityIdentifier("import-batch-progress")
+                        Text("File \(index + 1) of \(state.statementBatch.files.count), \(state.statementBatch.importedCount) imported")
+                            .font(.role(.caption)).foregroundStyle(Color.textSecondary).accessibilityIdentifier("import-batch-progress")
                     } else if state.statementBatch.files.isEmpty {
-                        Text("PDF, CSV, Excel (.xlsx), OFX or QFX · Select one or more files")
-                            .font(.caption).foregroundStyle(OverviewStyle.muted)
+                        Text("Select one or more PDF, CSV, Excel (.xlsx), OFX or QFX files.")
+                            .font(.role(.caption)).foregroundStyle(Color.textSecondary)
                     }
                 }
                 Spacer()
@@ -59,7 +59,7 @@ struct StatementImportView: View {
                     pickerRequest = state.beginStatementPicker()
                 }
                     .accessibilityIdentifier("import-choose-file").disabled(state.isBusy || state.statementBatch.automatic != nil)
-            }.padding(12).background(OverviewStyle.subtle, in: RoundedRectangle(cornerRadius: 7))
+            }.padding(12).background(Color.well, in: RoundedRectangle(cornerRadius: 7))
             if let file = state.statementSelection {
                 StatementFileReview(state: state, accounts: accounts, file: file, reader: reader,
                                     initial: initialPlan(file)) { result, plan, accountID, suffix in
@@ -85,7 +85,7 @@ struct StatementImportView: View {
             } else if state.statementBatch.isBatch {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("\(state.statementBatch.importedCount) of \(state.statementBatch.files.count) files imported")
-                        .font(.headline).accessibilityIdentifier("import-batch-summary")
+                        .font(.role(.bodyStrong)).accessibilityIdentifier("import-batch-summary")
                     fileList
                     HStack {
                         Button("Done", action: finish).accessibilityIdentifier("import-batch-done")
@@ -139,12 +139,12 @@ struct StatementImportView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(file.selection.url.lastPathComponent).lineLimit(1).truncationMode(.middle)
                             if case .failed(let message) = file.outcome {
-                                Text(message).font(.caption).foregroundStyle(OverviewStyle.muted)
+                                Text(message).font(.role(.caption)).foregroundStyle(Color.textSecondary)
                             }
                         }
                         Spacer()
                         Text(file.id == state.statementBatch.activeID ? "In review" : file.outcome.label)
-                            .font(.caption).foregroundStyle(OverviewStyle.muted)
+                            .font(.role(.caption)).foregroundStyle(Color.textSecondary)
                         if state.statementBatch.activeID == nil, !file.outcome.imported {
                             Button("Review") { state.statementBatch.retry(file.id) }.controlSize(.small)
                                 .accessibilityLabel("Review " + file.selection.url.lastPathComponent)
@@ -228,7 +228,7 @@ private struct StatementFileReview: View {
         VStack(alignment: .leading, spacing: 12) {
             if file.url.pathExtension.lowercased() == "pdf", state.personalReady, state.statementBatch.automatic == nil {
                 HStack(spacing: 8) {
-                    Text("PDF reader").font(.callout).foregroundStyle(OverviewStyle.muted)
+                    Text("PDF reader").font(.role(.body)).foregroundStyle(Color.textSecondary)
                     Menu(plan.reader.title) {
                         Button("PDF text and OCR") { selectReader(.standard) }
                         Button("Recognize table layout on this Mac") { selectReader(.documentRecognition) }
@@ -253,7 +253,7 @@ private struct StatementFileReview: View {
             if state.statementBatch.automatic != nil {
                 HStack {
                     ProgressView().controlSize(.small)
-                    Text("Importing reconciled PDFs to " + (existingAccount?.name ?? plan.draft.name)).font(.callout)
+                    Text("Importing reconciled PDFs to " + (existingAccount?.name ?? plan.draft.name)).font(.role(.body))
                     Spacer()
                     Button(saving || state.isBusy ? "Stop after this file" : "Stop automatic import") {
                         state.statementBatch.automatic = nil
@@ -262,11 +262,11 @@ private struct StatementFileReview: View {
                         .accessibilityIdentifier("import-stop-automatic")
                 }
             } else if let pauseReason {
-                Text(pauseReason).font(.callout).foregroundStyle(OverviewStyle.muted)
+                Text(pauseReason).font(.role(.body)).foregroundStyle(Color.textSecondary)
             }
             if let problem {
                 HStack {
-                    Text(problem).font(.callout).foregroundStyle(Ink.rust).textSelection(.enabled)
+                    Text(problem).font(.role(.body)).foregroundStyle(Color.attention).textSelection(.enabled)
                     Spacer()
                     Button("Retry") { attempt += 1 }.disabled(state.isBusy)
                 }
@@ -279,10 +279,10 @@ private struct StatementFileReview: View {
                             ForEach(batch.accounts) { destination in
                                 let rows = batch.transactions.filter { $0.accountID == destination.id }
                                 VStack(alignment: .leading, spacing: 5) {
-                                    OverviewCaption(title: destination.name)
+                                    Caption(destination.name)
                                     Text("Closing balance  " + money(destination.balance, destination.currency, cents: true))
-                                        .font(.headline.monospacedDigit())
-                                    Text(destination.asOf.formatted(date: .abbreviated, time: .omitted)).font(.caption)
+                                        .font(.role(.amountStrong))
+                                    Text(destination.asOf.formatted(date: .abbreviated, time: .omitted)).font(.role(.caption))
                                     PostingPreviewTable(rows: rows.map { .init(id: AppState.rowKey($0), date: $0.date, merchant: $0.merchant,
                                                                                 amount: $0.amount, category: $0.category, evidence: $0.id) },
                                                         currency: destination.currency)
@@ -294,7 +294,7 @@ private struct StatementFileReview: View {
                 }.frame(height: min(inspected ? 445 : 355, max(210, (NSScreen.main?.visibleFrame.height ?? 760) - 340)))
                  .disabled(state.statementBatch.automatic != nil || saving)
             } else if problem == nil {
-                ProgressView("Reading statement on this Mac…").font(.callout).padding(.vertical, 10)
+                ProgressView("Reading statement on this Mac…").font(.role(.body)).padding(.vertical, 10)
             }
             HStack {
                 if state.statementBatch.isBatch {
@@ -305,7 +305,7 @@ private struct StatementFileReview: View {
                     }.disabled(state.isBusy || saving || state.statementBatch.automatic != nil)
                      .accessibilityIdentifier("import-skip-file")
                 } else {
-                    Label("Local, encrypted ledger", systemImage: "lock").font(.caption).foregroundStyle(OverviewStyle.muted)
+                    Label("Local, encrypted ledger", systemImage: "lock").font(.role(.caption)).foregroundStyle(Color.textSecondary)
                 }
                 Spacer()
                 if state.isBusy || saving || (parsed != nil && parsedKey != key) { ProgressView().controlSize(.small) }
@@ -428,14 +428,14 @@ private struct StatementFileReview: View {
             if preview.extractionSource != .native {
                 let source = preview.extractionSource == .docling ? "Docling extraction matched to this PDF." : "Table layout recognized on this Mac."
                 Text(source + (preview.reconcilesPrintedBalances ? " The rows reconcile to the printed balances." : " Compare the rows with the original statement."))
-                    .font(.callout).accessibilityIdentifier("import-extraction-evidence")
+                    .font(.role(.body)).accessibilityIdentifier("import-extraction-evidence")
                 if let explanation = balanceExplanation(preview) {
-                    Text(explanation).font(.callout).foregroundStyle(OverviewStyle.muted)
+                    Text(explanation).font(.role(.body)).foregroundStyle(Color.textSecondary)
                         .accessibilityIdentifier("import-balance-explanation")
                 }
             }
             HStack {
-                Text("Purchases in a single amount column").font(.callout)
+                Text("Purchases in a single amount column").font(.role(.body))
                 Spacer()
                 Picker("Purchase sign", selection: $plan.convention) {
                     Text("Negative").tag(CardAmountConvention.signedLedger)
@@ -444,15 +444,15 @@ private struct StatementFileReview: View {
             }
             if !preview.issues.isEmpty {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Review the source file").font(.headline)
-                    ForEach(Array(preview.issues.prefix(8).enumerated()), id: \.offset) { _, issue in Text(issue).font(.caption) }
-                    if preview.issues.count > 8 { Text("Plus \(preview.issues.count - 8) more issues.").font(.caption) }
-                }.foregroundStyle(Ink.rust).textSelection(.enabled)
+                    Text("Review the source file").font(.role(.bodyStrong))
+                    ForEach(Array(preview.issues.prefix(8).enumerated()), id: \.offset) { _, issue in Text(issue).font(.role(.caption)) }
+                    if preview.issues.count > 8 { Text("Plus \(preview.issues.count - 8) more issues.").font(.role(.caption)) }
+                }.foregroundStyle(Color.attention).textSelection(.enabled)
             }
             if !preview.notices.isEmpty {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Check before importing").font(.headline)
-                    ForEach(Array(preview.notices.prefix(4).enumerated()), id: \.offset) { _, notice in Text(notice).font(.caption) }
+                    Text("Check before importing").font(.role(.bodyStrong))
+                    ForEach(Array(preview.notices.prefix(4).enumerated()), id: \.offset) { _, notice in Text(notice).font(.role(.caption)) }
                 }.textSelection(.enabled).accessibilityIdentifier("import-notices")
             }
             HStack(spacing: 22) {
@@ -466,20 +466,20 @@ private struct StatementFileReview: View {
                                     currency: currency)
             } label: {
                 Text(preview.usedOCR ? "Review recognized transactions" : "Review transactions")
-                    .font(.callout.weight(.semibold))
+                    .font(.role(.bodyStrong))
             }.accessibilityIdentifier("import-review-rows")
             Divider()
-            OverviewCaption(title: "Post to account")
+            Caption("Post to account")
             ImportAccountFields(draft: editableDraft, available: accounts, manual: false)
             if let code = preview.detectedCurrency, code.caseInsensitiveCompare(currency) != .orderedSame {
                 Text("This statement is in " + code + ". Choose an account in that currency.")
-                    .font(.caption).foregroundStyle(Ink.rust)
+                    .font(.role(.caption)).foregroundStyle(Color.attention)
             }
             if let suffix = preview.detectedAccountSuffix {
-                Text("Printed account ending in " + suffix).font(.caption).foregroundStyle(OverviewStyle.muted)
+                Text("Printed account ending in " + suffix).font(.role(.caption)).foregroundStyle(Color.textSecondary)
                 if let account, let prior = state.statementBatch.confirmedSuffixes[account.id], prior != suffix {
                     Text("Earlier statements sent to this account ended in " + prior + ". Check the destination.")
-                        .font(.caption).foregroundStyle(Ink.rust)
+                        .font(.role(.caption)).foregroundStyle(Color.attention)
                 }
             }
             if plan.printedEnd == nil {
@@ -487,16 +487,16 @@ private struct StatementFileReview: View {
                     plan.confirmedDate = $0
                     if $0 { plan.edited.insert(.date) }
                 }))
-                    .font(.callout).accessibilityIdentifier("import-confirm-date")
+                    .font(.role(.body)).accessibilityIdentifier("import-confirm-date")
                 Text("The file has no identifiable closing date. Use the date printed on your statement.")
-                    .font(.caption).foregroundStyle(OverviewStyle.muted)
+                    .font(.role(.caption)).foregroundStyle(Color.textSecondary)
             } else if let end = plan.printedEnd, Calendar.current.startOfDay(for: end) > Calendar.current.startOfDay(for: Date()) {
                 Text("The printed statement end is in the future. Check the original file.")
-                    .font(.caption).foregroundStyle(Ink.rust)
+                    .font(.role(.caption)).foregroundStyle(Color.attention)
             }
             if state.statementBatch.isBatch {
                 Toggle("Use this account for the remaining files", isOn: $plan.reuseAccount)
-                    .font(.callout).accessibilityIdentifier("import-reuse-account")
+                    .font(.role(.body)).accessibilityIdentifier("import-reuse-account")
             }
         }
     }
@@ -551,8 +551,8 @@ private struct StatementFileReview: View {
 
     private func metric(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            OverviewCaption(title: title)
-            Text(value).font(.system(size: 20, weight: .medium)).monospacedDigit()
+            Caption(title)
+            Text(value).font(.role(.figure)).monospacedDigit()
         }
     }
 
@@ -608,8 +608,11 @@ private struct PostingPreviewTable: View {
             TableColumn("Date") { row in Text(row.date.formatted(.dateTime.month(.abbreviated).day())) }
                 .width(min: 53, ideal: 65, max: 80)
             TableColumn("Description") { row in Text(row.merchant).lineLimit(1).help(row.evidence) }
-            TableColumn("Category") { row in Text(row.category).lineLimit(1) }.width(min: 70, ideal: 100)
-            TableColumn("Amount") { row in Text(money(row.amount, currency, cents: true)).monospacedDigit() }
+            TableColumn("Category") { row in CategoryLabel(category: row.category) }.width(min: 90, ideal: 120)
+            TableColumn("Amount") { row in
+                Text(money(row.amount, currency, cents: true)).monospacedDigit()
+                    .foregroundStyle(Color.amount(row.amount, category: row.category))
+            }
                 .width(min: 72, ideal: 82, max: 105)
         }.frame(height: min(210, max(72, CGFloat(rows.count) * 28 + 36)))
     }

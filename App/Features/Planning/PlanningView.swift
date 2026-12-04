@@ -15,7 +15,7 @@ struct PlanningView: View {
             case .insights: InsightWorkspace(state: state) { editor = .goal($0) }
             default: EmptyView()
             }
-        }.foregroundStyle(OverviewStyle.ink)
+        }.foregroundStyle(Color.text)
             .sheet(item: $editor) { PlanEditorView(state: state, editor: $0) }
     }
 }
@@ -29,12 +29,12 @@ func planningCards(_ state: AppState) -> [CardPreference] {
 }
 
 enum PlanningType {
-    static let number = Font.system(size: 35, weight: .medium).monospacedDigit()
-    static let title = Font.system(size: 22, weight: .semibold)
+    static let number = Font.role(.figureLead)
+    static let title = Font.role(.title)
 }
 
 struct PlanningRule: View {
-    var body: some View { Rectangle().fill(OverviewStyle.rule).frame(height: 1).accessibilityHidden(true) }
+    var body: some View { Rule() }
 }
 
 struct PlanningHeading<Trailing: View>: View {
@@ -42,8 +42,8 @@ struct PlanningHeading<Trailing: View>: View {
     @ViewBuilder var trailing: () -> Trailing
     var body: some View {
         HStack {
-            Text(title).font(.system(size: 17, weight: .semibold)).foregroundStyle(OverviewStyle.ink)
-            Spacer(minLength: 12)
+            Text(title).font(.role(.heading)).foregroundStyle(Color.text).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: Space.x3)
             trailing()
         }
     }
@@ -52,10 +52,10 @@ struct PlanningHeading<Trailing: View>: View {
 struct PlanningDetail<Content: View>: View {
     @ViewBuilder var content: () -> Content
     var body: some View {
-        VStack(alignment: .leading, spacing: 12, content: content)
-            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-            .background(OverviewStyle.subtle, in: RoundedRectangle(cornerRadius: 6))
-            .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(OverviewStyle.rule.opacity(0.55)) }
+        Panel {
+            VStack(alignment: .leading, spacing: Space.x3, content: content)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 
@@ -63,11 +63,11 @@ struct PlanningDatum: View {
     let label: String
     let value: String
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(label).foregroundStyle(OverviewStyle.muted)
-            Spacer(minLength: 10)
-            Text(value).fontWeight(.medium).monospacedDigit().multilineTextAlignment(.trailing)
-        }.font(.callout)
+        HStack(alignment: .firstTextBaseline, spacing: Space.x2) {
+            Text(label).foregroundStyle(Color.textSecondary)
+            Spacer(minLength: Space.x2)
+            Text(value).font(.role(.amount)).foregroundStyle(Color.text).multilineTextAlignment(.trailing)
+        }.font(.role(.body))
     }
 }
 
@@ -79,14 +79,16 @@ struct PlanningEntry: View {
             state.openLedger(transaction: row)
         } label: {
             HStack(spacing: 9) {
-                Text(row.date.formatted(.dateTime.month(.abbreviated).day())).font(.caption).foregroundStyle(OverviewStyle.muted)
+                Text(row.date.formatted(.dateTime.month(.abbreviated).day())).font(.role(.caption)).foregroundStyle(Color.textSecondary)
+                CategoryIcon(category: row.category)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(row.merchant).lineLimit(2)
-                    Text(row.category).font(.caption).foregroundStyle(OverviewStyle.muted)
+                    Text(row.category).font(.role(.caption)).foregroundStyle(Color.textSecondary)
                 }
                 Spacer(minLength: 7)
-                Text(money(row.amount, state.currency, cents: true)).monospacedDigit()
-                Image(systemName: "arrow.up.right").font(.caption2).foregroundStyle(OverviewStyle.accent)
+                Text(signedMoney(row.amount, state.currency, cents: true)).font(.role(.amount))
+                    .foregroundStyle(Color.amount(row.amount, category: row.category))
+                RowDisclosure()
             }.contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityIdentifier("plan-entry-" + row.id)
     }

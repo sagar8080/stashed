@@ -39,7 +39,8 @@ public enum SpendingCategory {
     /// Categories whose names carry meaning for totals, so they can't be renamed away.
     public static func isReserved(_ category: String) -> Bool { isTransfer(category) || isDeclaredIncome(category) }
 
-    static func isDeclaredIncome(_ category: String) -> Bool {
+    /// A category that only ever holds money in, such as Income or Salary.
+    public static func isDeclaredIncome(_ category: String) -> Bool {
         ["income", "salary", "payroll", "interest", "investment income"].contains(key(category))
     }
 

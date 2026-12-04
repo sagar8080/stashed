@@ -1,0 +1,252 @@
+import AppKit
+import SwiftUI
+
+// The design tokens. Views name a role (`.textSecondary`, `.role(.caption)`, `Space.x4`),
+// never a literal colour, font size or animation. DESIGN.md is the rulebook and
+// docs/design/rationale.md says why each value is what it is.
+
+// MARK: - Colour
+
+extension Color {
+    /// A colour that resolves per appearance, including Increase Contrast.
+    init(role: ColorRole) {
+        func ns(_ appearance: Appearance) -> NSColor {
+            let (r, g, b) = Palette.value(role, appearance).sRGB
+            return NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
+        }
+        self.init(nsColor: NSColor(name: NSColor.Name("stashed." + role.rawValue)) { appearance in
+            ns(Appearance(appearance))
+        })
+    }
+}
+
+extension Appearance {
+    init(_ appearance: NSAppearance) {
+        switch appearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua]) {
+        case .darkAqua: self = .dark
+        case .accessibilityHighContrastAqua: self = .lightHighContrast
+        case .accessibilityHighContrastDarkAqua: self = .darkHighContrast
+        default: self = .light
+        }
+    }
+}
+
+extension ShapeStyle where Self == Color {
+    static var canvas: Color { Tokens.canvas }
+    static var well: Color { Tokens.well }
+    static var text: Color { Tokens.text }
+    static var textSecondary: Color { Tokens.textSecondary }
+    static var textTertiary: Color { Tokens.textTertiary }
+    static var rule: Color { Tokens.rule }
+    static var ruleStrong: Color { Tokens.ruleStrong }
+    static var accent: Color { Tokens.accent }
+    static var accentWash: Color { Tokens.accentWash }
+    static var attention: Color { Tokens.attention }
+    static var attentionWash: Color { Tokens.attentionWash }
+    static var positive: Color { Tokens.positive }
+    static var gain: Color { Tokens.gain }
+    static var gainWash: Color { Tokens.gainWash }
+    static var loss: Color { Tokens.loss }
+    static var lossWash: Color { Tokens.lossWash }
+    static var caution: Color { Tokens.caution }
+    static var dataNeutral: Color { Tokens.dataNeutral }
+    static var dataContext: Color { Tokens.dataContext }
+    /// Text and symbols on a filled accent control.
+    static var onAccent: Color { Tokens.onAccent }
+}
+
+extension Color {
+    /// The colour for money that moved, by what the move means. `risingIsGood` is false for
+    /// spending and debt, where an increase is the bad direction. Zero is neutral.
+    static func change(_ value: Decimal, risingIsGood: Bool = true) -> Color {
+        if value == 0 { return .textSecondary }
+        return (value > 0) == risingIsGood ? .gain : .loss
+    }
+
+    /// The colour of a recorded amount: money in is `gain` and carries its "+", money out
+    /// stays `text` with its "−", and a transfer between your own accounts is neither.
+    static func amount(_ value: Decimal, category: String? = nil) -> Color {
+        if let category, CategoryStyle.isTransfer(category) { return .textSecondary }
+        return value > 0 ? .gain : .text
+    }
+
+    /// A category's own colour, the same in its icon, its chart marks and its bars.
+    /// Income and refunds take `gain`: money in is the good direction wherever it shows.
+    static func category(_ name: String) -> Color {
+        CategoryStyle.isInflow(name) ? Tokens.gain : Tokens.categories[CategoryStyle.hue(for: name).rawValue]
+    }
+}
+
+/// Resolved once; each colour re-resolves itself when the appearance changes.
+private enum Tokens {
+    static let canvas = Color(role: .canvas)
+    static let well = Color(role: .well)
+    static let text = Color(role: .text)
+    static let textSecondary = Color(role: .textSecondary)
+    static let textTertiary = Color(role: .textTertiary)
+    static let rule = Color(role: .rule)
+    static let ruleStrong = Color(role: .ruleStrong)
+    static let accent = Color(role: .accent)
+    static let accentWash = Color(role: .accentWash)
+    static let attention = Color(role: .attention)
+    static let attentionWash = Color(role: .attentionWash)
+    static let positive = Color(role: .positive)
+    static let gain = Color(role: .gain)
+    static let gainWash = Color(role: .gainWash)
+    static let loss = Color(role: .loss)
+    static let lossWash = Color(role: .lossWash)
+    static let caution = Color(role: .caution)
+    static let categories: [Color] = Palette.CategoryHue.allCases.map { hue in
+        Color(nsColor: NSColor(name: NSColor.Name("stashed.category.\(hue)")) { appearance in
+            let (r, g, b) = Palette.category(hue, Appearance(appearance)).sRGB
+            return NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
+        })
+    }
+    static let dataNeutral = Color(role: .dataNeutral)
+    static let dataContext = Color(role: .dataContext)
+    static let onAccent = Color(nsColor: NSColor(name: NSColor.Name("stashed.onAccent")) { appearance in
+        let (r, g, b) = Palette.onAccent(Appearance(appearance)).sRGB
+        return NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
+    })
+}
+
+// MARK: - Type
+
+/// Six sizes on a 1.2 ratio from the macOS body size of 13 pt (11, 13, 16, 19, 22, 32),
+/// two weights, SF Pro throughout. Figures always use tabular digits so columns align.
+enum TypeRole: CaseIterable {
+    /// Labels, captions, column heads, axis text, metadata. Sentence case, never tracked.
+    case caption
+    /// Running text, table cells and controls.
+    case body
+    /// The name that identifies a row, or a word that must stand out in body text.
+    case bodyStrong
+    /// A money amount inside body text or a table.
+    case amount
+    /// An amount that totals or leads its row.
+    case amountStrong
+    /// A section inside a screen, a sheet's title.
+    case heading
+    /// The screen's name. Quieter than the lead figure: the title orients, the figure informs.
+    case title
+    /// A supporting figure: one of a row of related totals.
+    case figure
+    /// The one figure a screen is about. At most one per screen.
+    case figureLead
+    /// Text a person copies character by character, such as a recovery key. The only monospaced role.
+    case code
+
+    static let ratio = 1.2
+    static let base = 13.0
+
+    var size: CGFloat {
+        switch self {
+        case .caption: 11
+        case .body, .bodyStrong, .amount, .amountStrong: 13
+        case .heading, .code: 16
+        case .figure: 19
+        case .title: 22
+        case .figureLead: 32
+        }
+    }
+
+    var weight: Font.Weight {
+        switch self {
+        case .caption, .body, .amount, .code: .regular
+        case .bodyStrong, .amountStrong, .heading, .title, .figure, .figureLead: .semibold
+        }
+    }
+
+    var isNumeric: Bool {
+        switch self {
+        case .amount, .amountStrong, .figure, .figureLead: true
+        default: false
+        }
+    }
+}
+
+extension Font {
+    static func role(_ role: TypeRole) -> Font {
+        let font = Font.system(size: role.size, weight: role.weight, design: role == .code ? .monospaced : .default)
+        return role.isNumeric ? font.monospacedDigit() : font
+    }
+}
+
+// MARK: - Space, radius, layout
+
+/// A 4 pt grid. The step names count grid units: `x4` is 16 pt.
+enum Space {
+    static let x1: CGFloat = 4
+    static let x2: CGFloat = 8
+    static let x3: CGFloat = 12
+    static let x4: CGFloat = 16
+    static let x5: CGFloat = 20
+    static let x6: CGFloat = 24
+    static let x8: CGFloat = 32
+    static let x10: CGFloat = 40
+    static let x12: CGFloat = 48
+}
+
+/// One radius per nesting level.
+enum Radius {
+    /// Marks inside content: a meter, a chip, a chart bar's end.
+    static let inner: CGFloat = 4
+    /// Wells, fields and controls.
+    static let element: CGFloat = 8
+    /// Sheets and popovers drawn by the app.
+    static let container: CGFloat = 12
+}
+
+enum Metrics {
+    /// The widest a screen's content grows. Wider windows add margin, not line length.
+    static let contentWidth: CGFloat = 1240
+    /// Horizontal margin of a screen's content.
+    static let screenInset: CGFloat = Space.x8
+    /// Vertical gap between a screen's sections.
+    static let sectionGap: CGFloat = Space.x10
+    /// A hairline.
+    static let hairline: CGFloat = 1
+    /// Smallest pointer target for an icon-only control (HIG, macOS).
+    static let minimumTarget: CGFloat = 28
+}
+
+// MARK: - Motion
+
+/// Motion only shows a change of state; nothing moves for decoration.
+/// Under Reduce Motion every change lands at once.
+enum MotionKind {
+    /// Selection, hover and other state changes: 150 ms.
+    case state
+    /// Disclosure, expanding rows, a panel appearing: 250 ms.
+    case disclosure
+
+    var animation: Animation {
+        switch self {
+        case .state: .easeOut(duration: 0.15)
+        case .disclosure: .easeInOut(duration: 0.25)
+        }
+    }
+}
+
+extension View {
+    /// Animates changes of `value` with `kind`, or not at all under Reduce Motion.
+    func motion<V: Equatable>(_ kind: MotionKind, value: V) -> some View {
+        modifier(MotionModifier(kind: kind, value: value))
+    }
+}
+
+private struct MotionModifier<V: Equatable>: ViewModifier {
+    let kind: MotionKind
+    let value: V
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content: Content) -> some View {
+        content.animation(reduceMotion ? nil : kind.animation, value: value)
+    }
+}
+
+/// `withAnimation` that respects Reduce Motion. Read the flag from the view's environment.
+@MainActor
+func withMotion<Result>(_ kind: MotionKind, reduceMotion: Bool, _ body: () throws -> Result) rethrows -> Result {
+    if reduceMotion { return try body() }
+    return try withAnimation(kind.animation, body)
+}

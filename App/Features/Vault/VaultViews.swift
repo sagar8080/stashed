@@ -76,26 +76,31 @@ struct RecoveryKeySheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
             Label("Save your recovery key", systemImage: "key.horizontal")
-                .font(.system(size: 20, weight: .semibold))
+                .font(.role(.heading))
             Text("Your ledger is encrypted with a key that only this Mac can use. You need this recovery key to open your ledger on another Mac and to restore its backups.")
                 .fixedSize(horizontal: false, vertical: true)
             Text(lines)
-                .font(.system(size: 17, weight: .medium, design: .monospaced))
+                .font(.role(.code))
                 .lineSpacing(6)
                 .textSelection(.enabled)
                 .padding(16)
                 .frame(maxWidth: .infinity)
-                .background(OverviewStyle.subtle, in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(OverviewStyle.rule))
+                .background(Color.well, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.rule))
                 .accessibilityLabel("Recovery key")
                 .accessibilityValue(key.text)
                 .accessibilityIdentifier("recovery-key-text")
             HStack {
                 Button(copied ? "Copied" : "Copy") { copy() }
+                    .help("Stashed clears the clipboard after a minute, or when it locks")
                 Button("Save as Text File…") { save() }
+                if copied {
+                    Text("Clipboard clears in a minute")
+                        .font(.role(.caption)).foregroundStyle(Color.textSecondary)
+                }
             }
             Text("Store it in a password manager, or print it and keep it somewhere safe. Stashed can’t show this key again. If you lose it, you can create a new one while your workspace is unlocked.")
-                .font(.callout).foregroundStyle(OverviewStyle.muted)
+                .font(.role(.body)).foregroundStyle(Color.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             Toggle("I stored this recovery key somewhere other than this Mac", isOn: $stored)
                 .toggleStyle(.checkbox)
@@ -122,12 +127,7 @@ struct RecoveryKeySheet: View {
     }
 
     private func copy() {
-        let board = NSPasteboard.general
-        board.clearContents()
-        // Clipboard managers that honor this marker don't keep the key in their history.
-        board.declareTypes([.string, NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")], owner: nil)
-        board.setString(key.text, forType: .string)
-        board.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+        SensitivePasteboard.copy(key.text)
         copied = true
     }
 
@@ -167,16 +167,16 @@ struct RestoreBackupSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Restore from Backup").font(.system(size: 20, weight: .semibold))
+            Text("Restore from Backup").font(.role(.heading))
             Text("Restoring replaces the personal ledger on this Mac. Stashed keeps the ledger it replaces in its data folder.")
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(backup?.deletingPathExtension().lastPathComponent ?? "No backup selected")
-                        .foregroundStyle(backup == nil ? OverviewStyle.muted : OverviewStyle.ink)
+                        .foregroundStyle(backup == nil ? Color.textSecondary : Color.text)
                     if let created {
                         Text("Created " + created.formatted(date: .abbreviated, time: .shortened))
-                            .font(.callout).foregroundStyle(OverviewStyle.muted)
+                            .font(.role(.body)).foregroundStyle(Color.textSecondary)
                     }
                 }
                 Spacer()
@@ -184,8 +184,8 @@ struct RestoreBackupSheet: View {
             }
             RecoveryKeyField(text: $recoveryText)
             Text("Enter the recovery key that was current when the backup was made.")
-                .font(.callout).foregroundStyle(OverviewStyle.muted)
-            if let problem { Text(problem).font(.callout).foregroundStyle(Ink.rust) }
+                .font(.role(.body)).foregroundStyle(Color.textSecondary)
+            if let problem { Text(problem).font(.role(.body)).foregroundStyle(Color.attention) }
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -244,13 +244,13 @@ struct VaultSettingsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
-            OverviewCaption(title: "Recovery and backup")
+            Caption("Recovery and backup")
             if state.personalReady {
                 LabeledContent("Ledger key", value: state.keyProtection == .keychain ? "Login Keychain on this Mac" : "Secure Enclave on this Mac")
                 LabeledContent("Recovery key", value: state.recoveryConfirmed ? "Saved" : "Not saved")
                 if !state.recoveryConfirmed {
                     Text("Without a saved recovery key, you can’t open your ledger or its backups on another Mac.")
-                        .font(.callout).foregroundStyle(Ink.rust)
+                        .font(.role(.body)).foregroundStyle(Color.attention)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 HStack {
@@ -265,11 +265,11 @@ struct VaultSettingsSection: View {
                     Button("Restore from Backup…") { showWorkspace(); state.showingRestore = true }
                 }.disabled(state.isBusy)
                 Text("Backups are encrypted. Restoring one needs the recovery key that was current when you made it.")
-                    .font(.callout).foregroundStyle(OverviewStyle.muted)
+                    .font(.role(.body)).foregroundStyle(Color.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 Text("Unlock your personal workspace to manage its recovery key and backups.")
-                    .font(.callout).foregroundStyle(OverviewStyle.muted)
+                    .font(.role(.body)).foregroundStyle(Color.textSecondary)
             }
         }
         .sheet(isPresented: $verifying) { VerifyRecoveryKeySheet(state: state) }
@@ -291,16 +291,16 @@ private struct VerifyRecoveryKeySheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Verify Recovery Key").font(.system(size: 18, weight: .semibold))
+            Text("Verify Recovery Key").font(.role(.heading))
             Text("Check that a saved recovery key still opens this ledger.")
-                .font(.callout).foregroundStyle(OverviewStyle.muted)
+                .font(.role(.body)).foregroundStyle(Color.textSecondary)
             RecoveryKeyField(text: $text)
             if let verified {
                 Label(verified ? "This recovery key opens your ledger." : "This recovery key doesn’t open your ledger.",
                       systemImage: verified ? "checkmark.circle" : "xmark.circle")
-                    .foregroundStyle(verified ? Ink.forest : Ink.rust)
+                    .foregroundStyle(verified ? Color.positive : Color.attention)
             } else if let problem {
-                Text(problem).font(.callout).foregroundStyle(Ink.rust)
+                Text(problem).font(.role(.body)).foregroundStyle(Color.attention)
             }
             HStack {
                 Spacer()

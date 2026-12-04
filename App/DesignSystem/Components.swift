@@ -1,0 +1,361 @@
+import SwiftUI
+
+// The shared pieces every screen is built from. Each one exists because a rule in
+// DESIGN.md needs it in more than one place. Add a component only when a second
+// screen needs the same thing; otherwise compose these.
+
+/// A label above a value, a column head or a group name: caption size, sentence case, secondary.
+struct Caption: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text).font(.role(.caption)).foregroundStyle(.textSecondary)
+    }
+}
+
+/// Names a section inside a screen. Optional supporting line and trailing controls.
+struct SectionHeader<Trailing: View>: View {
+    let title: String
+    var detail: String?
+    @ViewBuilder var trailing: () -> Trailing
+
+    init(_ title: String, detail: String? = nil, @ViewBuilder trailing: @escaping () -> Trailing = { EmptyView() }) {
+        self.title = title; self.detail = detail; self.trailing = trailing
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.x4) {
+            VStack(alignment: .leading, spacing: Space.x1) {
+                Text(title).font(.role(.heading)).foregroundStyle(.text)
+                    .accessibilityAddTraits(.isHeader)
+                if let detail {
+                    Text(detail).font(.role(.body)).foregroundStyle(.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
+            trailing()
+        }
+    }
+}
+
+/// A labelled figure. `lead` marks the one figure the screen is about; there is at most one.
+/// `tint` colours a figure that is itself a change, such as net cash flow; `change` adds how
+/// much the figure moved, under it.
+struct Figure: View {
+    let label: String
+    let value: String
+    var detail: String?
+    var lead = false
+    var tint: Color = .text
+    var change: Change?
+    var identifier: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.x1) {
+            Caption(label)
+            Text(value)
+                .font(.role(lead ? .figureLead : .figure)).foregroundStyle(tint)
+                .lineLimit(1).minimumScaleFactor(0.7)
+            if let change { ChangeLabel(change) }
+            if let detail {
+                Text(detail).font(.role(.caption)).foregroundStyle(.textSecondary).lineLimit(1)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(identifier ?? "")
+    }
+}
+
+/// How much something moved over a period.
+struct Change: Equatable {
+    var amount: Decimal
+    /// The move as a fraction of where it started: 0.058 for 5.8%.
+    var fraction: Decimal?
+    /// "this month", "vs October".
+    var period: String?
+    var currency = "USD"
+    /// False for spending and debt, where an increase is the bad direction.
+    var risingIsGood = true
+}
+
+/// "▲ $2,650 (5.8%) this month": a triangle, the amount, the percent and the period, in
+/// `gain` or `loss` by what the move means. The triangle says the direction without the
+/// colour, and VoiceOver hears "up" or "down". In a narrow space the percent goes first,
+/// then the period moves to its own line.
+struct ChangeLabel: View {
+    let change: Change
+    init(_ change: Change) { self.change = change }
+
+    private var amountText: String { money(abs(change.amount), change.currency) }
+    private var percentText: String? {
+        change.fraction.map { abs($0).formatted(.percent.precision(.fractionLength(1))) }
+    }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            line(percent: true, period: true)
+            line(percent: false, period: true)
+            VStack(alignment: .leading, spacing: 2) {
+                line(percent: true, period: false)
+                if let period = change.period {
+                    Text(period).font(.role(.caption)).foregroundStyle(.textSecondary)
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+    }
+
+    private func line(percent: Bool, period: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.x1) {
+            if change.amount != 0 {
+                Image(systemName: change.amount > 0 ? "arrowtriangle.up.fill" : "arrowtriangle.down.fill")
+                    .font(.system(size: 8))
+                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+            }
+            Text(change.amount == 0 ? "No change"
+                 : [amountText, percent ? percentText.map { "(" + $0 + ")" } : nil].compactMap { $0 }.joined(separator: " "))
+                .font(.role(.amountStrong))
+            if period, let text = change.period {
+                Text(text).font(.role(.body)).foregroundStyle(.textSecondary)
+            }
+        }
+        .foregroundStyle(Color.change(change.amount, risingIsGood: change.risingIsGood))
+        .lineLimit(1)
+        .fixedSize()
+    }
+
+    private var spoken: String {
+        let direction = change.amount > 0 ? "Up" : change.amount < 0 ? "Down" : "No change"
+        return [direction == "No change" ? direction : direction + " " + amountText,
+                percentText, change.period].compactMap { $0 }.joined(separator: ", ")
+    }
+}
+
+/// One month's figure on a quiet card: its name, the amount, how it moved and a small trend.
+/// A screen shows a few of these side by side; `lead` marks the one the screen is about.
+struct StatCard: View {
+    let label: String
+    let value: String
+    var tint: Color = .text
+    var change: Change?
+    /// Shown when there is nothing to compare with.
+    var note: String?
+    /// What the figure counts, shown on hover and read by VoiceOver.
+    var explanation: String?
+    /// Oldest first, ending at the figure's own month. `nil` is a month with no data.
+    var trend: [Decimal?] = []
+    var trendTint: Color = .accent
+    var trendCrossesZero = false
+    var lead = false
+    var identifier: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.x1) {
+            Caption(label)
+            Text(value)
+                .font(.role(lead ? .figureLead : .figure)).foregroundStyle(tint)
+                .lineLimit(1).minimumScaleFactor(0.6)
+            if let change {
+                ChangeLabel(change)
+            } else if let note {
+                Text(note).font(.role(.body)).foregroundStyle(.textSecondary).lineLimit(1)
+            }
+            Spacer(minLength: Space.x2)
+            if trend.compactMap({ $0 }).count > 1 {
+                Sparkline(points: trend, tint: trendTint, showsZero: trendCrossesZero)
+                    .frame(height: lead ? 34 : 26)
+            }
+        }
+        .padding(Space.x4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(.well, in: RoundedRectangle(cornerRadius: Radius.element))
+        .help(explanation ?? "")
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(explanation ?? "")
+        .accessibilityIdentifier(identifier ?? "")
+    }
+}
+
+/// A trend drawn small: a line with a flat, faint fill under it and a dot on the last month.
+/// Months with no data break the line rather than being drawn as zero.
+struct Sparkline: View {
+    let points: [Decimal?]
+    var tint: Color = .accent
+    /// Draw a dotted zero line and keep zero in range, for a figure that can go negative.
+    var showsZero = false
+
+    var body: some View {
+        Canvas { context, size in
+            let values = points.compactMap { $0 }.map(amountValue)
+            guard points.count > 1, var low = values.min(), var high = values.max() else { return }
+            if showsZero { low = min(low, 0); high = max(high, 0) }
+            let inset: CGFloat = 3
+            func position(_ index: Int, _ value: Double) -> CGPoint {
+                let fraction = high > low ? (value - low) / (high - low) : 0.5
+                return CGPoint(x: inset + CGFloat(index) / CGFloat(points.count - 1) * (size.width - inset * 2),
+                               y: inset + (1 - fraction) * (size.height - inset * 2))
+            }
+            if showsZero, low < 0 {
+                let y = position(0, 0).y
+                var zero = Path()
+                zero.move(to: CGPoint(x: 0, y: y)); zero.addLine(to: CGPoint(x: size.width, y: y))
+                context.stroke(zero, with: .color(.ruleStrong), style: StrokeStyle(lineWidth: Metrics.hairline, dash: [2, 3]))
+            }
+            var segments: [[CGPoint]] = [[]]
+            for (index, point) in points.enumerated() {
+                if let point { segments[segments.count - 1].append(position(index, amountValue(point))) }
+                else if !segments[segments.count - 1].isEmpty { segments.append([]) }
+            }
+            let floor = showsZero ? position(0, 0).y : size.height
+            for segment in segments where segment.count > 1 {
+                var line = Path()
+                line.addLines(segment)
+                var area = line
+                area.addLine(to: CGPoint(x: segment.last!.x, y: floor))
+                area.addLine(to: CGPoint(x: segment.first!.x, y: floor))
+                area.closeSubpath()
+                context.fill(area, with: .color(tint.opacity(0.1)))
+                context.stroke(line, with: .color(tint), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+            }
+            if let last = points.last, let last {
+                let end = position(points.count - 1, amountValue(last))
+                context.fill(Path(ellipseIn: CGRect(x: end.x - 2.5, y: end.y - 2.5, width: 5, height: 5)), with: .color(tint))
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// A category's symbol in its colour on a pale square of the same colour. The same square
+/// marks the category in a ledger row, a cash-flow band and a budget line.
+struct CategoryIcon: View {
+    let category: String
+    var size: CGFloat = 20
+
+    var body: some View {
+        let tint = Color.category(category)
+        Image(systemName: CategoryStyle.symbol(for: category))
+            .font(.system(size: size * 0.52, weight: .semibold))
+            .foregroundStyle(tint)
+            .frame(width: size, height: size)
+            .background(tint.opacity(0.15), in: RoundedRectangle(cornerRadius: size * 0.27))
+            .accessibilityHidden(true)
+    }
+}
+
+/// A category's name led by its icon.
+struct CategoryLabel: View {
+    let category: String
+    var body: some View {
+        HStack(spacing: Space.x2) {
+            CategoryIcon(category: category)
+            Text(category).lineLimit(1)
+        }
+    }
+}
+
+/// The trailing mark on a row that opens somewhere else. The whole row is the target;
+/// the chevron only says so. Never on link text, which reads as a link by its colour.
+struct RowDisclosure: View {
+    var body: some View {
+        Image(systemName: "chevron.forward").font(.role(.caption)).foregroundStyle(.textTertiary)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A hairline between rows or sections.
+struct Rule: View {
+    var axis: Axis = .horizontal
+    var body: some View {
+        Rectangle().fill(.rule)
+            .frame(width: axis == .vertical ? Metrics.hairline : nil, height: axis == .horizontal ? Metrics.hairline : nil)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Progress from zero toward a limit or a goal. Its colour comes from the caller: a budget passes
+/// the colour of its pace status (green, amber, red), a goal passes `gain`. A meter that passes its limit fills and
+/// turns `attention`, and the words beside it say by how much; colour is never the only signal.
+/// `marker` draws today's position: where spending would be if it ran exactly to the limit.
+struct Meter: View {
+    /// Spent or saved so far, as a fraction of the limit or goal. Above 1 is over.
+    let fraction: Double
+    var tint: Color = .accent
+    /// True when going past the limit is bad (a budget), false when it is good (a goal).
+    var overIsAttention = true
+    /// The fraction of the period that has passed, while it is still running.
+    var marker: Double?
+
+    private var isOver: Bool { fraction > 1 }
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: Radius.inner).fill(.dataContext)
+                    .frame(height: 6)
+                RoundedRectangle(cornerRadius: Radius.inner)
+                    .fill(isOver && overIsAttention ? Color.attention : tint)
+                    .frame(width: proxy.size.width * min(max(fraction, 0), 1), height: 6)
+                if let marker, marker < 1 {
+                    // A hairline taller than the bar, with a gap of canvas either side so it reads on any fill.
+                    Rectangle().fill(.text)
+                        .frame(width: 1.5, height: 12)
+                        .background(Rectangle().fill(.canvas).frame(width: 4.5, height: 12))
+                        .offset(x: proxy.size.width * min(max(marker, 0), 1) - 0.75)
+                }
+            }
+            .frame(maxHeight: .infinity)
+        }
+        .frame(height: 12)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A state that needs action, or one that is settled, said in words with a symbol.
+/// No decorative dots: the symbol names the state.
+struct StatusLabel: View {
+    enum Kind { case attention, positive }
+    let text: String
+    let kind: Kind
+
+    init(_ text: String, _ kind: Kind) { self.text = text; self.kind = kind }
+
+    var body: some View {
+        Label {
+            Text(text)
+        } icon: {
+            Image(systemName: kind == .attention ? "exclamationmark.circle" : "checkmark.circle")
+        }
+        .font(.role(.caption))
+        .foregroundStyle(kind == .attention ? Color.attention : Color.positive)
+    }
+}
+
+/// What belongs in an empty region and the one action that fills it.
+struct EmptyMessage: View {
+    let symbol: String
+    let title: String
+    let detail: String
+    var body: some View {
+        VStack(spacing: Space.x2) {
+            Image(systemName: symbol).font(.role(.heading)).foregroundStyle(.textSecondary)
+            Text(title).font(.role(.bodyStrong)).foregroundStyle(.text)
+            Text(detail).font(.role(.body)).foregroundStyle(.textSecondary).multilineTextAlignment(.center)
+                .frame(maxWidth: 420)
+        }
+        .frame(maxWidth: .infinity).padding(.vertical, Space.x8)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A self-contained region set apart from the canvas by a quiet fill, never a border and a shadow.
+/// Use it for a widget or a hard boundary. Records are rows, not wells.
+struct Panel<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        content().padding(Space.x5)
+            .background(.well, in: RoundedRectangle(cornerRadius: Radius.element))
+    }
+}

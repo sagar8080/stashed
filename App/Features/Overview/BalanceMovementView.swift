@@ -21,21 +21,15 @@ struct BalanceMovementView: View {
 
     var body: some View {
         let stacked = availableWidth < 610
-        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: 18))
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.x4))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: Space.x5))
         layout {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Balance movement")
-                    .font(.system(size: 18, weight: .semibold)).tracking(-0.4)
-                Text(periodCaption)
-                    .font(.system(size: 11)).foregroundStyle(OverviewStyle.muted)
+            VStack(alignment: .leading, spacing: Space.x2) {
+                SectionHeader("Balance movement", detail: periodCaption)
                 MonthlyBalancePlot(months: months, selectedDate: month?.date, currency: currency, choose: onSelectMonth)
-                    .padding(.top, 4)
                 BalanceLegend()
             }.frame(maxWidth: .infinity, alignment: .leading)
-            Rectangle().fill(OverviewStyle.ink.opacity(0.15))
-                .frame(width: stacked ? nil : 1, height: stacked ? 1 : nil)
-                .accessibilityHidden(true)
+            Rule(axis: stacked ? .horizontal : .vertical)
             if let month, let day = currentDay(in: month) {
                 DailyBalanceInspector(month: month, day: day, currency: currency, accountNames: accountNames,
                                       select: { date in
@@ -44,15 +38,12 @@ struct BalanceMovementView: View {
                                       }, showLedger: onShowDay)
                     .frame(width: stacked ? nil : min(292, max(195, availableWidth * 0.24)), alignment: .leading)
             } else {
-                Text("No daily balances for this month.").font(.callout)
-                    .foregroundStyle(OverviewStyle.muted)
+                Text("No daily balances for this month.").font(.role(.body))
+                    .foregroundStyle(Color.textSecondary)
                     .frame(width: stacked ? nil : 195, alignment: .leading)
             }
         }
-        .padding(18)
-        .foregroundStyle(OverviewStyle.ink)
-        .background(OverviewStyle.paper, in: RoundedRectangle(cornerRadius: 7))
-        .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(OverviewStyle.rule, lineWidth: 1).allowsHitTesting(false) }
+        .foregroundStyle(Color.text)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { availableWidth = $0 }
         .onChange(of: month?.date) { selectedDay = nil }
         .onChange(of: currency) { selectedDay = nil }
@@ -62,7 +53,7 @@ struct BalanceMovementView: View {
         guard let first = months.first?.date, let last = months.last?.date else { return "Monthly change in net worth" }
         let sameYear = calendar.isDate(first, equalTo: last, toGranularity: .year)
         let firstLabel = sameYear ? first.formatted(.dateTime.month(.wide)) : first.formatted(.dateTime.month(.wide).year())
-        return "Monthly change in net worth · \(firstLabel)–\(last.formatted(.dateTime.month(.wide).year()))"
+        return "Monthly change in net worth, \(firstLabel)–\(last.formatted(.dateTime.month(.wide).year()))"
     }
 
     private func currentDay(in month: BalanceBridgeMonth) -> BalanceDay? {
@@ -79,26 +70,31 @@ private func biggestMove(in month: BalanceBridgeMonth) -> BalanceDay? {
 }
 
 private func signedBalance(_ value: Decimal, currency: String, cents: Bool = true) -> String {
-    (value < 0 ? "−" : value > 0 ? "+" : "") + money(abs(value), currency, cents: cents)
+    signedMoney(value, currency, cents: cents)
 }
 
 private struct BalanceLegend: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 14) { labels }
-            VStack(alignment: .leading, spacing: 5) { labels }
-        }.font(.system(size: 10)).foregroundStyle(OverviewStyle.muted)
+            HStack(spacing: Space.x4) { labels }
+            VStack(alignment: .leading, spacing: Space.x1) { labels }
+        }.font(.role(.caption)).foregroundStyle(Color.textSecondary)
     }
 
     @ViewBuilder private var labels: some View {
-        HStack(spacing: 5) {
-            RoundedRectangle(cornerRadius: 1).fill(OverviewStyle.accent.opacity(0.45))
-                .overlay { RoundedRectangle(cornerRadius: 1).stroke(OverviewStyle.ink.opacity(0.5)) }
+        HStack(spacing: Space.x1) {
+            RoundedRectangle(cornerRadius: 1).fill(Color.gainWash)
+                .overlay { RoundedRectangle(cornerRadius: 1).stroke(Color.gain) }
                 .frame(width: 10, height: 8)
-            Text("Opening to closing balance")
+            Text("Rose, opening to closing")
         }
-        HStack(spacing: 5) {
-            Image(systemName: "arrow.up.and.down").font(.system(size: 9, weight: .semibold))
+        HStack(spacing: Space.x1) {
+            RoundedRectangle(cornerRadius: 1).fill(Color.loss)
+                .frame(width: 10, height: 8)
+            Text("Fell, opening to closing")
+        }
+        HStack(spacing: Space.x1) {
+            Image(systemName: "arrow.up.and.down").font(.role(.caption))
                 .accessibilityHidden(true)
             Text("Range of reported balances")
         }
@@ -138,8 +134,6 @@ private struct MonthlyBalancePlot: View {
     private let graphHeight: CGFloat = 222
     private let axisWidth: CGFloat = 46
     private var hasReports: Bool { months.contains { $0.opening != nil || $0.closing != nil || $0.low != nil } }
-    private let bearish = Ink.rust
-    private let steady = OverviewStyle.muted
 
     var body: some View {
         GeometryReader { proxy in
@@ -153,7 +147,7 @@ private struct MonthlyBalancePlot: View {
                 }.accessibilityHidden(true)
                 if !hasReports {
                     Text("No balance reports in this period")
-                        .font(.callout).foregroundStyle(OverviewStyle.muted)
+                        .font(.role(.body)).foregroundStyle(Color.textSecondary)
                         .frame(width: plot.width, height: plot.height)
                         .offset(x: plot.minX, y: plot.minY)
                         .allowsHitTesting(false)
@@ -168,10 +162,10 @@ private struct MonthlyBalancePlot: View {
                             VStack(spacing: 0) {
                                 Spacer(minLength: 0)
                                 Text(m.date.formatted(.dateTime.month(.abbreviated)))
-                                    .font(.system(size: 10, weight: selected ? .bold : .semibold))
-                                    .foregroundStyle(selected ? .white : OverviewStyle.muted)
-                                    .padding(.horizontal, 5).padding(.vertical, 2)
-                                    .background(selected ? OverviewStyle.accent : .clear, in: RoundedRectangle(cornerRadius: 4))
+                                    .font(.role(.caption)).fontWeight(selected ? .semibold : .regular)
+                                    .foregroundStyle(selected ? Color.onAccent : Color.textSecondary)
+                                    .padding(.horizontal, Space.x1).padding(.vertical, 2)
+                                    .background(selected ? Color.accent : .clear, in: RoundedRectangle(cornerRadius: Radius.inner))
                             }.padding(.bottom, 3)
                              .frame(width: slot, height: graphHeight)
                              .contentShape(Rectangle())
@@ -208,16 +202,16 @@ private struct MonthlyBalancePlot: View {
         if let index = months.firstIndex(where: { $0.date == selectedDate }) {
             let rect = CGRect(x: plot.minX + CGFloat(index) * slot + 2, y: 0,
                               width: max(1, slot - 4), height: plot.maxY + 4)
-            ctx.fill(Path(roundedRect: rect, cornerRadius: 5), with: .color(OverviewStyle.accent.opacity(0.07)))
+            ctx.fill(Path(roundedRect: rect, cornerRadius: Radius.inner), with: .color(Color.accentWash))
         }
         guard hasReports else { return }
         var tick = scale.lower
         while tick <= scale.upper + scale.step * 0.01 {
             let y = scale.y(tick, in: plot)
             stroke(ctx, from: CGPoint(x: plot.minX, y: y), to: CGPoint(x: plot.maxX, y: y),
-                   color: OverviewStyle.ink.opacity(0.16), line: StrokeStyle(lineWidth: 0.7, dash: [2, 3]))
+                   color: Color.rule, line: StrokeStyle(lineWidth: Metrics.hairline))
             let label = tick.formatted(.currency(code: currency).notation(.compactName).precision(.significantDigits(1...3)))
-            ctx.draw(Text(label).font(.system(size: 9, weight: .medium)).foregroundStyle(OverviewStyle.muted),
+            ctx.draw(Text(label).font(.role(.caption)).foregroundStyle(Color.textSecondary),
                      at: CGPoint(x: plot.minX - 5, y: y), anchor: .trailing)
             tick += scale.step
         }
@@ -231,8 +225,12 @@ private struct MonthlyBalancePlot: View {
         let mid = plot.minX + (CGFloat(index) + 0.5) * slot
         let halfBar = min(22, max(4, slot * 0.19))
         let selected = month.date == selectedDate
-        let loss = (month.change ?? 0) < 0
-        let color = selected ? OverviewStyle.accent : loss ? bearish : steady
+        // A month that rose is green and hollow, one that fell is red and filled: colour
+        // gives the direction at a glance, and the fill and the signed label give it without
+        // colour. The selected month keeps its colour and gains the wash behind it.
+        let change = month.change ?? 0
+        let fell = change < 0
+        let color = change == 0 ? Color.dataNeutral : fell ? Color.loss : Color.gain
         func y(_ v: Decimal) -> CGFloat { scale.y(amountValue(v), in: plot) }
         if let low = month.low, let high = month.high {
             let cap = halfBar * 0.38
@@ -245,22 +243,22 @@ private struct MonthlyBalancePlot: View {
             if let open = month.opening, month.change != nil {
                 if index > 0, months[index - 1].closing == open {
                     stroke(ctx, from: CGPoint(x: mid - slot + halfBar, y: y(open)),
-                           to: CGPoint(x: mid - halfBar, y: y(open)), color: steady.opacity(0.7),
+                           to: CGPoint(x: mid - halfBar, y: y(open)), color: Color.ruleStrong,
                            line: StrokeStyle(lineWidth: 1, dash: [2, 2]))
                 }
                 let rect = CGRect(x: mid - halfBar, y: min(y(open), y(close)), width: halfBar * 2,
                                   height: max(1.5, abs(y(close) - y(open))))
                 let body = Path(roundedRect: rect, cornerRadius: 1.5)
-                ctx.fill(body, with: .color(color.opacity(selected ? 0.82 : 0.42)))
-                ctx.stroke(body, with: .color(color), lineWidth: 1)
+                ctx.fill(body, with: .color(fell ? color : Color.gainWash))
+                ctx.stroke(body, with: .color(color), lineWidth: selected ? 1.6 : 1)
             }
             stroke(ctx, from: CGPoint(x: mid - halfBar, y: y(close)), to: CGPoint(x: mid + halfBar, y: y(close)), color: color,
                    line: StrokeStyle(lineWidth: 1.7, dash: month.low == nil ? [2, 2] : []))
         }
         if let delta = month.change, let top = [month.opening, month.closing, month.high].compactMap({ $0 }).max() {
-            let label = signedBalance(delta, currency: currency, cents: slot >= 80)
-            let labelStyle = Text(label).font(.system(size: slot < 70 ? 9 : 10.5, weight: .semibold))
-                .monospacedDigit().foregroundStyle(loss ? bearish : color)
+            let label = signedMoney(delta, currency)
+            let labelStyle = Text(label).font(.role(.caption)).fontWeight(selected ? .semibold : .regular)
+                .foregroundStyle(Color.change(delta))
             let resolved = ctx.resolve(labelStyle)
             if resolved.measure(in: CGSize(width: CGFloat.infinity, height: CGFloat.infinity)).width < slot - 2 {
                 ctx.draw(resolved, at: CGPoint(x: mid, y: max(1, y(top) - 6)), anchor: .bottom)
@@ -287,10 +285,7 @@ private struct DailyBalanceInspector: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 6) {
-                Circle().fill(OverviewStyle.accent).frame(width: 6, height: 6)
-                OverviewCaption(title: "Daily detail")
-            }.foregroundStyle(OverviewStyle.muted)
+            Caption("Daily detail")
             Menu {
                 Picker("Inspect a day", selection: Binding(get: { day.date }, set: { select($0) })) {
                     ForEach(month.days) { d in
@@ -300,9 +295,9 @@ private struct DailyBalanceInspector: View {
             } label: {
                 HStack(spacing: 8) {
                     Text(day.date.formatted(.dateTime.month(.abbreviated).day()))
-                        .font(.system(size: 23, weight: .semibold)).tracking(-0.6)
-                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(OverviewStyle.muted)
+                        .font(.role(.figure))
+                    Image(systemName: "chevron.down").font(.role(.caption))
+                        .foregroundStyle(Color.textSecondary)
                 }.contentShape(Rectangle())
             }
             .menuStyle(.borderlessButton)
@@ -315,39 +310,37 @@ private struct DailyBalanceInspector: View {
             DailyStepChart(days: month.days, date: day.date, currency: currency, choose: select)
             if let change = day.change {
                 let largest = biggestMove(in: month)?.date == day.date
-                Text(signedBalance(change, currency: currency) + (largest ? " · largest daily move" : " · daily change"))
-                    .font(.system(size: 12.5, weight: .semibold)).monospacedDigit()
-                    .foregroundStyle(OverviewStyle.accent)
+                Text((largest ? "Largest daily move: " : "Change on the day: ") + signedBalance(change, currency: currency))
+                    .font(.role(.bodyStrong)).monospacedDigit()
+                    .foregroundStyle(Color.change(change))
             }
-            Rectangle().fill(OverviewStyle.ink.opacity(0.15)).frame(height: 1).padding(.vertical, 3)
+            Rectangle().fill(Color.text.opacity(0.15)).frame(height: 1).padding(.vertical, 3)
             balanceRow("Opening balance", day.opening)
             balanceRow("Closing balance", day.closing)
             if let evidence {
-                Text(evidence).font(.system(size: 10.5))
-                    .foregroundStyle(OverviewStyle.muted).fixedSize(horizontal: false, vertical: true)
+                Text(evidence).font(.role(.caption))
+                    .foregroundStyle(Color.textSecondary).fixedSize(horizontal: false, vertical: true)
             }
             if let tx = day.largestTransaction {
-                Rectangle().fill(OverviewStyle.ink.opacity(0.15)).frame(height: 1).padding(.vertical, 3)
+                Rectangle().fill(Color.text.opacity(0.15)).frame(height: 1).padding(.vertical, 3)
                 Text(day.transactions.filter { !SpendingCategory.isTransfer($0.category) }.count == 1 ? "Transaction" : "Largest transaction")
-                    .textCase(.uppercase).font(.system(size: 9, weight: .semibold)).tracking(1.2)
-                    .foregroundStyle(OverviewStyle.muted)
+                    .font(.role(.caption))
+                    .foregroundStyle(Color.textSecondary)
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Text(tx.merchant).lineLimit(2)
                     Spacer(minLength: 0)
                     Text(signedBalance(tx.amount, currency: currency)).monospacedDigit().fixedSize()
-                }.font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.amount(tx.amount, category: tx.category))
+                }.font(.role(.bodyStrong))
                 let subtitle = [tx.date.formatted(.dateTime.month(.abbreviated).day()), accountNames[tx.accountID]]
-                    .compactMap { $0 }.joined(separator: " · ")
-                Text(subtitle).font(.system(size: 10.5)).foregroundStyle(OverviewStyle.muted)
+                    .compactMap { $0 }.joined(separator: ", ")
+                Text(subtitle).font(.role(.caption)).foregroundStyle(Color.textSecondary)
             }
             if !day.transactions.isEmpty {
                 Button { showLedger(day.date) } label: {
-                    HStack(spacing: 5) {
-                        Text("See day in ledger")
-                        Image(systemName: "arrow.up.right").font(.system(size: 9, weight: .bold))
-                    }
-                }.buttonStyle(.plain).font(.system(size: 11.5, weight: .bold))
-                    .foregroundStyle(OverviewStyle.accent).padding(.top, 3)
+                    Text("See day in ledger")
+                }.buttonStyle(.plain).font(.role(.body))
+                    .foregroundStyle(Color.accent).padding(.top, 3)
                     .accessibilityIdentifier("balance-show-entries")
                     .accessibilityHint("Opens posted transactions for the selected day")
             }
@@ -368,10 +361,10 @@ private struct DailyBalanceInspector: View {
 
     private func balanceRow(_ label: String, _ value: Decimal?) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(label).font(.system(size: 11.5)).foregroundStyle(OverviewStyle.muted)
+            Text(label).font(.role(.caption)).foregroundStyle(Color.textSecondary)
             Spacer(minLength: 1)
             Text(value.map { money($0, currency, cents: true) } ?? "—")
-                .font(.system(size: 13, weight: .semibold)).monospacedDigit()
+                .font(.role(.bodyStrong)).monospacedDigit()
                 .accessibilityLabel(value.map { money($0, currency, cents: true) } ?? "Unavailable")
         }.accessibilityElement(children: .combine)
     }
@@ -415,7 +408,7 @@ private struct DailyStepChart: View {
         VStack(spacing: 3) {
             Chart {
                 ForEach([low - pad, (low + high) / 2, high + pad], id: \.self) { grid in
-                    RuleMark(y: .value("Level", grid)).foregroundStyle(OverviewStyle.ink.opacity(0.12))
+                    RuleMark(y: .value("Level", grid)).foregroundStyle(Color.text.opacity(0.12))
                         .lineStyle(StrokeStyle(lineWidth: 0.6, dash: [2, 2]))
                 }
                 ForEach(points) { p in
@@ -423,21 +416,21 @@ private struct DailyStepChart: View {
                              series: .value("Continuous reports", p.segment))
                         .interpolationMethod(.stepEnd)
                         .lineStyle(StrokeStyle(lineWidth: 1.35))
-                        .foregroundStyle(OverviewStyle.muted.opacity(0.72))
+                        .foregroundStyle(Color.textSecondary.opacity(0.72))
                 }
                 ForEach(points.filter { $0.index <= idx }) { p in
                     LineMark(x: .value("Day", p.index), y: .value("Balance", p.value),
                              series: .value("Selected reports", -p.segment - 1))
                         .interpolationMethod(.stepEnd)
                         .lineStyle(StrokeStyle(lineWidth: 1.5))
-                        .foregroundStyle(OverviewStyle.accent)
+                        .foregroundStyle(Color.accent)
                 }
                 if let chosen = points.first(where: { $0.index == idx }) {
                     RuleMark(x: .value("Inspected day", idx))
                         .lineStyle(StrokeStyle(lineWidth: 0.85, dash: [2, 2]))
-                        .foregroundStyle(OverviewStyle.accent.opacity(0.5))
+                        .foregroundStyle(Color.accent.opacity(0.5))
                     PointMark(x: .value("Day", idx), y: .value("Closing", chosen.value))
-                        .symbolSize(27).foregroundStyle(OverviewStyle.accent)
+                        .symbolSize(27).foregroundStyle(Color.accent)
                 }
             }
             .chartXAxis(.hidden).chartYAxis(.hidden)
@@ -482,18 +475,18 @@ private struct DailyStepChart: View {
             let selectedX = min(max(24, w * CGFloat(selectedIndex) / CGFloat(max(1, days.count - 1))), w - 24)
             ZStack(alignment: .leading) {
                 if let first = days.first, selectedX > 61 {
-                    Text(short(first.date)).foregroundStyle(OverviewStyle.muted)
+                    Text(short(first.date)).foregroundStyle(Color.textSecondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if let last = days.last, selectedX < w - 61 {
-                    Text(short(last.date)).foregroundStyle(OverviewStyle.muted)
+                    Text(short(last.date)).foregroundStyle(Color.textSecondary)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                Text(short(date)).fontWeight(.semibold).foregroundStyle(OverviewStyle.accent)
+                Text(short(date)).fontWeight(.semibold).foregroundStyle(Color.accent)
                     .padding(.horizontal, 4).padding(.vertical, 1)
-                    .background(OverviewStyle.accent.opacity(0.07), in: RoundedRectangle(cornerRadius: 3))
+                    .background(Color.accent.opacity(0.07), in: RoundedRectangle(cornerRadius: 3))
                     .position(x: selectedX, y: 8)
-            }.font(.system(size: 9))
+            }.font(.role(.caption))
         }.frame(height: 16).accessibilityHidden(true)
     }
 

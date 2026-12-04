@@ -1,0 +1,206 @@
+import Foundation
+import FinanceCore
+
+/// Something in the ledger worth a second look. Found by rules on the Mac, worded as possible,
+/// never as fraud, and backed by the rows that raised it.
+public struct PossibleProblem: Identifiable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable {
+        case duplicate, trialEnded, unusualCharge, fees
+    }
+
+    /// Stable while the evidence is the same, so a "Not a problem" decision sticks.
+    public let id: String
+    public let kind: Kind
+    public let title: String
+    public let detail: String
+    /// Newest first.
+    public let evidence: [LedgerTransaction]
+
+    public var date: Date { evidence.first?.date ?? .distantPast }
+
+    init(id: String, kind: Kind, title: String, detail: String, evidence: [LedgerTransaction]) {
+        self.id = id
+        self.kind = kind
+        self.title = title
+        self.detail = detail
+        self.evidence = evidence.sorted { ($0.date, $0.id) > ($1.date, $1.id) }
+    }
+}
+
+/// Local rules for charges people usually want to know about. Each looks only at posted rows,
+/// skips transfers, and reports what it found in the last `days` days.
+public enum ProblemFinder {
+    public static func find(in snapshot: LedgerSnapshot, recurring: [RecurringPayment], asOf: Date,
+                            calendar: Calendar = .current, days: Int = 60) -> [PossibleProblem] {
+        let currencies = Dictionary(snapshot.accounts.map { ($0.id, $0.currency.uppercased()) }, uniquingKeysWith: { first, _ in first })
+        let names = Dictionary(snapshot.accounts.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        let rows = snapshot.transactions.filter {
+            !$0.isPending && $0.transferPeer == nil && !SpendingCategory.isTransfer($0.category) && $0.date <= asOf
+        }
+        let start = calendar.date(byAdding: .day, value: -days, to: calendar.startOfDay(for: asOf)) ?? asOf
+        let context = Context(rows: rows, start: start, calendar: calendar, currencies: currencies, accountNames: names,
+                              recurring: Set(recurring.map { Series(accountID: $0.accountID, merchantKey: $0.merchantKey) }))
+        let found = duplicates(context) + trials(context) + unusual(context) + fees(context)
+        return found.sorted { ($0.date, $0.id) > ($1.date, $1.id) }
+    }
+
+    struct Series: Hashable {
+        let accountID: String
+        let merchantKey: String
+    }
+
+    struct Context {
+        let rows: [LedgerTransaction]
+        let start: Date
+        let calendar: Calendar
+        let currencies: [String: String]
+        let accountNames: [String: String]
+        let recurring: Set<Series>
+
+        func money(_ amount: Decimal, _ row: LedgerTransaction) -> String {
+            amount.formatted(.currency(code: currencies[row.accountID] ?? "USD"))
+        }
+
+        func day(_ date: Date) -> String { date.formatted(.dateTime.month(.abbreviated).day()) }
+
+        func days(from a: Date, to b: Date) -> Int {
+            calendar.dateComponents([.day], from: calendar.startOfDay(for: a), to: calendar.startOfDay(for: b)).day ?? 0
+        }
+
+        func isRecurring(_ row: LedgerTransaction) -> Bool {
+            recurring.contains(Series(accountID: row.accountID, merchantKey: MerchantName.key(row.merchant)))
+        }
+    }
+
+    static func rowID(_ row: LedgerTransaction) -> String { "\(row.accountID.utf8.count):\(row.accountID)\(row.id)" }
+
+    // MARK: Possible duplicates
+
+    /// The same amount from the same merchant on the same account within two days, when that
+    /// isn't a habit (the same price on four or more days, like a daily coffee), a known recurring
+    /// charge, or already refunded.
+    static func duplicates(_ context: Context) -> [PossibleProblem] {
+        struct Charge: Hashable {
+            let accountID: String
+            let merchantKey: String
+            let amount: Decimal
+        }
+        let outflows = context.rows.filter { $0.amount < 0 && $0.splitParentID == nil }
+        let byCharge = Dictionary(grouping: outflows) { Charge(accountID: $0.accountID, merchantKey: MerchantName.key($0.merchant), amount: $0.amount) }
+        let refunds = Dictionary(grouping: context.rows.filter { $0.amount > 0 }) {
+            Charge(accountID: $0.accountID, merchantKey: MerchantName.key($0.merchant), amount: -$0.amount)
+        }
+        var found: [PossibleProblem] = []
+        for (charge, group) in byCharge where group.count >= 2 {
+            guard let first = group.first, !context.isRecurring(first) else { continue }
+            let distinctDays = Set(group.map { context.calendar.startOfDay(for: $0.date) })
+            guard distinctDays.count < 4 else { continue }
+            let sorted = group.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
+            for (earlier, later) in zip(sorted, sorted.dropFirst()) where later.date >= context.start {
+                let gap = context.days(from: earlier.date, to: later.date)
+                guard gap <= 2 else { continue }
+                let refunded = refunds[charge]?.contains { $0.date >= earlier.date && context.days(from: later.date, to: $0.date) <= 30 } ?? false
+                guard !refunded else { continue }
+                let name = MerchantName.display(later.merchant)
+                let account = context.accountNames[later.accountID] ?? "one account"
+                let when = gap == 0 ? "on the same day" : gap == 1 ? "a day apart" : "two days apart"
+                found.append(PossibleProblem(
+                    id: "duplicate|" + rowID(earlier) + "|" + rowID(later), kind: .duplicate, title: "Possible duplicate charge",
+                    detail: "Two charges of \(context.money(-charge.amount, later)) from \(name) on \(account), \(when). If you paid once, the bank may have charged twice.",
+                    evidence: [earlier, later]))
+            }
+        }
+        return found
+    }
+
+    // MARK: Trials that turned paid
+
+    /// A charge of up to 1 in the account's currency, then the merchant's first larger charge on
+    /// that account 7 to 31 days later.
+    static func trials(_ context: Context) -> [PossibleProblem] {
+        let outflows = context.rows.filter { $0.amount <= 0 && $0.splitParentID == nil }
+        let bySeries = Dictionary(grouping: outflows) { Series(accountID: $0.accountID, merchantKey: MerchantName.key($0.merchant)) }
+        var found: [PossibleProblem] = []
+        for (_, group) in bySeries {
+            let sorted = group.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
+            guard let paid = sorted.first(where: { $0.amount < -1 }), paid.date >= context.start,
+                  let trial = sorted.last(where: { $0.amount >= -1 && $0.date < paid.date }) else { continue }
+            let gap = context.days(from: trial.date, to: paid.date)
+            guard (7...31).contains(gap) else { continue }
+            let name = MerchantName.display(paid.merchant)
+            found.append(PossibleProblem(
+                id: "trial|" + rowID(paid), kind: .trialEnded, title: "Possible trial that turned paid",
+                detail: "\(name) charged \(context.money(-trial.amount, trial)) on \(context.day(trial.date)), then \(context.money(-paid.amount, paid)) on \(context.day(paid.date)). If you meant to cancel, it may still be running.",
+                evidence: [trial, paid]))
+        }
+        return found
+    }
+
+    // MARK: Unusual charges
+
+    /// A merchant's first charge that is at least three times the median charge in its category,
+    /// once that category has five earlier charges. Small amounts are left alone.
+    static func unusual(_ context: Context) -> [PossibleProblem] {
+        let outflows = context.rows.filter {
+            $0.amount < 0 && !["uncategorized", "unassigned", ""].contains(SpendingCategory.key($0.category))
+        }.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
+        var seenMerchants = Set<String>()
+        var byCategory: [String: [Decimal]] = [:]
+        var found: [PossibleProblem] = []
+        for row in outflows {
+            let merchant = MerchantName.key(row.merchant)
+            let category = SpendingCategory.key(row.category) + "|" + (context.currencies[row.accountID] ?? "")
+            let earlier = byCategory[category, default: []]
+            defer {
+                seenMerchants.insert(merchant)
+                byCategory[category, default: []].append(-row.amount)
+            }
+            guard row.date >= context.start, !seenMerchants.contains(merchant), !context.isRecurring(row),
+                  earlier.count >= 5 else { continue }
+            let typical = median(earlier)
+            let amount = -row.amount
+            guard amount >= 50, typical > 0, amount >= typical * 3 else { continue }
+            let times = NSDecimalNumber(decimal: amount / typical).doubleValue.rounded()
+            found.append(PossibleProblem(
+                id: "unusual|" + rowID(row), kind: .unusualCharge, title: "Unusual first charge",
+                detail: "The first charge from \(MerchantName.display(row.merchant)), \(context.money(amount, row)), is about \(Int(times)) times your usual \(row.category) charge of \(context.money(typical, row)).",
+                evidence: [row]))
+        }
+        return found
+    }
+
+    static func median(_ values: [Decimal]) -> Decimal {
+        let sorted = values.sorted()
+        guard !sorted.isEmpty else { return 0 }
+        let middle = sorted.count / 2
+        return sorted.count % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2
+    }
+
+    // MARK: Fees and interest
+
+    static let feeCategories: Set<String> = ["fees", "fee", "bank fees", "fees & charges", "service charges", "interest", "interest charge", "finance charge"]
+    static let feePattern = #"\b(FEE|FEES|INTEREST CHARGED?|FINANCE CHARGE|OVERDRAFT|NSF|LATE CHARGE|SERVICE CHARGE)\b"#
+
+    /// Fees and interest charged each month, one finding per month and currency.
+    static func fees(_ context: Context) -> [PossibleProblem] {
+        let charges = context.rows.filter { row in
+            row.amount < 0 && row.date >= context.start &&
+                (feeCategories.contains(SpendingCategory.key(row.category)) ||
+                 row.merchant.uppercased().range(of: feePattern, options: .regularExpression) != nil)
+        }
+        let byMonth = Dictionary(grouping: charges) { row in
+            let month = context.calendar.dateComponents([.year, .month], from: row.date)
+            return String(format: "%04d-%02d", month.year ?? 0, month.month ?? 0) + "|" + (context.currencies[row.accountID] ?? "")
+        }
+        return byMonth.compactMap { key, rows in
+            guard let newest = rows.max(by: { $0.date < $1.date }) else { return nil }
+            let total = rows.reduce(Decimal.zero) { $0 - $1.amount }
+            let month = newest.date.formatted(.dateTime.month(.wide))
+            let count = rows.count == 1 ? "1 charge" : "\(rows.count) charges"
+            // The count is part of the ID, so a new fee in a month already looked at shows again.
+            return PossibleProblem(id: "fees|\(key)|\(rows.count)", kind: .fees, title: "Fees and interest in \(month)",
+                                   detail: "\(context.money(total, newest)) across \(count). Banks sometimes waive a fee when asked.",
+                                   evidence: rows)
+        }
+    }
+}

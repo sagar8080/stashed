@@ -8,6 +8,16 @@ struct OverviewReport: Sendable {
     let entries: [Date: [LedgerTransaction]]
     let accounts: [FinancialAccount]
     let accountNames: [String: String]
+    /// While the last month in the report is still running, the month before it cut at the same
+    /// day, so a half-month is compared with a half-month rather than a whole one.
+    let priorToDate: PriorToDate?
+
+    struct PriorToDate: Sendable {
+        let month: Date
+        let flow: MonthlyCashFlow
+        let start: Date
+        let through: Date
+    }
 
     init(snapshot: LedgerSnapshot, currency: String, ending date: Date, calendar: Calendar) {
         let engine = LedgerAnalytics(snapshot: snapshot, currency: currency, calendar: calendar)
@@ -20,6 +30,17 @@ struct OverviewReport: Sendable {
             dates.insert(previous, at: 0)
         }
         cashFlows = Dictionary(uniqueKeysWithValues: dates.map { ($0, engine.cashFlow(containing: $0, through: date)) })
+        // On the month's last day the comparison is the whole month before, so a 31st is never dropped.
+        let lastDay = calendar.dateInterval(of: .month, for: date).flatMap { calendar.date(byAdding: .day, value: -1, to: $0.end) }
+        if let running = calendar.dateInterval(of: .month, for: date), date < running.end.addingTimeInterval(-1),
+           let lastDay, !calendar.isDate(date, inSameDayAs: lastDay),
+           let sameDay = calendar.date(byAdding: .month, value: -1, to: date),
+           let before = calendar.dateInterval(of: .month, for: sameDay) {
+            priorToDate = PriorToDate(month: running.start, flow: engine.cashFlow(containing: sameDay, through: sameDay),
+                                      start: before.start, through: sameDay)
+        } else {
+            priorToDate = nil
+        }
         let first = months.first?.date ?? date
         let rows = snapshot.transactions.filter { ids.contains($0.accountID) && $0.date >= first && $0.date <= date }
         entries = Dictionary(grouping: rows) { calendar.dateInterval(of: .month, for: $0.date)!.start }

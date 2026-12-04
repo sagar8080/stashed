@@ -81,6 +81,17 @@ extension AppState {
         return changeOverlay { $0.splits[key] = lines } personal: { try $0.setSplit(lines, for: key) }
     }
 
+    /// Saves several edits at once, as one change. An empty edit removes the saved one.
+    @discardableResult
+    func setEdits(_ edits: [TransactionKey: TransactionEdit]) -> Bool {
+        guard !edits.isEmpty else { return true }
+        return changeOverlay { overlay in
+            for (key, edit) in edits { overlay.edits[key] = edit.isEmpty ? nil : edit }
+        } personal: { store in
+            for (key, edit) in edits { try store.setEdit(edit, for: key) }
+        }
+    }
+
     private func splitIndex(of row: LedgerTransaction) -> Int? {
         guard let parent = row.splitParentID, row.id.hasPrefix(parent + "#split-") else { return nil }
         return Int(row.id.dropFirst(parent.count + 7)).map { $0 - 1 }
@@ -106,6 +117,15 @@ extension AppState {
             overlay.linkedTransfers.remove(pair)
             overlay.rejectedTransfers.insert(pair)
         } personal: { try $0.setTransfer(pair, linked: false) }
+    }
+
+    /// Forgets a decision about a pair, so Stashed matches or suggests it again as it would have.
+    @discardableResult
+    func forgetTransfer(_ pair: TransferPair) -> Bool {
+        changeOverlay { overlay in
+            overlay.linkedTransfers.remove(pair)
+            overlay.rejectedTransfers.remove(pair)
+        } personal: { try $0.setTransfer(pair, linked: nil) }
     }
 
     /// Says the transfer a row belongs to isn't one.

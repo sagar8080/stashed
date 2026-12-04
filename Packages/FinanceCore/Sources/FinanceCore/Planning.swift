@@ -52,6 +52,38 @@ public struct BudgetActivity: Sendable, Equatable {
     public let refunds: Decimal
     public let rows: [LedgerTransaction]
     public let projectedSpend: Decimal?
+    /// How much of the month has passed through the cutoff, counting the cutoff day: 0.5 on
+    /// day 15 of 30, and 1 once the month has ended.
+    public var elapsedFraction: Double = 1
+    /// Calendar days after the cutoff day still to come in the month. 0 on the last day and after.
+    public var daysLeft: Int = 0
+
+    /// True once the month has ended; false while it runs, including its last day.
+    public internal(set) var finished = true
+
+    /// Where this month's spending stands against `limit`, judged by pace while the month runs.
+    public func status(limit: Decimal) -> BudgetStatus {
+        if spent > limit { return .over(by: spent - limit) }
+        if finished { return .finishedUnder(by: limit - spent) }
+        // Ahead of the straight line from zero to the limit by more than 5% of the limit: at this
+        // pace the month ends over. The margin keeps a few cents ahead of pace from turning amber.
+        if let projected = projectedSpend, spent > limit * Decimal(elapsedFraction) + limit / 20, projected > limit {
+            return .aheadOfPace(projectedOver: projected - limit)
+        }
+        return .onTrack(left: limit - spent)
+    }
+}
+
+/// A budget's state in the words and colours most budgeting apps use: on track, ahead of pace, over.
+public enum BudgetStatus: Sendable, Equatable {
+    /// At or behind the pace that ends the month exactly on the limit.
+    case onTrack(left: Decimal)
+    /// Ahead of that pace; at the average daily rate the month ends this much over.
+    case aheadOfPace(projectedOver: Decimal)
+    /// Already past the limit.
+    case over(by: Decimal)
+    /// The month has ended within the limit.
+    case finishedUnder(by: Decimal)
 }
 
 extension LedgerAnalytics {
@@ -71,6 +103,12 @@ extension LedgerAnalytics {
         let elapsed = calendar.component(.day, from: cutoff)
         let projection: Decimal? = cutoff < interval.end && elapsed < totalDays && !entries.isEmpty
             ? max(0, net) * Decimal(totalDays) / Decimal(elapsed) : nil
-        return BudgetActivity(spent: net, purchases: purchases, refunds: refunds, rows: entries, projectedSpend: projection)
+        // The month has ended once the cutoff reaches its last second; on its last day it is still running.
+        let finished = cutoff >= interval.end.addingTimeInterval(-1)
+        var activity = BudgetActivity(spent: net, purchases: purchases, refunds: refunds, rows: entries, projectedSpend: projection)
+        activity.finished = finished
+        activity.elapsedFraction = finished || totalDays == 0 ? 1 : min(1, Double(elapsed) / Double(totalDays))
+        activity.daysLeft = finished ? 0 : max(0, totalDays - elapsed)
+        return activity
     }
 }

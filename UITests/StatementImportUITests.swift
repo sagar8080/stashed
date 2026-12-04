@@ -74,6 +74,6 @@ final class StatementImportUITests: XCTestCase {
         search.click()
         search.typeText("Spotify")
         waitForValue(item("ledger-count"), "1 entry")
-        XCTAssertTrue(text("-$12.99", in: item("transactions-table")).exists)
+        XCTAssertTrue(text("\u{2212}$12.99", in: item("transactions-table")).exists)
     }
 }

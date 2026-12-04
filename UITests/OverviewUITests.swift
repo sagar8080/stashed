@@ -41,11 +41,11 @@ final class OverviewUITests: XCTestCase {
         }
 
         expectText("overview-month", "November 2026")
-        expectText("overview-worth", "$48,250.00")
+        expectText("overview-worth", "$48,250")
         capture("Stashed — November overview")
         click("month-previous")
         expectText("overview-month", "October 2026")
-        expectText("overview-worth", "$45,600.00")
+        expectText("overview-worth", "$45,600")
         click("month-next")
         expectText("overview-month", "November 2026")
 
@@ -76,7 +76,7 @@ final class OverviewUITests: XCTestCase {
         ).firstMatch
         XCTAssertTrue(checking.waitForExistence(timeout: 6))
         click("rail-top")
-        expectText("overview-worth", "$48,250.00")
+        expectText("overview-worth", "$48,250")
         app.buttons["Add data"].firstMatch.click()
         let sheet = window.sheets.firstMatch
         XCTAssertTrue(sheet.waitForExistence(timeout: 6))

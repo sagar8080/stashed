@@ -10,6 +10,9 @@ if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode.app ]; then
 fi
 derived="$root/build/DerivedData"
 
+echo "==> design check"
+Scripts/design-check.sh
+
 for package in Packages/*/; do
     echo "==> swift test $(basename "$package")"
     swift test --package-path "$package"

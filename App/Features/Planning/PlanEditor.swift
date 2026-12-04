@@ -50,7 +50,7 @@ struct PlanEditorView: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text(editor.title).font(PlanningType.title).foregroundStyle(OverviewStyle.ink)
+            Text(editor.title).font(PlanningType.title).foregroundStyle(Color.text)
             Form {
                 switch editor {
                 case .budget:
@@ -81,7 +81,7 @@ struct PlanEditorView: View {
                 Button("Cancel") { dismiss() }.accessibilityIdentifier("plan-cancel").keyboardShortcut(.cancelAction)
                 Button("Save") { save() }.accessibilityIdentifier("plan-save").keyboardShortcut(.defaultAction).disabled(!valid)
             }
-        }.padding(24).frame(width: 440).background(OverviewStyle.paper).tint(OverviewStyle.accent)
+        }.padding(24).frame(width: 440).background(Color.canvas).tint(Color.accent)
         .onAppear { populate() }
         .confirmationDialog("Delete this item?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) { delete() }.accessibilityIdentifier("plan-confirm-delete")

@@ -1,0 +1,73 @@
+import Foundation
+
+/// Each spending category's identity: one SF Symbol and one hue, used wherever the category
+/// appears, so Dining is the same orange fork in a ledger row, a cash-flow band and a budget bar.
+/// Known names map to fixed hues; any other name gets a stable hue from its letters, so an
+/// imported category keeps its colour between launches.
+enum CategoryStyle {
+    static func symbol(for category: String) -> String {
+        switch key(category) {
+        case "housing", "rent", "mortgage", "home": "house"
+        case "groceries", "grocery": "basket"
+        case "dining", "restaurants", "food", "food & drink": "fork.knife"
+        case "coffee", "cafes": "cup.and.saucer"
+        case "shopping", "clothing": "bag"
+        case "income", "salary", "payroll", "paycheck", "interest", "investment income": "banknote"
+        case "transport", "transportation", "transit", "auto", "car", "gas", "fuel", "parking": "car"
+        case "household", "home improvement", "furniture": "sofa"
+        case "refunds": "arrow.uturn.backward"
+        case "entertainment", "subscriptions", "streaming": "play.rectangle"
+        case "utilities", "bills", "phone", "internet": "bolt"
+        case "health", "medical", "pharmacy", "fitness": "cross.case"
+        case "travel", "vacation", "flights", "hotels": "airplane"
+        case "insurance": "shield"
+        case "education", "books": "book"
+        case "gifts", "donations", "charity": "gift"
+        case "personal care", "beauty": "sparkles"
+        case "pets": "pawprint"
+        case "fees", "bank fees", "interest charged": "creditcard"
+        case "transfer", "transfers", "internal transfer", "credit card payment", "credit card payments": "arrow.left.arrow.right"
+        default: "square.grid.2x2"
+        }
+    }
+
+    static func hue(for category: String) -> Palette.CategoryHue {
+        let fixed: Palette.CategoryHue? = switch key(category) {
+        case "housing", "rent", "mortgage", "home": .blue
+        case "groceries", "grocery": .teal
+        case "dining", "restaurants", "food", "food & drink": .orange
+        case "shopping", "clothing": .magenta
+        case "transport", "transportation", "transit", "auto", "car", "gas", "fuel", "parking": .amber
+        case "entertainment", "subscriptions", "streaming": .violet
+        case "utilities", "bills", "phone", "internet": .sky
+        case "health", "medical", "pharmacy", "fitness": .olive
+        case "travel", "vacation", "flights", "hotels": .brown
+        case "other", "uncategorized", "", "transfer", "transfers", "internal transfer",
+             "credit card payment", "credit card payments", "income", "salary", "payroll":
+            .slate
+        default: nil
+        }
+        if let fixed { return fixed }
+        // FNV-1a over the name, so the same name always lands on the same hue.
+        var hash: UInt32 = 2_166_136_261
+        for byte in key(category).utf8 { hash = (hash ^ UInt32(byte)) &* 16_777_619 }
+        let named = Palette.CategoryHue.allCases.filter { $0 != .slate }
+        return named[Int(hash % UInt32(named.count))]
+    }
+
+    static func isTransfer(_ category: String) -> Bool {
+        ["transfer", "transfers", "internal transfer", "credit card payment", "credit card payments"].contains(key(category))
+    }
+
+    /// Money coming in. Its colour is `gain`, not a category hue, because income is the good direction.
+    static func isInflow(_ category: String) -> Bool {
+        ["income", "salary", "payroll", "paycheck", "interest", "investment income", "refunds"].contains(key(category))
+    }
+
+    private static func key(_ category: String) -> String {
+        category.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+}
+
+/// The SF Symbol for a spending category, used beside its name in lists.
+func categorySymbol(_ category: String) -> String { CategoryStyle.symbol(for: category) }

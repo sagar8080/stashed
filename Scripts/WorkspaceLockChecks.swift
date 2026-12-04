@@ -87,7 +87,7 @@ struct Failure: Error, CustomStringConvertible {
         let owner = OwnerCheck()
         let device = TestingKeyProtector(onReveal: { opens.withLock { $0 += 1 } })
         let vault = LedgerVault(location: .init(folder: folder), device: device, legacy: .init(read: { key }, delete: {}))
-        let state = AppState(defaults: defaults, vault: vault, ownerCheck: owner.evaluate)
+        let state = AppState(defaults: defaults, vault: vault, models: ModelLibrary(directory: nil), ownerCheck: owner.evaluate)
 
         await state.start()
         try assertLocked(state)
@@ -148,7 +148,10 @@ struct Failure: Error, CustomStringConvertible {
         try check(state.isReady && !state.isLocked && state.snapshot == original, "Reopen included obsolete statement data")
         try check(state.preferences.showMenuBalance == true, "Unlock did not restore the encrypted menu preference")
         try check(opens.withLock { $0 } == 2, "Fresh unlock did not reopen the encrypted ledger")
+        let openStore = state.store
         state.lock()
+        try check(openStore != nil && (try? openStore?.snapshot()) == nil, "Locking left the old store readable")
+        try checkBankCredentialMove(url: url, key: key)
         owner.reply = .allow
         let workspace = NSWorkspace.shared
         for event in [NSWorkspace.screensDidSleepNotification, NSWorkspace.willSleepNotification,
@@ -198,9 +201,34 @@ struct Failure: Error, CustomStringConvertible {
                   "A purchase queued during the denied switch was replayed")
         try await checkStatementBatch(state: state, folder: folder)
         try await checkLedgerEditing(state: state, owner: owner, account: account, folder: folder)
+        try await checkReview(state: state) {
+            state.lock()
+            owner.reply = .allow
+            await state.openPersonal()
+        }
         state.lock()
-        print("Passed denial, late completion, encrypted menu preference, denied import and handoff, reopen, workspace lock, statement batch, and ledger editing checks.")
+        print("Passed denial, late completion, encrypted menu preference, store wipe on lock, bank credential move, denied import and handoff, reopen, workspace lock, statement batch, ledger editing, and review checks.")
     }
+}
+
+/// Bank credentials an earlier release kept in the login Keychain move into the encrypted ledger,
+/// and the Keychain copy is deleted.
+@MainActor private func checkBankCredentialMove(url: URL, key: Data) throws {
+    let address = "https://user:fixture-secret@bridge.example/simplefin"
+    let keychain = Mutex<String?>(address)
+    let legacy = LegacyBankAccess(read: { keychain.withLock { $0 } }, delete: { keychain.withLock { $0 = nil } })
+    let store = try LedgerStore(url: url, key: key)
+    let moved = try AppState.bankConnection(in: store, legacy: legacy)
+    try check(moved, "Moved bank credentials did not connect")
+    let saved = try store.bankAccessURL()
+    try check(saved == address, "Bank credentials did not move into the ledger")
+    try check(keychain.withLock { $0 } == nil, "The Keychain copy of the bank credentials was kept")
+    let reconnected = try AppState.bankConnection(in: store, legacy: legacy)
+    try check(reconnected, "The ledger's own bank credentials were not found")
+    let withoutSync = try AppState.bankConnection(in: store, legacy: nil)
+    try check(!withoutSync, "Tests without bank sync reported a connection")
+    try store.setBankAccessURL(nil)
+    store.close()
 }
 
 /// Edits, splits, transfers, rules, hand entry and undo, through the app state and back from the encrypted ledger.

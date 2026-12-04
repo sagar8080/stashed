@@ -29,6 +29,7 @@ struct Component {
     let path: String
     let id: String
     let entitlements: Set<String>
+    var architectures = ["arm64", "x86_64"]
 }
 
 let sandbox = "com.apple.security.app-sandbox"
@@ -36,7 +37,11 @@ let components = [
     Component(path: "", id: "com.stashed.personal",
               entitlements: [sandbox, "com.apple.security.network.client", "com.apple.security.files.user-selected.read-write"]),
     Component(path: "Contents/Frameworks/SQLCipher.framework", id: "net.zetetic.SQLCipher", entitlements: []),
-    Component(path: "Contents/PlugIns/SafariWebExtension.appex", id: "com.stashed.personal.SafariWebExtension", entitlements: [sandbox])
+    Component(path: "Contents/PlugIns/SafariWebExtension.appex", id: "com.stashed.personal.SafariWebExtension", entitlements: [sandbox]),
+    // The model helper's sandbox has nothing else: no network, no user files, no app groups.
+    // MLX needs Apple silicon, as macOS 27 does, so it has no Intel slice.
+    Component(path: "Contents/XPCServices/StashedModelHelper.xpc", id: "com.stashed.personal.ModelHelper",
+              entitlements: [sandbox], architectures: ["arm64"]),
 ]
 
 struct Signer: Equatable {
@@ -86,11 +91,12 @@ func verify(_ app: URL) throws {
     for component in components {
         let location = component.path.isEmpty ? app : app.appendingPathComponent(component.path)
         let slices = Bundle(url: location)?.executableArchitectures?.map(\.int32Value) ?? []
-        guard Set(slices) == [CPU_TYPE_ARM64, CPU_TYPE_X86_64], slices.count == 2 else {
-            problems.append("\(component.id): expected exactly arm64 and x86_64")
+        let expected = component.architectures.map { $0 == "arm64" ? CPU_TYPE_ARM64 : CPU_TYPE_X86_64 }
+        guard Set(slices) == Set(expected), slices.count == expected.count else {
+            problems.append("\(component.id): expected exactly \(component.architectures.joined(separator: " and "))")
             continue
         }
-        for arch in ["arm64", "x86_64"] {
+        for arch in component.architectures {
             do {
                 let code = try staticCode(for: location, arch: arch)
                 let actual = try inspect(code, expected: component)
@@ -100,7 +106,7 @@ func verify(_ app: URL) throws {
         }
     }
     guard problems.isEmpty, let signer else { throw Failure(problems.joined(separator: "\n")) }
-    print("Verified Stashed, SQLCipher and SafariWebExtension for arm64 and x86_64 (team \(signer.team)).")
+    print("Verified Stashed, SQLCipher, SafariWebExtension and the model helper (team \(signer.team)).")
 }
 
 do {

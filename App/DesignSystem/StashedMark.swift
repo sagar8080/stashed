@@ -13,9 +13,9 @@ struct StashedMark: View {
                     band.addLine(to: CGPoint(x: CGFloat(x + 12) * step, y: CGFloat(y + 3) * step))
                     band.addLine(to: CGPoint(x: CGFloat(x) * step, y: CGFloat(y + 3) * step))
                     band.closeSubpath()
-                    context.fill(band, with: .color(.white))
+                    context.fill(band, with: .color(.onAccent))
                 }
-            }.background(OverviewStyle.ink, in: RoundedRectangle(cornerRadius: bounds.size.width * 0.23, style: .continuous))
+            }.background(.accent, in: RoundedRectangle(cornerRadius: bounds.size.width * 0.23, style: .continuous))
         }
         .accessibilityHidden(true)
     }

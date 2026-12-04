@@ -49,7 +49,7 @@ public struct FinancialContext: Sendable {
         return payments.flatMap { payment in
             rows.filter {
                 $0.accountID == payment.accountID && $0.amount < 0 &&
-                SpendingCategory.key($0.merchant) == SpendingCategory.key(payment.merchant)
+                MerchantName.key($0.merchant) == payment.merchantKey
             }.sorted { $0.date > $1.date }.prefix(3)
         }
     }
@@ -114,10 +114,10 @@ public struct DuplicateSubscriptionRule: FinancialInsightRule {
     public init() {}
 
     public func evaluate(context: FinancialContext) async throws -> [FinancialInsight] {
-        let grouped = Dictionary(grouping: context.recurring.filter { $0.category.lowercased() == "subscriptions" }) { $0.merchant.lowercased() }
+        let grouped = Dictionary(grouping: context.recurring.filter { $0.category.lowercased() == "subscriptions" }) { $0.merchantKey }
         return grouped.keys.sorted().compactMap { merchant in
             guard let payments = grouped[merchant], let first = payments.first, Set(payments.map(\.accountID)).count > 1 else { return nil }
-            return FinancialInsight(id: id + "." + merchant, title: "Check \(first.merchant) billing",
+            return FinancialInsight(id: id + "." + merchant, title: "Check \(first.merchantName) billing",
                                     detail: "Recurring charges appear on multiple accounts. Check whether each subscription is still needed.", evidence: context.supportingRows(for: payments))
         }
     }
@@ -131,7 +131,7 @@ public struct BillIncreaseRule: FinancialInsightRule {
         context.recurring.compactMap { payment in
             let change = payment.amount - payment.previousAmount
             guard change >= 1, change >= payment.previousAmount / 20 else { return nil }
-            return FinancialInsight(id: id + "." + payment.id, title: "\(payment.merchant) charged more",
+            return FinancialInsight(id: id + "." + payment.id, title: "\(payment.merchantName) charged more",
                                     detail: "The last charge was \(context.money(payment.amount)), up from \(context.money(payment.previousAmount)).", evidence: context.supportingRows(for: [payment]))
         }
     }
@@ -166,7 +166,7 @@ public struct SavingsOpportunityRule: FinancialInsightRule {
     public func evaluate(context: FinancialContext) async throws -> [FinancialInsight] {
         let subscriptions = context.recurring.filter { $0.category.lowercased() == "subscriptions" && $0.frequency == .monthly }
         guard let largest = subscriptions.max(by: { $0.amount < $1.amount }) else { return [] }
-        return [FinancialInsight(id: id + "." + largest.id, title: "Review \(largest.merchant)",
+        return [FinancialInsight(id: id + "." + largest.id, title: "Review \(largest.merchantName)",
                                  detail: "At the latest monthly rate, this subscription would cost \(context.money(largest.amount * 12)) over a year.", evidence: context.supportingRows(for: [largest]))]
     }
 }

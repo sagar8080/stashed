@@ -52,7 +52,11 @@ private enum BillingPattern: Sendable, Equatable {
 }
 
 public struct RecurringPayment: Identifiable, Sendable, Equatable {
-    public var id: String { "\(accountID.utf8.count):" + accountID + merchant.lowercased() }
+    /// Stable while the bank's descriptor changes: account plus the merchant's grouping key.
+    public var id: String { "\(accountID.utf8.count):" + accountID + merchantKey }
+    public var merchantKey: String { MerchantName.key(merchant) }
+    /// The merchant as people read it, without the bank's reference numbers and location.
+    public var merchantName: String { MerchantName.display(merchant) }
     public let merchant: String
     public let category: String
     public let accountID: String
@@ -76,7 +80,7 @@ extension LedgerAnalytics {
         }
         let debits = transactions.filter { $0.amount < 0 && $0.date <= date && !$0.merchant.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         let groups = Dictionary(grouping: debits) {
-            Series(account: $0.accountID, merchant: $0.merchant.lowercased().trimmingCharacters(in: .whitespacesAndNewlines))
+            Series(account: $0.accountID, merchant: MerchantName.key($0.merchant))
         }
         let today = calendar.startOfDay(for: date)
         let results: [RecurringPayment] = groups.values.compactMap { group in

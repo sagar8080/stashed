@@ -1,22 +1,22 @@
 import Foundation
 
 /// Shared classification for monthly summaries, category evidence and daily cash activity.
-struct CashTotals {
-    let income: Decimal
+public struct CashTotals: Sendable {
+    public let income: Decimal
     /// Positive category totals are net purchases. Negative totals are refunds in excess of purchases.
-    let categoryTotals: [CategoryTotal]
+    public let categoryTotals: [CategoryTotal]
 
-    static func isIncome(_ row: LedgerTransaction) -> Bool {
+    public static func isIncome(_ row: LedgerTransaction) -> Bool {
         SpendingCategory.isDeclaredIncome(row.category) || (row.amount > 0 && SpendingCategory.isIncome(row.category))
     }
 
-    static func expenseName(_ row: LedgerTransaction) -> String {
+    public static func expenseName(_ row: LedgerTransaction) -> String {
         let name = row.category.trimmingCharacters(in: .whitespacesAndNewlines)
         return name.isEmpty ? "Uncategorized" : name
     }
 
     /// Rows have already been scoped to posted non-transfer activity in a single currency.
-    init(_ rows: [LedgerTransaction]) {
+    public init(_ rows: [LedgerTransaction]) {
         var received: Decimal = 0
         var byCategory: [String: Decimal] = [:]
         var names: [String: String] = [:]
@@ -39,7 +39,7 @@ struct CashTotals {
         lhs.amount == rhs.amount ? lhs.category < rhs.category : lhs.amount > rhs.amount
     }
 
-    var summary: MonthSummary {
+    public var summary: MonthSummary {
         MonthSummary(income: income, expenses: categoryTotals.reduce(0) { $0 + $1.amount },
                      spending: categoryTotals.filter { $0.amount > 0 })
     }

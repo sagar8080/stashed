@@ -52,12 +52,12 @@ struct HistoryView: View {
                 if let newest = current.archive.observedMonths.last {
                     report(current.archive, through: end ?? newest)
                 } else {
-                    Text("No dated records for this selection").font(.headline)
+                    Text("No dated records for this selection").font(.role(.bodyStrong))
                     Text("Import account balances or posted transactions to see a history in \(state.currency).")
-                        .foregroundStyle(OverviewStyle.muted)
+                        .foregroundStyle(Color.textSecondary)
                 }
             } else { ProgressView("Reading history").controlSize(.small) }
-        }.foregroundStyle(OverviewStyle.ink)
+        }.foregroundStyle(Color.text)
             .onChange(of: state.currency) { accountID = "" }
             .task(id: query) {
                 let snapshot = state.snapshot
@@ -105,15 +105,15 @@ struct HistoryView: View {
         let names = Set(points.flatMap { $0.categories.map { SpendingCategory.key($0.category) } })
         let selectedCategory: String? = category.isEmpty || !names.contains(SpendingCategory.key(category)) ? nil : category
         return VStack(alignment: .leading, spacing: 15) {
-            Rectangle().fill(OverviewStyle.rule).frame(height: 1)
+            Rectangle().fill(Color.rule).frame(height: 1)
             ViewThatFits(in: .horizontal) {
                 HStack { metricPicker; Spacer(minLength: 16); rangePicker }
                 VStack(alignment: .leading, spacing: 8) { metricPicker; rangePicker }
             }
             if let first = points.first, let last = points.last {
                 Text(first.date.formatted(.dateTime.month(.abbreviated).year()) + " – " + last.date.formatted(.dateTime.month(.abbreviated).year()))
-                    .font(.system(size: 20, weight: .semibold)).accessibilityIdentifier("history-span")
-                Text(takeaway(points, category: selectedCategory)).font(.callout).foregroundStyle(OverviewStyle.muted)
+                    .font(.role(.figure)).accessibilityIdentifier("history-span")
+                Text(takeaway(points, category: selectedCategory)).font(.role(.body)).foregroundStyle(Color.textSecondary)
                     .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("history-takeaway")
             }
             if metric == .spending {
@@ -128,19 +128,24 @@ struct HistoryView: View {
                 let prior = archive.months(ending: selected.date, count: 2).first
                 HStack(alignment: .firstTextBaseline, spacing: 18) {
                     VStack(alignment: .leading, spacing: 4) {
-                        OverviewCaption(title: metric == .cash ? "Net cash flow" : (metric == .balance ? "Reported account balances" : "Net spending"))
-                        Text(metric.amount(selected, category: selectedCategory).map { money($0, state.currency, cents: true) } ?? "—")
-                            .font(.system(size: 32, weight: .semibold)).tracking(-1).monospacedDigit()
+                        Caption(metric == .cash ? "Net cash flow" : (metric == .balance ? "Reported account balances" : "Net spending"))
+                        // Net cash flow is a change, so it carries its sign; spending and balances do not.
+                        let value = metric.amount(selected, category: selectedCategory)
+                        Text(value.map { metric == .cash ? signedMoney($0, state.currency) : money($0, state.currency) } ?? "—")
+                            .font(.role(.figureLead)).monospacedDigit()
+                            .foregroundStyle(metric == .cash ? Color.change(value ?? 0) : Color.text)
                             .accessibilityIdentifier("history-value")
                     }
                     Spacer(minLength: 4)
                     monthNavigation(points, index: index)
                 }
                 if metric == .cash {
-                    HStack(spacing: 18) {
-                        seriesKey("Income", color: OverviewStyle.green, dashed: false)
-                        seriesKey("Spending", color: OverviewStyle.accent, dashed: true)
-                        Text(state.currency).font(.caption2).foregroundStyle(OverviewStyle.muted)
+                    HStack(spacing: Space.x4) {
+                        seriesKey("Income", color: Color.gain, dashed: false)
+                        seriesKey("Spending", color: Color.accent, dashed: true)
+                        bandKey("Kept", fill: Color.gainWash, edge: Color.gain)
+                        bandKey("Spent more than earned", fill: Color.lossWash, edge: Color.loss)
+                        Text(state.currency).font(.role(.caption)).foregroundStyle(Color.textSecondary)
                         Spacer(minLength: 4)
                         if let peak, let amount = points[peak].spending {
                             let date = points[peak].date
@@ -148,11 +153,11 @@ struct HistoryView: View {
                                 focus = date
                             } label: {
                                 HStack(spacing: 4) {
-                                    Image(systemName: "diamond.fill").font(.system(size: 6))
-                                    Text("Peak spending · " + money(amount, state.currency) + " · " + date.formatted(.dateTime.month(.abbreviated).year()))
+                                    Image(systemName: "diamond.fill").font(.role(.caption))
+                                    Text("Peak spending: " + money(amount, state.currency) + " in " + date.formatted(.dateTime.month(.abbreviated).year()))
                                 }
-                            }.buttonStyle(.plain).font(.caption).foregroundStyle(OverviewStyle.accent)
-                                .accessibilityLabel("Inspect peak spending, " + money(amount, state.currency, cents: true) + " in " + date.formatted(.dateTime.month(.wide).year()))
+                            }.buttonStyle(.plain).font(.role(.caption)).foregroundStyle(Color.accent)
+                                .accessibilityLabel("Inspect peak spending, " + money(amount, state.currency) + " in " + date.formatted(.dateTime.month(.wide).year()))
                                 .accessibilityIdentifier("history-peak")
                         }
                     }
@@ -160,9 +165,9 @@ struct HistoryView: View {
                 HistoryPlot(points: points, metric: metric, category: selectedCategory, currency: state.currency,
                             selection: index, peak: peak, select: { focus = points[$0].date })
                 if metric == .cash {
-                    Text(cashSentence(selected)).font(.callout.weight(.medium)).accessibilityIdentifier("history-month-takeaway")
+                    Text(cashSentence(selected)).font(.role(.body)).accessibilityIdentifier("history-month-takeaway")
                 }
-                Text(explanation).font(.caption).foregroundStyle(OverviewStyle.muted)
+                Text(explanation).font(.role(.caption)).foregroundStyle(Color.textSecondary)
                 inspector(selected, previous: prior, priorYear: archive.priorYear(for: selected.date), category: selectedCategory)
                 HistoryCoverage(months: points, selected: selected.date) { focus = $0 }
             }
@@ -183,9 +188,9 @@ struct HistoryView: View {
                 return "No month in this range has a balance report for every selected account."
             }
             let count = reports.count
-            if count == 1 { return "One month has a balance report for every selected account, totaling \(money(last, state.currency, cents: true))." }
+            if count == 1 { return "One month has a balance report for every selected account, totaling \(money(last, state.currency))." }
             let change = last - first
-            return "Balances were reported for all selected accounts in \(count) months. The latest total is \(money(abs(change), state.currency, cents: true)) \(change >= 0 ? "above" : "below") the first."
+            return "Balances were reported for all selected accounts in \(count) months. The latest total is \(money(abs(change), state.currency)) \(change >= 0 ? "above" : "below") the first."
         }
         guard !observed.isEmpty else { return "This range contains no posted transactions." }
         let monthsLabel = "\(observed.count) " + (observed.count == 1 ? "month" : "months") + " with postings"
@@ -193,29 +198,38 @@ struct HistoryView: View {
             let categoryName = category
             let sum = observed.compactMap { $0.spending(in: categoryName) }.reduce(Decimal.zero, +)
             let name = categoryName.map { $0.capitalized + " spending" } ?? "Net spending"
-            return "\(name) totaled \(money(sum, state.currency, cents: true)) across \(monthsLabel)."
+            return "\(name) totaled \(money(sum, state.currency)) across \(monthsLabel)."
         }
         let surplus = observed.compactMap(\.netCashFlow).reduce(Decimal.zero, +)
         if surplus == 0 { return "Recorded income and spending matched across \(monthsLabel)." }
-        return "Across \(monthsLabel), recorded \(surplus > 0 ? "income exceeded spending" : "spending exceeded income") by \(money(abs(surplus), state.currency, cents: true))."
+        return "Across \(monthsLabel), recorded \(surplus > 0 ? "income exceeded spending" : "spending exceeded income") by \(money(abs(surplus), state.currency))."
     }
 
     private func cashSentence(_ month: HistoryMonth) -> String {
         let name = month.date.formatted(.dateTime.month(.wide))
         guard let income = month.income, let spending = month.spending else { return "\(name) has no posted transactions to compare." }
         if month.postedCount == month.transferCount { return "\(name) contains only transfers. Recorded income and spending are both zero." }
-        return "In \(name), recorded income was \(money(income, state.currency, cents: true)) and net spending was \(money(spending, state.currency, cents: true))."
+        return "In \(name), recorded income was \(money(income, state.currency)) and net spending was \(money(spending, state.currency))."
+    }
+
+    private func bandKey(_ label: String, fill: Color, edge: Color) -> some View {
+        HStack(spacing: Space.x1) {
+            RoundedRectangle(cornerRadius: 2).fill(fill)
+                .overlay { RoundedRectangle(cornerRadius: 2).stroke(edge, lineWidth: Metrics.hairline) }
+                .frame(width: 14, height: 10).accessibilityHidden(true)
+            Text(label).font(.role(.caption)).foregroundStyle(Color.text)
+        }
     }
 
     private func seriesKey(_ label: String, color: Color, dashed: Bool) -> some View {
-        HStack(spacing: 5) {
+        HStack(spacing: Space.x1) {
             Canvas { context, size in
                 var line = Path()
                 line.move(to: CGPoint(x: 0, y: size.height / 2))
                 line.addLine(to: CGPoint(x: size.width, y: size.height / 2))
                 context.stroke(line, with: .color(color), style: .init(lineWidth: 2, dash: dashed ? [4, 2] : []))
             }.frame(width: 22, height: 10).accessibilityHidden(true)
-            Text(label).font(.caption).foregroundStyle(OverviewStyle.ink)
+            Text(label).font(.role(.caption)).foregroundStyle(Color.text)
         }
     }
 
@@ -261,14 +275,14 @@ struct HistoryView: View {
         case .balance: "Reported balances"
         }
         let delta = latest - earlier
-        let amount = (delta > 0 ? "+" : "") + money(delta, state.currency, cents: true)
-        return "\(name) vs. \(previous.date.formatted(.dateTime.month(.wide).year()))  ·  \(amount)"
+        let amount = signedMoney(delta, state.currency)
+        return "\(name) vs. \(previous.date.formatted(.dateTime.month(.wide).year())): \(amount)"
     }
 
     private func inspector(_ month: HistoryMonth, previous: HistoryMonth?, priorYear: HistoryMonth?, category: String?) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(month.date.formatted(.dateTime.month(.wide).year())).font(.headline)
+                Text(month.date.formatted(.dateTime.month(.wide).year())).font(.role(.bodyStrong))
                 Spacer()
                 if month.postedCount > 0 {
                     Button("Open month in ledger") { state.openLedger(accountID: scope.isEmpty ? nil : scope, month: month.date) }
@@ -281,12 +295,12 @@ struct HistoryView: View {
                 datum("Reported balances", month.netWorth)
             }
             if let comparison = annualComparison(month, previous: priorYear, category: category) {
-                Text(comparison).font(.callout.weight(.medium)).accessibilityIdentifier("history-year-change")
+                Text(comparison).font(.role(.body)).accessibilityIdentifier("history-year-change")
             }
-            Text("\(month.postedCount) posted \(month.postedCount == 1 ? "entry" : "entries") · " + balanceCoverage(month))
-                .font(.caption).foregroundStyle(OverviewStyle.muted)
+            Text("\(month.postedCount) posted \(month.postedCount == 1 ? "entry" : "entries"), " + balanceCoverage(month))
+                .font(.role(.caption)).foregroundStyle(Color.textSecondary)
             HistorySpendingChanges(state: state, current: month, prior: previous, accountID: scope.isEmpty ? nil : scope)
-        }.padding(15).background(OverviewStyle.subtle, in: RoundedRectangle(cornerRadius: 6))
+        }.padding(15).background(Color.well, in: RoundedRectangle(cornerRadius: 6))
     }
 
     private func balanceCoverage(_ month: HistoryMonth) -> String {
@@ -296,8 +310,8 @@ struct HistoryView: View {
 
     private func datum(_ title: String, _ value: Decimal?) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            OverviewCaption(title: title)
-            Text(value.map { money($0, state.currency, cents: true) } ?? "—").monospacedDigit().fontWeight(.medium)
+            Caption(title)
+            Text(value.map { money($0, state.currency) } ?? "—").font(.role(.amount))
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }

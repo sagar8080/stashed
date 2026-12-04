@@ -48,7 +48,7 @@ struct ImportAccountFields: View {
                 Picker("Destination account", selection: $draft.target) {
                     Text("Choose an account…").tag(ImportAccountTarget.choose)
                     ForEach(available) { account in
-                        Text(account.name + " · " + account.currency).tag(ImportAccountTarget.existing(account.id))
+                        Text(account.name + " (" + account.currency + ")").tag(ImportAccountTarget.existing(account.id))
                     }
                     Divider()
                     Text("Create an account").tag(ImportAccountTarget.create)
@@ -78,7 +78,7 @@ struct ImportAccountFields: View {
                 let kind = available.first(where: { draft.target == .existing($0.id) })?.kind ?? draft.kind
                 if kind == .credit || kind == .loan {
                     Text("Enter debt as a negative balance, for example −250.00.")
-                        .font(.caption).foregroundStyle(OverviewStyle.muted)
+                        .font(.role(.caption)).foregroundStyle(Color.textSecondary)
                 }
             }
         }.textFieldStyle(.roundedBorder)
@@ -86,7 +86,7 @@ struct ImportAccountFields: View {
 
     private func input(_ label: String, prompt: String, text: Binding<String>, id: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(.caption.weight(.medium)).foregroundStyle(OverviewStyle.muted)
+            Text(label).font(.role(.caption)).foregroundStyle(Color.textSecondary)
             TextField(prompt, text: text).accessibilityLabel(label).accessibilityIdentifier(id)
         }
     }

@@ -28,5 +28,8 @@
         </dict>
     </array>
     <key>LSApplicationCategoryType</key><string>public.app-category.finance</string>
+    <!-- The public client ID of Stashed's app integration in the Claude Console (clid_…).
+         Set the STASHED_CLAUDE_CLIENT_ID build setting to offer Claude; empty leaves it off. -->
+    <key>StashedClaudeClientID</key><string>$(STASHED_CLAUDE_CLIENT_ID)</string>
 </dict>
 </plist>

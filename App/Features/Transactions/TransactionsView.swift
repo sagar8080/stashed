@@ -77,18 +77,20 @@ struct TransactionsView: View {
         let snapshot = LedgerSnapshot(accounts: accounts, transactions: visible.map(\.transaction))
         let summary = LedgerAnalytics(snapshot: snapshot, currency: state.currency).month(containing: state.selectionDate)
         VStack(alignment: .leading, spacing: 17) {
-            HStack(spacing: 15) {
-                FinanceFigure(label: "Posted income", amount: money(summary.income, state.currency, cents: true))
-                FinanceFigure(label: "Net spending", amount: money(summary.expenses, state.currency, cents: true))
-                FinanceFigure(label: "Net cash flow", amount: money(summary.saved, state.currency, cents: true))
-            }.padding(.vertical, 4)
-            FeatureRule()
+            HStack(alignment: .bottom, spacing: Space.x10) {
+                Figure(label: "Posted income", value: money(summary.income, state.currency))
+                Figure(label: "Net spending", value: money(summary.expenses, state.currency))
+                Figure(label: "Net cash flow", value: signedMoney(summary.saved, state.currency),
+                       tint: .change(summary.saved))
+                Spacer(minLength: 0)
+            }.padding(.vertical, Space.x1)
+            Rule()
             HStack(spacing: 18) {
                 ForEach(TransactionScope.allCases, id: \.self) { item in
                     Button { scope = item } label: {
-                        Text(item.rawValue).font(.system(size: 12, weight: scope == item ? .semibold : .medium))
-                            .foregroundStyle(scope == item ? OverviewStyle.ink : OverviewStyle.muted).padding(.bottom, 7)
-                            .overlay(alignment: .bottom) { if scope == item { Rectangle().fill(OverviewStyle.ink).frame(height: 2) } }
+                        Text(item.rawValue).font(.role(scope == item ? .bodyStrong : .body))
+                            .foregroundStyle(scope == item ? Color.text : Color.textSecondary).padding(.bottom, 7)
+                            .overlay(alignment: .bottom) { if scope == item { Rectangle().fill(Color.text).frame(height: 2) } }
                             .contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityAddTraits(scope == item ? .isSelected : [])
                         .accessibilityIdentifier("ledger-scope-" + item.identifier)
@@ -96,15 +98,15 @@ struct TransactionsView: View {
             }
             HStack(spacing: 9) {
                 HStack(spacing: 7) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(OverviewStyle.muted)
+                    Image(systemName: "magnifyingglass").foregroundStyle(Color.textSecondary)
                     TextField("Search merchant, category, or account", text: $query).textFieldStyle(.plain)
                         .focused($searchFocused).accessibilityIdentifier("ledger-search")
                     if !query.isEmpty {
                         Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
-                            .buttonStyle(.plain).foregroundStyle(OverviewStyle.muted).accessibilityLabel("Clear search")
+                            .buttonStyle(.plain).foregroundStyle(Color.textSecondary).accessibilityLabel("Clear search")
                     }
                 }.padding(.horizontal, 10).frame(height: 30)
-                 .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(OverviewStyle.rule, lineWidth: 1).allowsHitTesting(false) }
+                 .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(Color.rule, lineWidth: 1).allowsHitTesting(false) }
                 Menu {
                     Picker("Account", selection: $accountID) {
                         Text("All accounts").tag(String?.none)
@@ -122,17 +124,17 @@ struct TransactionsView: View {
             }
             HStack(spacing: 9) {
                 Text("\(visible.count) \(visible.count == 1 ? "entry" : "entries")")
-                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(OverviewStyle.ink)
+                    .font(.role(.bodyStrong)).foregroundStyle(Color.text)
                     .accessibilityIdentifier("ledger-count")
                 if let name = accounts.first(where: { $0.id == accountID })?.name { token(name) { accountID = nil } }
                 if let category { token(category) { self.category = nil } }
                 if let merchant { token(merchant) { self.merchant = nil } }
                 Spacer(minLength: 0)
                 if hasFilter {
-                    Button("Clear filters", action: reset).buttonStyle(.plain).foregroundStyle(OverviewStyle.muted)
+                    Button("Clear filters", action: reset).buttonStyle(.plain).foregroundStyle(Color.textSecondary)
                         .accessibilityIdentifier("ledger-clear-filters")
                 }
-            }.font(.caption)
+            }.font(.role(.caption))
             if visible.isEmpty {
                 EmptyMessage(symbol: "list.bullet.rectangle", title: entries.isEmpty ? "No transactions this month" : "No matching entries",
                              detail: entries.isEmpty ? "Import a statement or select another month." : "Change the scope, clear the search, or adjust the filters.")
@@ -140,7 +142,7 @@ struct TransactionsView: View {
                 ledgerTable(visible)
             }
         }
-        .foregroundStyle(OverviewStyle.ink)
+        .foregroundStyle(Color.text)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background { Button("Find transactions") { searchFocused = true }.keyboardShortcut("f").hidden() }
         .sheet(isPresented: Binding(get: { selectedID != nil }, set: { if !$0 { selectedID = nil } })) {
@@ -165,34 +167,36 @@ struct TransactionsView: View {
         Table(visible, selection: $selectedID) {
             TableColumn("Date") { row in
                 Text(row.transaction.date.formatted(.dateTime.month(.abbreviated).day())).monospacedDigit()
-                    .foregroundStyle(OverviewStyle.muted)
+                    .foregroundStyle(Color.textSecondary)
             }.width(min: 53, ideal: 65, max: 82)
             TableColumn("Merchant") { row in
-                HStack(spacing: 7) {
-                    Text(row.transaction.merchant).fontWeight(.medium).lineLimit(1)
-                    if row.transaction.isPending { Image(systemName: "clock").help("Pending").accessibilityLabel("Pending") }
-                }.padding(.vertical, 5)
+                HStack(spacing: Space.x2) {
+                    Text(row.transaction.merchant).font(.role(.bodyStrong)).lineLimit(1)
+                    if row.transaction.isPending { Image(systemName: "clock").foregroundStyle(.textSecondary).help("Pending").accessibilityLabel("Pending") }
+                }.padding(.vertical, Space.x1)
             }.width(min: 100, ideal: 190)
-            TableColumn("Category") { row in Text(row.transaction.category).lineLimit(1) }.width(min: 66, ideal: 100)
+            TableColumn("Category") { row in CategoryLabel(category: row.transaction.category) }.width(min: 90, ideal: 130)
             if width > 630 {
-                TableColumn("Account") { row in Text(row.accountName).lineLimit(1).foregroundStyle(OverviewStyle.muted) }.width(min: 73, ideal: 115)
+                TableColumn("Account") { row in Text(row.accountName).lineLimit(1).foregroundStyle(Color.textSecondary) }.width(min: 73, ideal: 115)
             }
             TableColumn("Amount") { row in
-                Text(money(row.transaction.amount, state.currency, cents: true)).monospacedDigit().fontWeight(.medium)
-                    .foregroundStyle(row.transaction.amount > 0 ? OverviewStyle.green : OverviewStyle.ink)
+                // Money in is green with its "+"; money out is neutral with its "−". The sign
+                // carries the direction for anyone who can't see the colour (DESIGN.md § Money).
+                Text(signedMoney(row.transaction.amount, state.currency, cents: true)).font(.role(.amount))
+                    .foregroundStyle(Color.amount(row.transaction.amount, category: row.transaction.category))
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }.width(min: 84, ideal: 104, max: 145)
         }.alternatingRowBackgrounds(.disabled)
          .scrollContentBackground(.hidden)
-         .background(OverviewStyle.paper)
+         .background(Color.canvas)
          .frame(height: min(560, max(100, CGFloat(visible.count) * 34 + 38)))
          .accessibilityIdentifier("transactions-table")
     }
 
     private func token(_ name: String, remove: @escaping () -> Void) -> some View {
-        Button(action: remove) { HStack(spacing: 4) { Text(name).lineLimit(1); Image(systemName: "xmark").font(.system(size: 8)) } }
-            .buttonStyle(.plain).foregroundStyle(OverviewStyle.muted)
-            .padding(.horizontal, 6).padding(.vertical, 3).background(OverviewStyle.rule.opacity(0.32), in: RoundedRectangle(cornerRadius: 4))
+        Button(action: remove) { HStack(spacing: 4) { Text(name).lineLimit(1); Image(systemName: "xmark").font(.role(.caption)) } }
+            .buttonStyle(.plain).foregroundStyle(Color.textSecondary)
+            .padding(.horizontal, 6).padding(.vertical, 3).background(Color.rule.opacity(0.32), in: RoundedRectangle(cornerRadius: 4))
             .accessibilityLabel("Remove \(name) filter")
     }
 
@@ -204,6 +208,8 @@ struct TransactionInspector: View {
     let row: LedgerRow
     let dismiss: () -> Void
     @State private var custom = ""
+    /// A rule Stashed offers after a category change, so the merchant's other transactions follow.
+    @State private var offer: RuleOffer?
 
     var body: some View {
         let entry = row.transaction
@@ -211,23 +217,24 @@ struct TransactionInspector: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
                 HStack {
-                    OverviewCaption(title: "Transaction detail")
+                    Caption("Transaction detail")
                     Spacer()
                     Button(action: dismiss) { Image(systemName: "xmark") }.buttonStyle(.plain)
                         .accessibilityLabel("Close transaction").accessibilityIdentifier("transaction-close")
                 }
-                Text(entry.merchant).font(.system(size: 19, weight: .semibold)).textSelection(.enabled).accessibilityIdentifier("transaction-merchant")
-                Text(money(entry.amount, state.currency, cents: true)).font(.system(size: 24, weight: .medium)).monospacedDigit()
+                Text(entry.merchant).font(.role(.heading)).textSelection(.enabled).accessibilityIdentifier("transaction-merchant")
+                Text(money(entry.amount, state.currency, cents: true)).font(.role(.figure)).monospacedDigit()
                     .accessibilityIdentifier("transaction-amount")
-                FeatureRule()
+                Rule()
                 LabeledContent("Date", value: entry.date.formatted(date: .abbreviated, time: .omitted))
                 LabeledContent("Account", value: row.accountName)
                 LabeledContent("Status", value: entry.isPending ? "Pending" : "Posted")
-                FeatureRule()
+                Rule()
                 Picker("Category", selection: Binding(get: { entry.category }, set: { next in
-                    state.setCategory(next, for: entry)
+                    change(entry, to: next)
                 })) { ForEach(categories.sorted(), id: \.self) { Text($0).tag($0) } }
                     .accessibilityIdentifier("transaction-category")
+                if let offer { ruleOffer(offer) }
                 HStack {
                     TextField("Custom category", text: $custom).onSubmit(save).accessibilityIdentifier("transaction-custom-category")
                     Button("Apply", action: save).disabled(custom.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -235,16 +242,40 @@ struct TransactionInspector: View {
                 }
                 if entry.splitParentID == nil, state.edit(for: entry).category != nil {
                     Button("Restore imported category") { state.setCategory(nil, for: entry) }
-                        .foregroundStyle(OverviewStyle.accent).accessibilityIdentifier("transaction-restore-category")
+                        .foregroundStyle(Color.accent).accessibilityIdentifier("transaction-restore-category")
                 }
             }.padding(22)
-        }.background(OverviewStyle.paper).foregroundStyle(OverviewStyle.ink).onChange(of: row.id) { custom = "" }
+        }.background(Color.canvas).foregroundStyle(Color.text).onChange(of: row.id) { custom = ""; offer = nil }
     }
 
     private func save() {
         let value = custom.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return }
-        state.setCategory(value, for: row.transaction)
+        change(row.transaction, to: value)
         custom = ""
+    }
+
+    private func change(_ entry: LedgerTransaction, to category: String) {
+        guard state.setCategory(category, for: entry) else { return }
+        offer = state.ruleOffer(for: entry, category: category)
+    }
+
+    private func ruleOffer(_ offer: RuleOffer) -> some View {
+        Panel {
+            VStack(alignment: .leading, spacing: Space.x2) {
+                Text("Always put \(offer.merchant) in \(offer.rule.category)?").font(.role(.bodyStrong))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(offer.changes == 0 ? "Later imports from \(offer.merchant) will follow."
+                     : "\(AppState.count(offer.changes, "other transaction")) change too, and later imports follow.")
+                    .font(.role(.caption)).foregroundStyle(Color.textSecondary).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: Space.x2) {
+                    Button("Create rule") {
+                        state.acceptRuleOffer(offer)
+                        self.offer = nil
+                    }.buttonStyle(.borderedProminent).accessibilityIdentifier("transaction-create-rule")
+                    Button("Not now") { self.offer = nil }.accessibilityIdentifier("transaction-skip-rule")
+                }
+            }
+        }.accessibilityElement(children: .contain).accessibilityIdentifier("transaction-rule-offer")
     }
 }

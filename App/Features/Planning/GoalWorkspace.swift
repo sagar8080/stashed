@@ -22,32 +22,32 @@ struct GoalWorkspace: View {
                 let estimate = SavingsGoal(name: goal.name, target: goal.target, saved: goal.saved, monthlyContribution: goal.monthly)
                 HStack(alignment: .top, spacing: 20) {
                     VStack(alignment: .leading, spacing: 6) {
-                        OverviewCaption(title: "Saved toward " + goal.name)
-                        Text(planningAmount(goal.saved, state.currency)).font(PlanningType.number).foregroundStyle(OverviewStyle.ink)
-                        Text("of \(planningAmount(goal.target, state.currency)) target").foregroundStyle(OverviewStyle.muted)
+                        Caption("Saved toward " + goal.name)
+                        Text(planningAmount(goal.saved, state.currency)).font(PlanningType.number).foregroundStyle(Color.text)
+                        Text("of \(planningAmount(goal.target, state.currency)) target").foregroundStyle(Color.textSecondary)
                         if goal.target > 0 {
                             GoalProjectionChart(goal: goal, asOf: state.reference, currency: state.currency)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     PlanningDetail {
-                        OverviewCaption(title: "Contribution plan")
+                        Caption("Contribution plan")
                         Text(goal.saved >= goal.target ? "Goal reached" : estimate.projectedDate(from: state.reference)?.formatted(.dateTime.month(.abbreviated).year()) ?? "Open-ended")
-                            .font(PlanningType.title).foregroundStyle(OverviewStyle.ink)
+                            .font(PlanningType.title).foregroundStyle(Color.text)
                         PlanningDatum(label: "Still needed", value: planningAmount(max(0, goal.target - goal.saved), state.currency))
                         PlanningDatum(label: "Per month", value: planningAmount(goal.monthly, state.currency))
-                        Text("Projection assumes a fixed monthly contribution and zero interest.").font(.caption).foregroundStyle(OverviewStyle.muted)
+                        Text("Projection assumes a fixed monthly contribution and zero interest.").font(.role(.caption)).foregroundStyle(Color.textSecondary)
                         PlanAction(text: "Record contribution", icon: "plus", id: "goal-contribution") { contribution = goal }
                         PlanAction(text: "Edit goal", icon: "pencil", id: "goal-edit") { edit(goal) }
                     }.frame(minWidth: 205, idealWidth: 260, maxWidth: 290)
                 }
                 if goals.count > 1 {
                     PlanningRule()
-                    OverviewCaption(title: "All savings goals")
+                    Caption("All savings goals")
                     ForEach(goals) { item in
                         Button { selection = item.id } label: {
                             HStack {
-                                Image(systemName: item.id == goal.id ? "largecircle.fill.circle" : "circle").foregroundStyle(OverviewStyle.accent)
-                                Text(item.name).fontWeight(.medium)
+                                Image(systemName: item.id == goal.id ? "largecircle.fill.circle" : "circle").foregroundStyle(Color.accent)
+                                Text(item.name).font(.role(.bodyStrong))
                                 Spacer()
                                 Text("\(planningAmount(item.saved, state.currency)) / \(planningAmount(item.target, state.currency))").monospacedDigit()
                             }.padding(.vertical, 3).contentShape(Rectangle())
@@ -55,7 +55,7 @@ struct GoalWorkspace: View {
                     }
                 }
             } else {
-                Text("Add a savings target and a monthly contribution to see when you could reach it.").foregroundStyle(OverviewStyle.muted)
+                Text("Add a savings target and a monthly contribution to see when you could reach it.").foregroundStyle(Color.textSecondary)
             }
         }.onChange(of: goals.map(\.id)) { previous, current in
             if let added = current.first(where: { !previous.contains($0) }) { selection = added }
@@ -77,23 +77,23 @@ private struct GoalProjectionChart: View {
         let end = cal.date(byAdding: .month, value: months, to: start) ?? start
         Chart {
             RuleMark(y: .value("Target", amountValue(goal.target)))
-                .foregroundStyle(OverviewStyle.muted.opacity(0.7)).lineStyle(.init(lineWidth: 1, dash: [4, 3]))
+                .foregroundStyle(Color.textSecondary.opacity(0.7)).lineStyle(.init(lineWidth: 1, dash: [4, 3]))
             ForEach(0...months, id: \.self) { month in
                 if let date = cal.date(byAdding: .month, value: month, to: start) {
                     let amount = max(goal.saved, min(goal.target, goal.saved + Decimal(month) * goal.monthly))
                     LineMark(x: .value("Month", date), y: .value("Projected savings", amountValue(amount)))
-                        .interpolationMethod(.stepEnd).lineStyle(.init(lineWidth: 2.3)).foregroundStyle(OverviewStyle.accent)
+                        .interpolationMethod(.stepEnd).lineStyle(.init(lineWidth: 2.3)).foregroundStyle(Color.accent)
                     if month == 0 || month == months {
                         PointMark(x: .value("Month", date), y: .value("Projected savings", amountValue(amount)))
-                            .foregroundStyle(OverviewStyle.accent)
+                            .foregroundStyle(Color.accent)
                     }
                 }
             }
         }.chartYScale(domain: 0...max(1, amountValue(max(goal.target, goal.saved)) * 1.06))
             .chartXAxis(.hidden)
             .chartYAxis { AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
-                AxisGridLine().foregroundStyle(OverviewStyle.rule.opacity(0.6))
-                AxisValueLabel { if let n = value.as(Double.self) { Text(n.formatted(.number.notation(.compactName))).font(.caption2) } }
+                AxisGridLine().foregroundStyle(Color.rule.opacity(0.6))
+                AxisValueLabel { if let n = value.as(Double.self) { Text(n.formatted(.number.notation(.compactName))).font(.role(.caption)) } }
             } }
             .frame(height: 128).padding(.top, 11)
             .accessibilityLabel("Projected savings in " + currency).accessibilityIdentifier("goal-projection")
@@ -101,7 +101,7 @@ private struct GoalProjectionChart: View {
             Text(start.formatted(.dateTime.month(.abbreviated).year()))
             Spacer()
             Text(end.formatted(.dateTime.month(.abbreviated).year()))
-        }.font(.caption2).foregroundStyle(OverviewStyle.muted)
+        }.font(.role(.caption)).foregroundStyle(Color.textSecondary)
     }
 }
 
@@ -112,10 +112,10 @@ private struct ContributionForm: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Record contribution").font(PlanningType.title).foregroundStyle(OverviewStyle.ink)
-            Text(goal.name).font(.headline)
+            Text("Record contribution").font(PlanningType.title).foregroundStyle(Color.text)
+            Text(goal.name).font(.role(.bodyStrong))
             TextField("Amount (\(goal.currency))", text: $value).accessibilityIdentifier("goal-contribution-value")
-            Text("Adds to the amount saved in this goal.").font(.caption).foregroundStyle(OverviewStyle.muted)
+            Text("Adds to the amount saved in this goal.").font(.role(.caption)).foregroundStyle(Color.textSecondary)
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -127,6 +127,6 @@ private struct ContributionForm: View {
                     }) { dismiss() }
                 }.keyboardShortcut(.defaultAction).accessibilityIdentifier("goal-contribution-save").disabled((parsedDecimal(value) ?? 0) <= 0)
             }
-        }.padding(24).frame(width: 370).background(OverviewStyle.paper)
+        }.padding(24).frame(width: 370).background(Color.canvas)
     }
 }

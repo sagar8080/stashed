@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!--
+The model helper's sandbox: nothing beyond its own container. No network client or server,
+no user-selected files, no app groups. It can't reach the ledger, which lives in Stashed's
+container, and receives the files it installs as read-only handles from the app.
+-->
+<dict>
+    <key>com.apple.security.app-sandbox</key><true/>
+</dict>
+</plist>

@@ -258,3 +258,20 @@ private func row(_ id: String, _ amount: Decimal, on date: Date, accountID: Stri
     #expect(analytics.budgetActivity(category: "Groceries", month: date(4, 1), through: date(5, 3)).projectedSpend == nil)
     #expect(analytics.budgetActivity(category: "Groceries", month: date(5, 1), through: date(5, 3)).spent == -250)
 }
+
+@Test func budgetStatusJudgesPaceWhileTheMonthRunsAndTheTotalOnceItEnds() {
+    // April has 30 days. Through April 10 a third of the month has passed.
+    let rows = [row("shop", -100, on: date(4, 2)), row("later", -300, on: date(4, 20))]
+    let analytics = LedgerAnalytics(snapshot: .init(accounts: [account()], transactions: rows), calendar: calendar)
+    let early = analytics.budgetActivity(category: "Groceries", month: date(4, 1), through: date(4, 10))
+    #expect(early.elapsedFraction == 1.0 / 3.0 && early.daysLeft == 20 && !early.finished)
+    // $100 spent of $300 at a third of the month is exactly on pace.
+    #expect(early.status(limit: 300) == .onTrack(left: 200))
+    // Of $240 it is ahead: $80 is the pace, $100 projects to $300, $60 over.
+    #expect(early.status(limit: 240) == .aheadOfPace(projectedOver: 60))
+    #expect(early.status(limit: 90) == .over(by: 10))
+    let ended = analytics.budgetActivity(category: "Groceries", month: date(4, 1), through: date(5, 3))
+    #expect(ended.finished && ended.elapsedFraction == 1 && ended.daysLeft == 0)
+    #expect(ended.status(limit: 500) == .finishedUnder(by: 100))
+    #expect(ended.status(limit: 350) == .over(by: 50))
+}

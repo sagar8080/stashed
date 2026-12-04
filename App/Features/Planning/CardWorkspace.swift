@@ -25,15 +25,15 @@ struct CardWorkspace: View {
                 } ?? []
                 HStack(alignment: .top, spacing: 22) {
                     VStack(alignment: .leading, spacing: 9) {
-                        OverviewCaption(title: "Estimated cashback")
+                        Caption("Estimated cashback")
                         if account != nil {
                             Text(money(activity.reduce(0) { $0 + $1.reward }, state.currency, cents: true))
                                 .font(PlanningType.number).accessibilityIdentifier("card-estimate")
-                            Text("\(activity.count) eligible entries · \(state.selectionDate.formatted(.dateTime.month(.abbreviated).year()))")
-                                .font(.callout).foregroundStyle(OverviewStyle.muted)
+                            Text("\(activity.count) eligible entries in \(state.selectionDate.formatted(.dateTime.month(.abbreviated).year()))")
+                                .font(.role(.body)).foregroundStyle(Color.textSecondary)
                         } else {
                             Text("Unlinked program").font(PlanningType.title)
-                            Text("Link a credit account to estimate cashback on posted purchases.").font(.callout).foregroundStyle(OverviewStyle.muted)
+                            Text("Link a credit account to estimate cashback on posted purchases.").font(.role(.body)).foregroundStyle(Color.textSecondary)
                         }
                         if let account {
                             PlanningRule().padding(.top, 5)
@@ -42,7 +42,7 @@ struct CardWorkspace: View {
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     PlanningDetail {
-                        Text("Program terms").font(.headline)
+                        Text("Program terms").font(.role(.bodyStrong))
                         PlanningDatum(label: "Base cashback", value: card.baseRate.formatted() + "%")
                         PlanningDatum(label: card.category, value: card.bonusRate.formatted() + "%")
                         PlanningDatum(label: "Annual fee", value: planningAmount(card.annualFee, state.currency))
@@ -52,23 +52,23 @@ struct CardWorkspace: View {
                 if let account {
                     PlanningRule()
                     PlanningHeading(title: "Reward activity") {
-                        PlanAction(text: "Open ledger", icon: "arrow.up.right", id: "card-ledger") {
+                        PlanAction(text: "Open ledger", icon: Destination.transactions.symbol, id: "card-ledger") {
                             state.openLedger(accountID: account.id, month: state.selectionDate)
                         }
                     }
                     if activity.isEmpty {
-                        Text("No eligible posted purchases or categorized refunds in this period.").foregroundStyle(OverviewStyle.muted)
+                        Text("No eligible posted purchases or categorized refunds in this period.").foregroundStyle(Color.textSecondary)
                     } else {
-                        HStack { OverviewCaption(title: "Purchase"); Spacer(); OverviewCaption(title: "Cashback estimate") }
+                        HStack { Caption("Purchase"); Spacer(); Caption("Cashback estimate") }
                         ForEach(Array(activity.prefix(8)), id: \.transaction.id) { item in
                             Button { state.openLedger(transaction: item.transaction) } label: {
                                 HStack(spacing: 12) {
-                                    Text(item.transaction.date.formatted(.dateTime.month(.abbreviated).day())).font(.caption)
-                                    Text(item.transaction.merchant).fontWeight(.medium).lineLimit(2)
+                                    Text(item.transaction.date.formatted(.dateTime.month(.abbreviated).day())).font(.role(.caption))
+                                    Text(item.transaction.merchant).font(.role(.bodyStrong)).lineLimit(2)
                                     Spacer()
-                                    Text(money(item.transaction.amount, state.currency, cents: true)).foregroundStyle(OverviewStyle.muted)
+                                    Text(money(item.transaction.amount, state.currency, cents: true)).foregroundStyle(Color.textSecondary)
                                     Text(money(item.reward, state.currency, cents: true)).monospacedDigit().frame(minWidth: 62, alignment: .trailing)
-                                    Image(systemName: "arrow.up.right").font(.caption2)
+                                    RowDisclosure()
                                 }.contentShape(Rectangle())
                             }.buttonStyle(.plain).accessibilityIdentifier("card-entry-" + item.transaction.id)
                             PlanningRule()
@@ -76,7 +76,7 @@ struct CardWorkspace: View {
                     }
                 }
             } else {
-                Text("Add the base rate, bonus category and annual fee from a card’s reward terms. Link a credit account to compare the rules with actual purchases.").foregroundStyle(OverviewStyle.muted)
+                Text("Add the base rate, bonus category and annual fee from a card’s reward terms. Link a credit account to compare the rules with actual purchases.").foregroundStyle(Color.textSecondary)
             }
         }.onChange(of: cards.map(\.id)) { previous, current in
             if let added = current.first(where: { !previous.contains($0) }) { selection = added }

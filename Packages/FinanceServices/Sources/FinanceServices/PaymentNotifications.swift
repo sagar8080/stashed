@@ -25,9 +25,10 @@ public enum PaymentNotifications {
     private static let prefix = "payment-"
     private static let dayPrefix = "payment-day-v1-"
 
-    public static func refresh(_ snapshot: LedgerSnapshot, now: Date) async throws {
+    /// `excluding` holds the IDs of recurring charges the person said aren't recurring.
+    public static func refresh(_ snapshot: LedgerSnapshot, now: Date, excluding: Set<String> = []) async throws {
         let dates = Set(snapshot.accounts.map { $0.currency.uppercased() }).flatMap { currency in
-            LedgerAnalytics(snapshot: snapshot, currency: currency).recurring(asOf: now).map(\.nextDate)
+            LedgerAnalytics(snapshot: snapshot, currency: currency).recurring(asOf: now).filter { !excluding.contains($0.id) }.map(\.nextDate)
         }
         let requests = reminders(on: dates, now: now)
         try await changes.submit {

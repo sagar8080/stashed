@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "FinanceIntelligence",
-    platforms: [.macOS("26.0"), .iOS("26.0")],
+    platforms: [.macOS("27.0"), .iOS("27.0")],
     products: [.library(name: "FinanceIntelligence", targets: ["FinanceIntelligence"])],
     dependencies: [.package(path: "../FinanceCore")],
     targets: [

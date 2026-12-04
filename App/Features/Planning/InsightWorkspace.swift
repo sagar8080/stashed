@@ -20,7 +20,7 @@ struct InsightWorkspace: View {
         let goals = state.preferences.goals.filter { $0.currency == state.currency && Calendar.current.isDate(state.reference, equalTo: state.selectionDate, toGranularity: .month) }
         VStack(alignment: .leading, spacing: 18) {
             PlanningHeading(title: "Financial review") {
-                if ready { Text(insights.count.formatted() + (insights.count == 1 ? " finding" : " findings")).font(.callout).foregroundStyle(OverviewStyle.muted) }
+                if ready { Text(insights.count.formatted() + (insights.count == 1 ? " finding" : " findings")).font(.role(.body)).foregroundStyle(Color.textSecondary) }
             }
             PlanningRule()
             if !ready {
@@ -34,13 +34,13 @@ struct InsightWorkspace: View {
                                 showAll = false
                             } label: {
                                 HStack(spacing: 10) {
-                                    Image(systemName: symbol(item)).font(.callout).foregroundStyle(OverviewStyle.accent)
-                                    Text(item.title).font(.system(size: 14, weight: .medium))
+                                    Image(systemName: symbol(item)).font(.role(.body)).foregroundStyle(Color.accent)
+                                    Text(item.title).font(.role(.body))
                                         .fixedSize(horizontal: false, vertical: true).multilineTextAlignment(.leading)
                                     Spacer(minLength: 4)
-                                    if item.id == insight.id { Image(systemName: "chevron.right").font(.caption2) }
+                                    if item.id == insight.id { Image(systemName: "chevron.right").font(.role(.caption)) }
                                 }.padding(11).frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(item.id == insight.id ? OverviewStyle.selection : Color.clear, in: RoundedRectangle(cornerRadius: 4))
+                                    .background(item.id == insight.id ? Color.accentWash : Color.clear, in: RoundedRectangle(cornerRadius: 4))
                                     .contentShape(Rectangle())
                             }.buttonStyle(.plain).accessibilityIdentifier("insight-" + item.id)
                                 .accessibilityAddTraits(item.id == insight.id ? .isSelected : [])
@@ -48,16 +48,16 @@ struct InsightWorkspace: View {
                         }
                     }.frame(minWidth: 166, idealWidth: 250, maxWidth: 330)
                     PlanningDetail {
-                        OverviewCaption(title: family(insight))
-                        Text(insight.title).font(PlanningType.title).foregroundStyle(OverviewStyle.ink)
+                        Caption(family(insight))
+                        Text(insight.title).font(PlanningType.title).foregroundStyle(Color.text)
                             .fixedSize(horizontal: false, vertical: true)
-                        Text(insight.detail).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
+                        Text(insight.detail).font(.role(.body)).fixedSize(horizontal: false, vertical: true)
                         if let index = insight.goalIndex, goals.indices.contains(index) {
                             PlanAction(text: "Edit goal assumptions", icon: "pencil", id: "insight-goal") { editGoal(goals[index]) }
                         }
                         if !insight.evidence.isEmpty {
                             Divider()
-                            OverviewCaption(title: "Supporting entries")
+                            Caption("Supporting entries")
                             let rows = showAll ? insight.evidence : Array(insight.evidence.prefix(4))
                             ForEach(rows, id: \.planningKey) { row in PlanningEntry(row: row, state: state) }
                             if insight.evidence.count > 4 {
@@ -68,9 +68,9 @@ struct InsightWorkspace: View {
                     }.frame(maxWidth: .infinity)
                 }
             } else {
-                Text("No findings for this period").font(PlanningType.title).foregroundStyle(OverviewStyle.ink)
+                Text("No findings for this period").font(PlanningType.title).foregroundStyle(Color.text)
                 Text("Recurring bills, spending changes, recorded reward programs and active savings goals are evaluated against this workspace’s records.")
-                    .foregroundStyle(OverviewStyle.muted)
+                    .foregroundStyle(Color.textSecondary)
             }
         }.task(id: query) {
             ready = false
