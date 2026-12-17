@@ -8,14 +8,16 @@ export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 suite=${1:-all}
 case "$suite" in
     all|app|release) xcrun -f metal >/dev/null ;;
-    services) ;;
+    services|packages|cloud) ;;
     *) exit 2 ;;
 esac
 python3 Scripts/privacy-check.py
 python3 Scripts/test-privacy.py
-if [[ "$suite" == all || "$suite" == app ]]; then
+if [[ "$suite" == all || "$suite" == app || "$suite" == packages || "$suite" == cloud ]]; then
     echo 'Checking design, packages, app and workspace lifecycle'
-    Scripts/check.sh >/dev/null 2>&1 || { echo 'Checks failed. Run Scripts/check.sh locally for details.'; exit 1; }
+    args=("$suite")
+    if [[ "$suite" != all ]]; then args=("--$suite"); fi
+    Scripts/check.sh "${args[@]}" 2>&1 | python3 Scripts/ci-summary.py || { echo 'Checks failed. Run Scripts/check.sh locally for details.'; exit 1; }
 fi
 # The recovery check reuses Release objects. Neither job needs an app afterwards.
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/stashed-ci.XXXXXXXX")
@@ -38,7 +40,7 @@ if [[ "$suite" == all || "$suite" == services ]]; then
 fi
 if [[ "$suite" == all || "$suite" == release ]]; then
     echo 'Checking unsigned Release and bundle contents'
-    Scripts/build-release.sh >/dev/null 2>&1 || { echo 'Release rehearsal failed. Run Scripts/build-release.sh locally for details.'; exit 1; }
+    Scripts/build-release.sh 2>&1 | python3 Scripts/ci-summary.py || { echo 'Release rehearsal failed. Run Scripts/build-release.sh locally for details.'; exit 1; }
     echo 'Verifying encrypted recovery after an interrupted write'
     Scripts/verify-intake.sh --recovery-only >/dev/null 2>&1 || { echo 'Recovery verification failed.'; exit 1; }
 fi

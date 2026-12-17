@@ -30,7 +30,7 @@ Quit Stashed normally, replace the app in Applications with the staged copy and 
 
 ## Public CI
 
-Pushes to main and pull requests run a source scan and privacy tests on Ubuntu. Three independent GitHub-hosted Xcode 27 jobs cover package and app tests, bank and accounting checks, and a Release rehearsal with interrupted-write recovery. Each job uses read-only source access and discards build products. No code from a pull request runs on a signing machine. Check the [CI results](https://github.com/sagar8080/stashed/actions/workflows/ci.yml) before publishing.
+Pushes to main and pull requests run a source scan and privacy tests on Ubuntu. Five independent GitHub-hosted Xcode 27 jobs cover package and app tests, bank and accounting checks, and a Release rehearsal with interrupted-write recovery. Each job uses read-only source access and discards build products. No code from a pull request runs on a signing machine. Check the [CI results](https://github.com/sagar8080/stashed/actions/workflows/ci.yml) before publishing.
 
 Protect main, release workflows and version tags. Limit write access to trusted maintainers. Do not provision a persistent self-hosted runner, Apple certificate, notary password, Plaid secret or model credential for this workflow. The Developer ID certificate’s name and team are publicly visible in the signature.
 

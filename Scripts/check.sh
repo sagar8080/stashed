@@ -16,14 +16,26 @@ trap 'rm -rf -- "$scratch"' EXIT
 trap 'exit 130' HUP INT TERM
 derived="$scratch/DerivedData"
 
+suite=${1:-all}
+case "$suite" in
+  all|--ui|--app|--packages|--cloud) ;;
+  *) exit 2 ;;
+esac
 echo "==> design check"
 Scripts/design-check.sh
 
 for package in Packages/*/; do
+    case "$suite:$package" in
+        --app:*) continue ;;
+        --cloud:Packages/FinanceCloud/) ;;
+        --cloud:*|--packages:Packages/FinanceCloud/) continue ;;
+    esac
     echo "==> swift test $(basename "$package")"
     swift test --package-path "$package" --scratch-path "$scratch/package"
     rm -rf -- "$scratch/package"
 done
+
+case "$suite" in --packages|--cloud) exit 0 ;; esac
 
 only="-only-testing:StashedTests"
 [ "${1:-}" = "--ui" ] && only=""
