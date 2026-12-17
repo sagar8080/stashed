@@ -8,14 +8,21 @@ cd "$root"
 if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode.app ]; then
     export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 fi
-derived="$root/build/DerivedData"
+# Verification must not replace a developer's running app or leave package
+# builds, test runners, or result bundles behind.
+umask 077
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/stashed-check.XXXXXXXX")
+trap 'rm -rf -- "$scratch"' EXIT
+trap 'exit 130' HUP INT TERM
+derived="$scratch/DerivedData"
 
 echo "==> design check"
 Scripts/design-check.sh
 
 for package in Packages/*/; do
     echo "==> swift test $(basename "$package")"
-    swift test --package-path "$package"
+    swift test --package-path "$package" --scratch-path "$scratch/package"
+    rm -rf -- "$scratch/package"
 done
 
 only="-only-testing:StashedTests"
@@ -27,4 +34,8 @@ xcodebuild -project Stashed.xcodeproj -scheme Stashed -configuration Debug \
 
 echo "==> workspace lock checks"
 Scripts/verify-workspace-lock.sh "$derived"
+if [ "${1:-}" = "--ui" ]; then
+    echo "==> Ask approval layout"
+    Scripts/check-ask-layout.sh "$derived"
+fi
 echo "All checks passed."

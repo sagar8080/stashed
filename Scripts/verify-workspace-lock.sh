@@ -13,6 +13,7 @@ trap 'rm -rf -- "$stage"' EXIT
 xcrun swiftc -swift-version 6 -parse-as-library \
     -target "$(uname -m)-apple-macos27.0" -I "$products" -F "$products" -I "$includes" \
     -Xlinker -rpath -Xlinker "$app/MacOS" -Xlinker -rpath -Xlinker "$app/Frameworks" \
-    "$scripts/WorkspaceLockChecks.swift" "$scripts/StatementBatchChecks.swift" "$scripts/ReviewChecks.swift" \
+    "$scripts/WorkspaceLockChecks.swift" "$scripts/LedgerPreparationChecks.swift" \
+    "$scripts/StatementBatchChecks.swift" "$scripts/ReviewChecks.swift" "$scripts/ForesightChecks.swift" \
     "$scripts/../Tests/ArchiveStatementFixture.swift" "$app/MacOS/Stashed.debug.dylib" -o "$stage/check"
 "$stage/check"
