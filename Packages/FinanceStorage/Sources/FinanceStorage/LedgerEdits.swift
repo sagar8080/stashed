@@ -8,23 +8,64 @@ extension LedgerStore {
         try queue.read { try LedgerEdits.read($0) }
     }
 
+    /// MerchantName keys and on-device results stay inside the encrypted ledger.
+    @discardableResult
+    public func setPrivateMerchants(_ keys: Set<String>) throws -> [String: UUID] {
+        try queue.write { db in
+            let current = try LedgerEdits.privateMerchantIDs(db)
+            let identities = Dictionary(uniqueKeysWithValues: keys.map { ($0, current[$0] ?? UUID()) })
+            try LedgerEdits.save(identities.mapValues(\.uuidString), as: LedgerEdits.privateMerchantSetting, db: db)
+            return identities
+        }
+    }
+
+    public func setLocalCategories(_ categories: [TransactionKey: LocalSpendingCategory]) throws {
+        try setSetting(JSONEncoder().encode(categories), for: LedgerEdits.localCategorySetting)
+    }
+
     /// Saves the edit for one transaction. An empty edit removes it.
     public func setEdit(_ edit: TransactionEdit, for key: TransactionKey, now: Date = Date()) throws {
+        try setEdits([key: edit], now: now)
+    }
+
+    /// One encrypted transaction for the entire action, including releasing
+    /// a confirmed transfer when a person gives one side a different purpose.
+    /// Return exactly what was saved so the caller need not reload every table.
+    @discardableResult
+    public func setEdits(_ edits: [TransactionKey: TransactionEdit], unlinking pair: TransferPair? = nil,
+                         now: Date = Date()) throws -> [TransactionKey: TransactionEdit] {
+        guard !edits.isEmpty || pair != nil else { return [:] }
+        let saved = edits.mapValues { edit in
+            TransactionEdit(category: LedgerEdits.text(edit.category), merchant: LedgerEdits.text(edit.merchant),
+                            note: LedgerEdits.text(edit.note), isHidden: edit.isHidden)
+        }
         try queue.write { db in
-            try LedgerEdits.requireTransaction(key, db: db)
-            guard !edit.isEmpty else {
-                try db.execute(sql: "DELETE FROM transactionEdit WHERE accountID = ? AND transactionID = ?",
-                               arguments: [key.accountID, key.transactionID])
-                return
-            }
-            try db.execute(sql: """
+            let exists = try db.cachedStatement(sql: "SELECT EXISTS (SELECT 1 FROM ledgerTransaction WHERE accountID = ? AND id = ?)")
+            let remove = try db.cachedStatement(sql: "DELETE FROM transactionEdit WHERE accountID = ? AND transactionID = ?")
+            let upsert = try db.cachedStatement(sql: """
                 INSERT INTO transactionEdit (accountID, transactionID, category, merchant, note, isHidden, updatedAt)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(accountID, transactionID) DO UPDATE SET category = excluded.category, merchant = excluded.merchant,
                     note = excluded.note, isHidden = excluded.isHidden, updatedAt = excluded.updatedAt
-                """, arguments: [key.accountID, key.transactionID, LedgerEdits.text(edit.category), LedgerEdits.text(edit.merchant),
-                                 LedgerEdits.text(edit.note), edit.isHidden, now.timeIntervalSinceReferenceDate])
+                """)
+            for (key, edit) in saved {
+                let arguments: StatementArguments = [key.accountID, key.transactionID]
+                guard try Bool.fetchOne(exists, arguments: arguments) == true else { throw LedgerStoreError.invalidReference }
+                if edit.isEmpty {
+                    try remove.execute(arguments: arguments)
+                } else {
+                    try upsert.execute(arguments: arguments + [edit.category, edit.merchant, edit.note, edit.isHidden, now.timeIntervalSinceReferenceDate])
+                }
+            }
+            if let pair {
+                guard saved[pair.outflow] != nil || saved[pair.inflow] != nil else { throw LedgerStoreError.invalidTransfer }
+                try db.execute(sql: """
+                    DELETE FROM transferDecision WHERE isLinked AND outAccountID = ? AND outID = ? AND inAccountID = ? AND inID = ?
+                    """, arguments: [pair.outflow.accountID, pair.outflow.transactionID, pair.inflow.accountID, pair.inflow.transactionID])
+                guard db.changesCount == 1 else { throw LedgerStoreError.invalidTransfer }
+            }
         }
+        return saved
     }
 
     /// Replaces the rules with these, in this order.
@@ -53,18 +94,25 @@ extension LedgerStore {
     /// Splits a transaction into parts, or with nil makes it whole again.
     public func setSplit(_ lines: [SplitLine]?, for key: TransactionKey) throws {
         try queue.write { db in
-            try LedgerEdits.requireTransaction(key, db: db)
+            guard let posting = try LedgerEdits.postingAmount(key, db: db) else { throw LedgerStoreError.invalidReference }
+            if let lines, !SplitLine.isValid(lines, total: posting.amount, currency: posting.currency) {
+                throw LedgerStoreError.invalidSplit
+            }
             try db.execute(sql: "DELETE FROM transactionSplit WHERE accountID = ? AND transactionID = ?",
                            arguments: [key.accountID, key.transactionID])
+            let retained = Set((lines ?? []).compactMap { $0.identity })
+            let overrides = try String.fetchAll(db, sql: "SELECT splitID FROM economicOverride WHERE accountID = ? AND transactionID = ? AND splitID != ''",
+                                                arguments: [key.accountID, key.transactionID])
+            for split in overrides where !retained.contains(split) {
+                try db.execute(sql: "DELETE FROM economicOverride WHERE accountID = ? AND transactionID = ? AND splitID = ?",
+                               arguments: [key.accountID, key.transactionID, split])
+            }
             guard let lines else { return }
-            let amount = try String.fetchOne(db, sql: "SELECT amount FROM ledgerTransaction WHERE accountID = ? AND id = ?",
-                                             arguments: [key.accountID, key.transactionID]).map(LedgerStore.decode)
-            guard let amount, SplitLine.isValid(lines, total: amount) else { throw LedgerStoreError.invalidSplit }
             for (position, line) in lines.enumerated() {
                 try db.execute(sql: """
-                    INSERT INTO transactionSplit (accountID, transactionID, position, category, amount, note) VALUES (?, ?, ?, ?, ?, ?)
+                    INSERT INTO transactionSplit (accountID, transactionID, position, category, amount, note, stableID) VALUES (?, ?, ?, ?, ?, ?, ?)
                     """, arguments: [key.accountID, key.transactionID, position, line.category.trimmingCharacters(in: .whitespacesAndNewlines),
-                                     try LedgerStore.encode(line.amount), LedgerEdits.text(line.note)])
+                                     try LedgerStore.encode(line.amount), LedgerEdits.text(line.note), line.identity ?? UUID().uuidString])
             }
         }
     }
@@ -76,6 +124,7 @@ extension LedgerStore {
             try LedgerEdits.requireTransaction(pair.outflow, db: db)
             try LedgerEdits.requireTransaction(pair.inflow, db: db)
             guard pair.outflow.accountID != pair.inflow.accountID else { throw LedgerStoreError.invalidTransfer }
+            if linked == true, try !LedgerEdits.canConfirmTransfer(pair, db: db) { throw LedgerStoreError.invalidTransfer }
             let sides: StatementArguments = [pair.outflow.accountID, pair.outflow.transactionID, pair.inflow.accountID, pair.inflow.transactionID]
             try db.execute(sql: "DELETE FROM transferDecision WHERE outAccountID = ? AND outID = ? AND inAccountID = ? AND inID = ?",
                            arguments: sides)
@@ -108,7 +157,177 @@ extension LedgerStore {
     /// Renames a category everywhere it appears: imported rows, edits, splits, rules, budgets and cards.
     /// Renaming onto a category that already exists merges the two.
     public func renameCategory(_ old: String, to new: String, now: Date = Date()) throws {
-        try queue.write { db in try LedgerEdits.rename(old, to: new, now: now.timeIntervalSinceReferenceDate, db: db) }
+        try queue.write { db in
+            var overlay = LedgerOverlay()
+            overlay.categoryGroups = try LedgerEdits.table(LedgerEdits.categoryGroupSetting, db: db)
+            try LedgerEdits.rename(old, to: new, now: now.timeIntervalSinceReferenceDate, db: db)
+            if let new = LedgerEdits.text(new) { overlay.carryGroup(from: old, to: new) }
+            try LedgerEdits.save(overlay.categoryGroups, as: LedgerEdits.categoryGroupSetting, db: db)
+        }
+    }
+
+    /// Puts a category in a group. Nil returns it to its built-in group.
+    public func setGroup(_ group: String?, of category: String) throws {
+        try queue.write { db in
+            guard LedgerEdits.text(category) != nil else { throw LedgerStoreError.invalidCategory }
+            var table = try LedgerEdits.table(LedgerEdits.categoryGroupSetting, db: db)
+            table[SpendingCategory.key(category)] = LedgerEdits.text(group)
+            try LedgerEdits.save(table, as: LedgerEdits.categoryGroupSetting, db: db)
+        }
+    }
+
+    /// Removes a category the person made. Rows, rules and budgets that use it are untouched, so it stays listed while in use.
+    public func removeCategory(_ name: String) throws {
+        try queue.write { db in
+            let key = SpendingCategory.key(name)
+            for stored in try String.fetchAll(db, sql: "SELECT name FROM customCategory") where SpendingCategory.key(stored) == key {
+                try db.execute(sql: "DELETE FROM customCategory WHERE name = ?", arguments: [stored])
+            }
+            var table = try LedgerEdits.table(LedgerEdits.categoryGroupSetting, db: db)
+            table[key] = nil
+            try LedgerEdits.save(table, as: LedgerEdits.categoryGroupSetting, db: db)
+        }
+    }
+
+    /// Remembers that two accounts are not one account, so merging them is not suggested again.
+    public func setDistinct(_ pair: String) throws {
+        try queue.write { db in
+            var table = try LedgerEdits.table(LedgerEdits.distinctAccountSetting, db: db)
+            table[pair] = "1"
+            try LedgerEdits.save(table, as: LedgerEdits.distinctAccountSetting, db: db)
+        }
+    }
+
+    /// Puts a category away, or brings it back. Reserved names stay, because totals depend on them.
+    public func setHidden(_ hidden: Bool, category: String) throws {
+        try queue.write { db in
+            guard let name = LedgerEdits.text(category), !(hidden && SpendingCategory.isReserved(name)) else { throw LedgerStoreError.invalidCategory }
+            var table = try LedgerEdits.table(LedgerEdits.hiddenCategorySetting, db: db)
+            table[SpendingCategory.key(name)] = hidden ? name : nil
+            try LedgerEdits.save(table, as: LedgerEdits.hiddenCategorySetting, db: db)
+        }
+    }
+
+    /// The legacy dictionary must never rewrite a Plaid report or a matching
+    /// statement, including after the bank has been disconnected.
+    @discardableResult
+    public func recategorize(_ changes: [CategoryRefresh.Change]) throws -> Int {
+        try queue.write { db in
+            var protected = Set<TransactionKey>()
+            let reports = try Row.fetchCursor(db, sql: "SELECT DISTINCT accountID, id FROM plaidReport")
+            while let row = try reports.next() {
+                protected.insert(TransactionKey(accountID: row["accountID"], transactionID: row["id"]))
+            }
+            var updated = 0
+            for change in changes where !protected.contains(change.key) {
+                guard let category = LedgerEdits.text(change.to) else { throw LedgerStoreError.invalidCategory }
+                let args: StatementArguments = [category, change.key.accountID, change.key.transactionID]
+                try db.execute(sql: "UPDATE ledgerTransaction SET category = ? WHERE accountID = ? AND id = ? AND category = ?",
+                               arguments: args + [change.from])
+                guard db.changesCount == 1 else { continue }
+                try db.execute(sql: "UPDATE transactionReport SET category = ? WHERE accountID = ? AND id = ?", arguments: args)
+                updated += 1
+            }
+            return updated
+        }
+    }
+
+    /// Merges `source` into `target`. Transactions only `source` has move across with their edits; ones both have,
+    /// by identity or by amount and day, are kept once as `target` has them. `source` is then gone.
+    @discardableResult
+    public func mergeAccount(_ source: String, into target: String, calendar: Calendar = .current) throws -> MergeSummary {
+        try queue.write { db in
+            func rows(_ account: String) throws -> [LedgerTransaction] {
+                try Row.fetchAll(db, sql: "SELECT * FROM ledgerTransaction WHERE accountID = ? ORDER BY date, id", arguments: [account]).map { row in
+                    LedgerTransaction(id: row["id"], accountID: target, date: Date(timeIntervalSinceReferenceDate: row["date"]),
+                                      merchant: row["merchant"], amount: try LedgerStore.decode(row["amount"]), category: row["category"],
+                                      isPending: row["isPending"])
+                }
+            }
+            let currencies = try String.fetchAll(db, sql: "SELECT currency FROM account WHERE id IN (?, ?)", arguments: [source, target])
+            guard source != target, currencies.count == 2, currencies[0].caseInsensitiveCompare(currencies[1]) == .orderedSame else {
+                throw LedgerStoreError.invalidReference
+            }
+            let overlap = ImportOverlap.sort(incoming: try rows(source), existing: try rows(target), calendar: calendar)
+            // A linked account must continue to receive its own corrections
+            // after a merge. Two different accounts on one connection cannot
+            // safely be collapsed onto the same target.
+            if try Bool.fetchOne(db, sql: """
+                SELECT EXISTS(SELECT 1 FROM plaidAccount a JOIN plaidAccount b ON a.linkID = b.linkID
+                              WHERE a.accountID = ? AND b.accountID = ?)
+                """, arguments: [source, target]) == true { throw LedgerStoreError.invalidReference }
+            try db.execute(sql: "UPDATE plaidAccount SET accountID = ? WHERE accountID = ?", arguments: [target, source])
+
+            // An edit made on the copy that goes is kept on the copy that stays, unless that one has its own.
+            func carryEdit(from id: String, to kept: String) throws {
+                // The cascading report key also moves bank bindings and removals.
+                try db.execute(sql: """
+                    UPDATE transactionReport SET accountID = ?, id = ?
+                    WHERE accountID = ? AND id = ? AND batchID IN (SELECT batchID FROM plaidBatch)
+                    """, arguments: [target, kept, source, id])
+                try db.execute(sql: """
+                    INSERT OR IGNORE INTO transactionEdit (accountID, transactionID, category, merchant, note, isHidden, updatedAt)
+                    SELECT ?, ?, category, merchant, note, isHidden, updatedAt FROM transactionEdit WHERE accountID = ? AND transactionID = ?
+                    """, arguments: [target, kept, source, id])
+            }
+            for row in overlap.known { try carryEdit(from: row.id, to: row.id) }
+            for pair in overlap.repeats { try carryEdit(from: pair.incoming.id, to: pair.existing.id) }
+
+            for row in overlap.new {
+                try db.execute(sql: """
+                    INSERT INTO ledgerTransaction (accountID, id, date, merchant, amount, category, isPending)
+                    SELECT ?, id, date, merchant, amount, category, isPending FROM ledgerTransaction WHERE accountID = ? AND id = ?
+                    """, arguments: [target, source, row.id])
+                let moved: StatementArguments = [target, source, row.id]
+                try db.execute(sql: "UPDATE transactionEdit SET accountID = ? WHERE accountID = ? AND transactionID = ?", arguments: moved)
+                try db.execute(sql: "UPDATE economicOverride SET accountID = ? WHERE accountID = ? AND transactionID = ?", arguments: moved)
+                try db.execute(sql: "UPDATE transactionSplit SET accountID = ? WHERE accountID = ? AND transactionID = ?", arguments: moved)
+                try db.execute(sql: "UPDATE transactionReport SET accountID = ? WHERE accountID = ? AND id = ?", arguments: moved)
+                // A transfer decision between the two accounts no longer describes two accounts.
+                try db.execute(sql: "DELETE FROM transferDecision WHERE (outAccountID = ?1 AND outID = ?2 AND inAccountID = ?3) OR (inAccountID = ?1 AND inID = ?2 AND outAccountID = ?3)",
+                               arguments: [source, row.id, target])
+                try db.execute(sql: "UPDATE transferDecision SET outAccountID = ? WHERE outAccountID = ? AND outID = ?", arguments: moved)
+                try db.execute(sql: "UPDATE transferDecision SET inAccountID = ? WHERE inAccountID = ? AND inID = ?", arguments: moved)
+            }
+            // What is left under the old account is held by the kept one already.
+            try db.execute(sql: "DELETE FROM transactionReport WHERE accountID = ?", arguments: [source])
+            try db.execute(sql: "DELETE FROM ledgerTransaction WHERE accountID = ?", arguments: [source])
+
+            try db.execute(sql: "INSERT OR IGNORE INTO accountBalance (accountID, date, amount) SELECT ?, date, amount FROM accountBalance WHERE accountID = ?",
+                           arguments: [target, source])
+            try db.execute(sql: "DELETE FROM accountBalance WHERE accountID = ?", arguments: [source])
+            try db.execute(sql: "UPDATE OR IGNORE balanceReport SET accountID = ? WHERE accountID = ?", arguments: [target, source])
+            try db.execute(sql: "DELETE FROM balanceReport WHERE accountID = ?", arguments: [source])
+            try db.execute(sql: "UPDATE OR IGNORE statementSuffix SET accountID = ? WHERE accountID = ?", arguments: [target, source])
+            try db.execute(sql: "UPDATE OR IGNORE statementCoverage SET accountID = ? WHERE accountID = ?", arguments: [target, source])
+            try db.execute(sql: "UPDATE OR IGNORE accountOwnership SET accountID = ? WHERE accountID = ?", arguments: [target, source])
+            try db.execute(sql: "UPDATE categoryRule SET accountID = ? WHERE accountID = ?", arguments: [target, source])
+            try db.execute(sql: "UPDATE rewardCard SET accountID = ? WHERE accountID = ?", arguments: [target, source])
+            try db.execute(sql: """
+                UPDATE accountReport SET id = ?1, name = (SELECT name FROM account WHERE id = ?1),
+                    institution = (SELECT institution FROM account WHERE id = ?1)
+                WHERE id = ?2 AND batchID IN (SELECT batchID FROM plaidBatch)
+                """, arguments: [target, source])
+            try db.execute(sql: "DELETE FROM accountReport WHERE id = ?", arguments: [source])
+            try db.execute(sql: "DELETE FROM accountEdit WHERE accountID = ?", arguments: [source])
+            try db.execute(sql: "DELETE FROM account WHERE id = ?", arguments: [source])
+
+            var suffixes = try LedgerEdits.table(LedgerEdits.accountSuffixSetting, db: db)
+            if suffixes[target] == nil { suffixes[target] = suffixes[source] }
+            suffixes[source] = nil
+            try LedgerEdits.save(suffixes, as: LedgerEdits.accountSuffixSetting, db: db)
+            try LedgerHistory.dropEmptyBatches(db)
+            return MergeSummary(moved: overlap.new.count, shared: overlap.known.count + overlap.repeats.count)
+        }
+    }
+
+    /// Records the last four digits of an account's number. Nil forgets them.
+    public func setAccountSuffix(_ suffix: String?, for accountID: String) throws {
+        try queue.write { db in
+            var table = try LedgerEdits.table(LedgerEdits.accountSuffixSetting, db: db)
+            table[accountID] = LedgerEdits.text(suffix)
+            try LedgerEdits.save(table, as: LedgerEdits.accountSuffixSetting, db: db)
+        }
     }
 
     /// Names an account the person's way. Nil restores the imported name.
@@ -205,6 +424,8 @@ enum LedgerEdits {
 
     static func read(_ db: Database) throws -> LedgerOverlay {
         var overlay = LedgerOverlay()
+        overlay.privateMerchantIDs = try privateMerchantIDs(db)
+        overlay.localCategories = try decodedSetting(localCategorySetting, db: db) ?? [:]
         for row in try Row.fetchAll(db, sql: "SELECT * FROM transactionEdit") {
             overlay.edits[TransactionKey(accountID: row["accountID"], transactionID: row["transactionID"])] =
                 TransactionEdit(category: row["category"], merchant: row["merchant"], note: row["note"], isHidden: row["isHidden"])
@@ -224,8 +445,9 @@ enum LedgerEdits {
         }
         for row in try Row.fetchAll(db, sql: "SELECT * FROM transactionSplit ORDER BY accountID, transactionID, position") {
             let key = TransactionKey(accountID: row["accountID"], transactionID: row["transactionID"])
-            overlay.splits[key, default: []].append(SplitLine(category: row["category"], amount: try LedgerStore.decode(row["amount"]),
-                                                              note: row["note"]))
+            var line = SplitLine(category: row["category"], amount: try LedgerStore.decode(row["amount"]), note: row["note"])
+            line.identity = row["stableID"]
+            overlay.splits[key, default: []].append(line)
         }
         for row in try Row.fetchAll(db, sql: "SELECT * FROM transferDecision") {
             let pair = TransferPair(outflow: TransactionKey(accountID: row["outAccountID"], transactionID: row["outID"]),
@@ -239,7 +461,72 @@ enum LedgerEdits {
         for row in try Row.fetchAll(db, sql: "SELECT accountID, name FROM accountEdit WHERE name IS NOT NULL") {
             overlay.accountNames[row["accountID"]] = row["name"]
         }
+        overlay.categoryGroups = try table(categoryGroupSetting, db: db)
+        overlay.accountSuffixes = try table(accountSuffixSetting, db: db)
+        // Manual corrections take precedence. Never guess between conflicting statements.
+        for row in try Row.fetchAll(db, sql: """
+            SELECT accountID, MIN(suffix) AS suffix FROM statementSuffix
+            GROUP BY accountID HAVING COUNT(DISTINCT suffix) = 1
+            """) {
+            let id: String = row["accountID"]
+            if overlay.accountSuffixes[id] == nil { overlay.accountSuffixes[id] = row["suffix"] }
+        }
+        overlay.hiddenCategories = try table(hiddenCategorySetting, db: db)
+        overlay.distinctAccounts = Set(try table(distinctAccountSetting, db: db).keys)
+        for row in try Row.fetchAll(db, sql: "SELECT * FROM statementCoverage ORDER BY accountID, firstDay") {
+            overlay.evidence.intervals.append(.init(accountID: row["accountID"],
+                firstDay: Date(timeIntervalSinceReferenceDate: row["firstDay"]),
+                lastDay: Date(timeIntervalSinceReferenceDate: row["lastDay"])))
+        }
+        for row in try Row.fetchAll(db, sql: "SELECT * FROM accountOwnership") {
+            overlay.evidence.ownership[row["accountID"]] = Ownership(rawValue: row["ownership"])
+        }
+        for row in try Row.fetchAll(db, sql: "SELECT * FROM economicOverride") {
+            let split: String = row["splitID"]
+            let key = TransactionKey(accountID: row["accountID"], transactionID: split.isEmpty ? row["transactionID"] : split)
+            overlay.evidence.overrides[key] = EconomicKind(rawValue: row["kind"])
+        }
         return overlay
+    }
+
+    static let categoryGroupSetting = "category.groups.v1"
+    static let accountSuffixSetting = "account.suffixes.v1"
+    static let hiddenCategorySetting = "category.hidden.v1"
+    static let distinctAccountSetting = "account.distinct.v1"
+    static let privateMerchantSetting = "merchant.private.v1"
+    static let localCategorySetting = "category.local.v1"
+
+    static func privateMerchantIDs(_ db: Database) throws -> [String: UUID] {
+        let ids: [String: UUID] = try decodedSetting(privateMerchantSetting, db: db) ?? [:]
+        guard Set(ids.values).count == ids.count else { throw LedgerStoreError.corruptLedger }
+        return ids
+    }
+
+    /// Only an absent setting means the workspace has no saved choices.
+    private static func decodedSetting<Value: Decodable>(_ name: String, db: Database) throws -> Value? {
+        guard let data = try Data.fetchOne(db, sql: "SELECT data FROM setting WHERE name = ?", arguments: [name]) else {
+            return nil
+        }
+        do { return try JSONDecoder().decode(Value.self, from: data) }
+        catch { throw LedgerStoreError.corruptLedger }
+    }
+
+    /// A small name-to-name table kept as one setting.
+    static func table(_ name: String, db: Database) throws -> [String: String] {
+        guard let data = try Data.fetchOne(db, sql: "SELECT data FROM setting WHERE name = ?", arguments: [name]) else { return [:] }
+        guard let table = try? JSONDecoder().decode([String: String].self, from: data) else { throw LedgerStoreError.corruptLedger }
+        return table
+    }
+
+    static func save(_ table: [String: String], as name: String, db: Database) throws {
+        if table.isEmpty {
+            try db.execute(sql: "DELETE FROM setting WHERE name = ?", arguments: [name])
+        } else {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .sortedKeys
+            try db.execute(sql: "INSERT INTO setting (name, data) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET data = excluded.data",
+                           arguments: [name, try encoder.encode(table)])
+        }
     }
 
     // MARK: Writing
@@ -248,6 +535,48 @@ enum LedgerEdits {
     static func text(_ value: String?) -> String? {
         guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
         return trimmed
+    }
+
+    static func postingAmount(_ key: TransactionKey, db: Database) throws -> (amount: Decimal, currency: String)? {
+        guard let row = try Row.fetchOne(db, sql: """
+            SELECT t.amount, a.currency FROM ledgerTransaction t JOIN account a ON a.id = t.accountID
+            WHERE t.accountID = ? AND t.id = ?
+            """, arguments: [key.accountID, key.transactionID]) else { return nil }
+        return (try LedgerStore.decode(row["amount"]), row["currency"])
+    }
+
+    /// Check the two current postings under the same lock as the decision.
+    /// Rejecting or forgetting a stale pair remains possible.
+    static func canConfirmTransfer(_ pair: TransferPair, db: Database) throws -> Bool {
+        func leg(_ key: TransactionKey) throws -> Row? {
+            try Row.fetchOne(db, sql: """
+                SELECT t.amount, a.currency, a.kind, e.category, p.kind AS purpose
+                FROM ledgerTransaction t JOIN account a ON a.id = t.accountID
+                LEFT JOIN accountOwnership o ON o.accountID = a.id
+                LEFT JOIN transactionEdit e ON e.accountID = t.accountID AND e.transactionID = t.id
+                LEFT JOIN economicOverride p ON p.accountID = t.accountID AND p.transactionID = t.id AND p.splitID = ''
+                WHERE t.accountID = ? AND t.id = ? AND NOT t.isPending AND NOT COALESCE(e.isHidden, 0)
+                    AND COALESCE(o.ownership, 'owned') = 'owned'
+                    AND NOT EXISTS (SELECT 1 FROM transactionSplit s WHERE s.accountID = t.accountID AND s.transactionID = t.id)
+                """, arguments: [key.accountID, key.transactionID])
+        }
+        guard pair.outflow.accountID != pair.inflow.accountID,
+              let debit = try leg(pair.outflow), let credit = try leg(pair.inflow) else { return false }
+        let code = (debit["currency"] as String).uppercased()
+        let amount = try LedgerStore.decode(debit["amount"])
+        guard code == (credit["currency"] as String).uppercased(), amount < 0,
+              CurrencyPrecision.isExact(amount, currency: code),
+              try LedgerStore.decode(credit["amount"]) == -amount else { return false }
+        let purpose = EconomicKind.paired(from: AccountKind(rawValue: debit["kind"]), to: AccountKind(rawValue: credit["kind"]))
+        for row in [debit, credit] {
+            if let override: String = row["purpose"], override != purpose.rawValue { return false }
+            if let category: String = row["category"] {
+                guard SpendingCategory.isTransfer(category) else { return false }
+                if SpendingCategory.isSavingsTransfer(category), purpose != .savings { return false }
+                if SpendingCategory.key(category).contains("card"), purpose != .cardPayment { return false }
+            }
+        }
+        return true
     }
 
     static func requireTransaction(_ key: TransactionKey, db: Database) throws {

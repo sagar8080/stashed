@@ -98,3 +98,32 @@ private func id(_ n: Int) -> UUID { UUID(uuidString: String(format: "00000000-00
     #expect(throws: (any Error).self) { try store.saveWorkspace(invalid) }
     #expect(try store.workspace() == workspace)
 }
+
+@Test func versionsTwoAndThreeGainStableIdentitiesWithoutSyntheticCoverage() throws {
+    for version in ["v2-workspace", "v3-history"] {
+        let fixture = try MigratedFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.folder) }
+        let db = try LedgerStore.openForTesting(url: fixture.url, key: fixture.key, upTo: version)
+        if version == "v3-history" {
+            try db.write { db in
+                try db.execute(sql: """
+                    INSERT INTO transactionSplit (accountID, transactionID, position, category, amount)
+                    VALUES ('card', 'cafe-1', 0, 'Food', '-1'), ('card', 'cafe-1', 1, 'Dining', '-2')
+                    """)
+            }
+        }
+        try db.close()
+        let store = try LedgerStore(url: fixture.url, key: fixture.key)
+        let before = try store.overlay()
+        #expect(before.evidence.intervals.isEmpty)
+        #expect(try store.snapshot().transactions.count == 4)
+        if version == "v3-history" {
+            let ids = Set(before.splits.values.flatMap { $0.compactMap(\.identity) })
+            #expect(ids.count == 2)
+        }
+        store.close()
+        let reopened = try LedgerStore(url: fixture.url, key: fixture.key)
+        #expect(try reopened.overlay() == before)
+        reopened.close()
+    }
+}

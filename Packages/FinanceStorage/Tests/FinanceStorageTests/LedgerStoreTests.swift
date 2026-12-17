@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import Testing
 import FinanceCore
 @testable import FinanceStorage
@@ -180,6 +181,23 @@ private struct LedgerFixture {
     #expect(try reopened.bankAccessURL() == nil)
 }
 
+@Test func legacyPlaidCredentialsAreQuarantinedAndExcludedFromBackups() throws {
+    let fixture = LedgerFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.folder) }
+    let store = try LedgerStore(url: fixture.url, key: fixture.key)
+    #expect(try !store.hasLegacyPlaidConnection())
+    try store.setSetting(Data("legacy".utf8), for: "bank.plaid.connection.v1")
+    try store.setSetting(Data("retained".utf8), for: "unrelated")
+    let destination = fixture.folder.appendingPathComponent("backup.sqlite")
+    try store.backup(to: destination)
+    let copy = try LedgerStore(url: destination, key: fixture.key)
+    #expect(try !copy.hasLegacyPlaidConnection())
+    #expect(try copy.setting("unrelated") == Data("retained".utf8))
+    #expect(try store.hasLegacyPlaidConnection())
+    try store.removeLegacyPlaidConnection()
+    #expect(try !store.hasLegacyPlaidConnection())
+}
+
 @Test func closingTheStoreZeroesTheKeyAndRefusesFurtherUse() throws {
     let fixture = LedgerFixture()
     defer { try? FileManager.default.removeItem(at: fixture.folder) }
@@ -199,4 +217,116 @@ private struct LedgerFixture {
     #expect(secret.isWiped)
     #expect(secret.rawBytesForTesting() == Array(repeating: 0, count: 32))
     #expect(throws: SecretBytesError.self) { _ = try secret.withData { $0.count } }
+}
+
+@Test func failedSecondDocumentRollsBackRowsCoverageAndProvenanceOnReopen() throws {
+    let f = LedgerFixture()
+    defer { try? FileManager.default.removeItem(at: f.folder) }
+    let initial = LedgerSnapshot(accounts: [f.account])
+    // The shared fixture deliberately exercises raw sub-cent persistence.
+    // This test must reach the second SQLite write with two valid statements.
+    var posting = f.transaction
+    posting.amount = try #require(Decimal(string: "-10000000000.01"))
+    let doc = LedgerSnapshot(accounts: [f.account], transactions: [posting])
+    let valid = StatementEvidence(digest: "valid", snapshot: doc,
+                                  intervals: [.init(accountID: f.account.id, firstDay: f.date, lastDay: f.date)])
+    let fault = StatementEvidence(digest: "fault", snapshot: doc)
+    #expect(valid.validStructure && fault.validStructure)
+    do {
+        let store = try LedgerStore(url: f.url, key: f.key)
+        try store.merge(initial)
+        try store.queue.write { db in
+            try db.execute(sql: """
+                CREATE TEMP TRIGGER stop_write BEFORE INSERT ON statementDocument
+                WHEN NEW.digest = 'fault' BEGIN SELECT RAISE(ABORT, 'injected write failure'); END
+                """)
+        }
+        #expect(throws: DatabaseError.self) { try store.importDocuments([valid, fault], group: UUID()) }
+        store.close()
+    }
+    let store = try LedgerStore(url: f.url, key: f.key)
+    defer { store.close() }
+    try store.verifyIntegrity()
+    #expect(try store.snapshot() == initial)
+    #expect(try store.documentDigests().isEmpty)
+    #expect(try store.overlay().evidence.intervals.isEmpty)
+    #expect(try store.imports().count == 1)
+    #expect(try store.importDocuments([valid], group: UUID()) == 1)
+}
+
+@Test func damagedAmountNeverDecodesAsANumericPrefix() throws {
+    for text in ["12abc", "0.95 trailing text", "1e", "1.2.3", "1,234.00", "1\u{0}2"] {
+        #expect(throws: LedgerStoreError.corruptLedger) { try LedgerStore.decode(text) }
+    }
+}
+
+@Test func sqliteFullDuringAnImportLeavesTheLastCommittedSnapshotUsable() throws {
+    let f = LedgerFixture()
+    defer { try? FileManager.default.removeItem(at: f.folder) }
+    let initial = LedgerSnapshot(accounts: [f.account], transactions: [f.transaction])
+    do {
+        let store = try LedgerStore(url: f.url, key: f.key)
+        try store.merge(initial)
+        // Limit only this disposable connection. The previous pages still fit.
+        try store.queue.writeWithoutTransaction { db in try db.execute(sql: "PRAGMA max_page_count = 1") }
+        var draft = initial
+        draft.accounts[0].balance = -1
+        draft.transactions[0].merchant = String(repeating: "x", count: 512 * 1024)
+        do {
+            try store.merge(draft)
+            Issue.record("The write exceeded the test page quota")
+        } catch let error as DatabaseError {
+            #expect(error.resultCode == .SQLITE_FULL)
+        }
+        #expect(try store.snapshot() == initial)
+        store.close()
+    }
+    let reopened = try LedgerStore(url: f.url, key: f.key)
+    defer { reopened.close() }
+    try reopened.verifyIntegrity()
+    #expect(try reopened.imports().count == 1)
+    #expect(try reopened.snapshot() == initial)
+}
+
+@Test func encryptedReviewDraftSurvivesReopenAndFailedPostingWithoutChangingReports() throws {
+    let f = LedgerFixture()
+    defer { try? FileManager.default.removeItem(at: f.folder) }
+    let draft = StatementDraft(digest: "source", kind: .checking, institution: "Test", suffix: nil,
+                               currency: "USD", start: nil, end: f.date, opening: 300, closing: 250,
+                               rows: [.init(date: f.date, merchant: "Private Draft Canary", amount: -49, category: "Other")])
+    do {
+        let store = try LedgerStore(url: f.url, key: f.key)
+        #expect(try store.importDocuments([], group: UUID(), drafts: [draft, draft]) == 0)
+        #expect(try store.snapshot() == LedgerSnapshot())
+        #expect(try store.imports().isEmpty)
+        #expect(try store.documentDigests().isEmpty)
+        store.close()
+    }
+    #expect(try Data(contentsOf: f.url).range(of: Data("Private Draft Canary".utf8)) == nil)
+    let store = try LedgerStore(url: f.url, key: f.key)
+    #expect(try store.statementDrafts() == [draft])
+    let group = UUID()
+    let doc = StatementEvidence(digest: draft.id, snapshot: LedgerSnapshot(accounts: [f.account], transactions: [
+        LedgerTransaction(id: "corrected", accountID: f.account.id, date: f.date, merchant: "Corrected", amount: -50, category: "Other")
+    ]))
+    try store.queue.write { db in
+        try db.execute(sql: """
+            CREATE TEMP TRIGGER fail_resolution BEFORE INSERT ON statementDocument
+            BEGIN SELECT RAISE(ABORT, 'injected write failure'); END
+            """)
+    }
+    #expect(throws: (any Error).self) { try store.importDocuments([doc], group: group, resolving: draft.id) }
+    #expect(try store.statementDrafts() == [draft])
+    #expect(try store.snapshot() == LedgerSnapshot())
+    try store.queue.write { db in try db.execute(sql: "DROP TRIGGER fail_resolution") }
+    #expect(try store.importDocuments([doc], group: group, resolving: draft.id) == 1)
+    #expect(throws: (any Error).self) { try store.importDocuments([doc], group: group, resolving: draft.id) }
+    #expect(try store.importDocuments([], group: group, drafts: [draft]) == 0)
+    #expect(try store.statementDrafts().isEmpty)
+    #expect(try store.imports().count == 1)
+    try store.undoDocuments(group)
+    #expect(try store.snapshot() == LedgerSnapshot())
+    _ = try store.importDocuments([], group: group, drafts: [draft])
+    try store.discardDraft(draft.id)
+    #expect(try store.statementDrafts().isEmpty)
 }

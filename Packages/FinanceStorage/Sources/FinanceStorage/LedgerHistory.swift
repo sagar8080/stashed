@@ -52,6 +52,7 @@ extension LedgerStore {
         try queue.write { db in
             let key = TransactionKey(transaction)
             guard let batches = try LedgerHistory.manualBatches(of: key, db: db) else { throw LedgerStoreError.notManual }
+            try LedgerHistory.requireManualAmount(transaction.amount, accountID: key.accountID, db: db)
             for batch in batches {
                 try db.execute(sql: """
                     UPDATE transactionReport SET date = ?, merchant = ?, amount = ?, category = ?, isPending = ?
@@ -79,6 +80,8 @@ extension LedgerStore {
             guard try Bool.fetchOne(db, sql: "SELECT EXISTS (SELECT 1 FROM account WHERE id = ?)", arguments: [id]) == true else {
                 throw LedgerStoreError.invalidReference
             }
+            try db.execute(sql: "DELETE FROM plaidCursor WHERE linkID IN (SELECT linkID FROM plaidAccount WHERE accountID = ?)",
+                           arguments: [id])
             for statement in ["DELETE FROM transactionReport WHERE accountID = ?", "DELETE FROM balanceReport WHERE accountID = ?",
                               "DELETE FROM accountReport WHERE id = ?", "DELETE FROM ledgerTransaction WHERE accountID = ?",
                               "DELETE FROM accountBalance WHERE accountID = ?", "DELETE FROM account WHERE id = ?"] {
@@ -148,11 +151,25 @@ enum LedgerHistory {
 
     // MARK: Recording
 
+    static func requireManualAmount(_ amount: Decimal, accountID: String, db: Database) throws {
+        guard let code = try String.fetchOne(db, sql: "SELECT currency FROM account WHERE id = ?", arguments: [accountID]) else {
+            throw LedgerStoreError.invalidReference
+        }
+        guard CurrencyPrecision.isExact(amount, currency: code) else { throw LedgerStoreError.invalidAmount }
+    }
+
     static func record(_ snapshot: LedgerSnapshot, id: UUID, source: ImportSource, at date: Date, db: Database) throws {
         let batch = id.uuidString
         try db.execute(sql: "INSERT INTO importBatch (id, kind, label, importedAt) VALUES (?, ?, ?, ?)",
                        arguments: [batch, source.kind.rawValue, source.label, date.timeIntervalSinceReferenceDate])
         for account in snapshot.accounts {
+            if source.kind == .manual {
+                guard CurrencyPrecision.isExact(account.balance, currency: account.currency) else {
+                    throw LedgerStoreError.invalidAmount
+                }
+                if let prior = try String.fetchOne(db, sql: "SELECT currency FROM account WHERE id = ?", arguments: [account.id]),
+                   prior.uppercased() != account.currency.uppercased() { throw LedgerStoreError.invalidReference }
+            }
             let values: [(any DatabaseValueConvertible)?] = [batch, account.id, account.name, account.institution, account.kind.rawValue,
                                               account.currency, try LedgerStore.encode(account.balance),
                                               account.asOf.timeIntervalSinceReferenceDate]
@@ -170,7 +187,16 @@ enum LedgerHistory {
                 WHERE excluded.asOf >= account.asOf
                 """, arguments: StatementArguments(values.dropFirst()))
         }
+        // Preserve only intervals explicitly supplied with the source. A sync
+        // request's date range says nothing about what the bank actually returned.
+        for interval in snapshot.statementIntervals ?? [] {
+            guard snapshot.accounts.contains(where: { $0.id == interval.accountID }) else { throw LedgerStoreError.invalidReference }
+            try db.execute(sql: "INSERT INTO statementCoverage VALUES (?, ?, ?, ?)",
+                           arguments: [batch, interval.accountID, interval.firstDay.timeIntervalSinceReferenceDate,
+                                       interval.lastDay.timeIntervalSinceReferenceDate])
+        }
         for row in snapshot.transactions {
+            if source.kind == .manual { try requireManualAmount(row.amount, accountID: row.accountID, db: db) }
             let values: [(any DatabaseValueConvertible)?] = [batch, row.accountID, row.id, row.date.timeIntervalSinceReferenceDate, row.merchant,
                                               try LedgerStore.encode(row.amount), row.category, row.isPending]
             // A pending transaction never replaces the posted one.
@@ -188,6 +214,7 @@ enum LedgerHistory {
                 """, arguments: StatementArguments(values.dropFirst()))
         }
         for balance in snapshot.balances {
+            if source.kind == .manual { try requireManualAmount(balance.amount, accountID: balance.accountID, db: db) }
             let values: [(any DatabaseValueConvertible)?] = [batch, balance.accountID, balance.date.timeIntervalSinceReferenceDate,
                                               try LedgerStore.encode(balance.amount)]
             try db.execute(sql: """
@@ -252,10 +279,17 @@ enum LedgerHistory {
             SELECT id FROM accountReport WHERE batchID = ?1 UNION SELECT accountID FROM transactionReport WHERE batchID = ?1
             UNION SELECT accountID FROM balanceReport WHERE batchID = ?1
             """, arguments: [batch])
-        let transactions = try Row.fetchAll(db, sql: "SELECT accountID, id FROM transactionReport WHERE batchID = ?", arguments: [batch])
+        let transactions = try Row.fetchAll(db, sql: """
+            SELECT accountID, id FROM transactionReport WHERE batchID = ?1
+            UNION SELECT accountID, id FROM plaidRemoval WHERE batchID = ?1
+            """, arguments: [batch])
             .map { TransactionKey(accountID: $0["accountID"], transactionID: $0["id"]) }
         let balances = try Row.fetchAll(db, sql: "SELECT accountID, date FROM balanceReport WHERE batchID = ?", arguments: [batch])
             .map { (account: $0["accountID"] as String, date: $0["date"] as Double) }
+        let removedEdits = try PlaidRemovedEdits.pending(batch, db: db)
+        // Removing any acknowledged update makes a later incremental cursor unsafe.
+        try db.execute(sql: "DELETE FROM plaidCursor WHERE linkID IN (SELECT linkID FROM plaidBatch WHERE batchID = ?)",
+                       arguments: [batch])
         try db.execute(sql: "DELETE FROM importBatch WHERE id = ?", arguments: [batch])
 
         var summary = UndoSummary()
@@ -295,6 +329,10 @@ enum LedgerHistory {
                 summary.removedAccounts += 1
             }
         }
+        // Revalidate transfers only after undo has restored both postings,
+        // their account currencies, splits and personal corrections.
+        for (key, edits) in removedEdits { try edits.restore(key, db: db) }
+        for (_, edits) in removedEdits { try edits.restoreTransfers(db: db) }
         return summary
     }
 
@@ -306,16 +344,21 @@ enum LedgerHistory {
                                        arguments: arguments)
         guard let report = try Row.fetchOne(db, sql: """
             SELECT r.date, r.merchant, r.amount, r.category, r.isPending FROM transactionReport r JOIN importBatch b ON b.id = r.batchID
-            WHERE r.accountID = ? AND r.id = ? ORDER BY r.isPending, b.seq DESC LIMIT 1
+            WHERE r.accountID = ? AND r.id = ? AND NOT EXISTS (
+                SELECT 1 FROM plaidRemoval d WHERE d.priorBatchID = r.batchID AND d.accountID = r.accountID AND d.id = r.id
+            ) ORDER BY r.isPending, b.seq DESC LIMIT 1
             """, arguments: arguments) else {
             try db.execute(sql: "DELETE FROM ledgerTransaction WHERE accountID = ? AND id = ?", arguments: arguments)
             return current == nil ? .unchanged : .removed
         }
         guard current != report else { return .unchanged }
         try db.execute(sql: """
-            UPDATE ledgerTransaction SET date = ?, merchant = ?, amount = ?, category = ?, isPending = ? WHERE accountID = ? AND id = ?
-            """, arguments: [report["date"], report["merchant"], report["amount"], report["category"], report["isPending"],
-                             key.accountID, key.transactionID])
+            INSERT INTO ledgerTransaction(accountID, id, date, merchant, amount, category, isPending)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(accountID, id) DO UPDATE SET date = excluded.date, merchant = excluded.merchant,
+                amount = excluded.amount, category = excluded.category, isPending = excluded.isPending
+            """, arguments: [key.accountID, key.transactionID, report["date"], report["merchant"], report["amount"],
+                             report["category"], report["isPending"]])
         return .changed
     }
 
@@ -324,6 +367,7 @@ enum LedgerHistory {
             DELETE FROM importBatch WHERE NOT EXISTS (SELECT 1 FROM accountReport WHERE batchID = importBatch.id)
                 AND NOT EXISTS (SELECT 1 FROM transactionReport WHERE batchID = importBatch.id)
                 AND NOT EXISTS (SELECT 1 FROM balanceReport WHERE batchID = importBatch.id)
+                AND NOT EXISTS (SELECT 1 FROM plaidRemoval WHERE batchID = importBatch.id)
             """)
     }
 }
