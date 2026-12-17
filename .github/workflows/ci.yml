@@ -1,54 +1,42 @@
 name: CI
-
 on:
+  pull_request:
   push:
     branches: [main]
-  pull_request:
+  workflow_dispatch:
 
+permissions:
+  contents: read
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-permissions:
-  contents: read
-
 jobs:
-  packages:
-    name: Package · ${{ matrix.package }}
-    runs-on: xcode-27  # macOS 27 with Xcode 27 (arm64)
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        package: [FinanceCore, FinanceStorage, FinanceIntegrations, FinanceIntelligence, FinanceCloud, FinanceLocalModels, FinanceServices]
+  privacy:
+    if: github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: maxim-lobanov/setup-xcode@v1
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          xcode-version: latest-stable
-      - name: Test ${{ matrix.package }}
-        run: swift test --package-path "Packages/${{ matrix.package }}"
+          persist-credentials: false
+      - run: |
+          python3 Scripts/privacy-check.py
+          python3 Scripts/test-privacy.py
+          bash -n Scripts/ci.sh
+          bash -n Scripts/verify-hardening.sh
+          bash -n Scripts/verify-intake.sh
+          bash -n Scripts/build-release.sh
+          bash -n Scripts/distribute.sh
 
-  app:
-    name: App · build, integration tests, lock checks
-    runs-on: xcode-27  # macOS 27 with Xcode 27 (arm64)
-    timeout-minutes: 45
+  mac:
+    needs: privacy
+    # Disposable, credential-free machines only. Restrict this runner group to this workflow.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, macOS, ARM64, xcode-27, stashed-ci]
+    timeout-minutes: 75
     steps:
-      - uses: actions/checkout@v4
-      - uses: maxim-lobanov/setup-xcode@v1
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          xcode-version: latest-stable
-      - name: Design check
-        run: Scripts/design-check.sh
-      # The model helper compiles MLX's Metal kernels, which need Xcode's separate Metal Toolchain.
-      - name: Install the Metal Toolchain
-        run: xcodebuild -downloadComponent MetalToolchain
-      - name: Build and run integration tests
-        run: |
-          xcodebuild -project Stashed.xcodeproj -scheme Stashed -configuration Debug \
-            -destination 'platform=macOS' -derivedDataPath build/DerivedData \
-            -only-testing:StashedTests test
-      - name: Verify workspace locking
-        run: Scripts/verify-workspace-lock.sh build/DerivedData
-      # Interface tests need a logged-in desktop that allows UI automation. Run them on a
-      # self-hosted runner or locally with Scripts/check.sh --ui.
+          persist-credentials: false
+      - run: Scripts/ci.sh
