@@ -1,14 +1,80 @@
+import FinanceCloud
 import FinanceCore
 import FinanceIntelligence
 import Foundation
 import Synchronization
 @testable import Stashed
 
+/// Exercise the actual workspace cache with a counter in place of Keychain.
+@MainActor private func checkPlanAccess(_ state: AppState, relock: () async -> Void) async throws {
+    let access = state.chatGPTAccess
+    defer { access.clear() }
+    let reads = Mutex(0)
+    let registration = ChatGPTRegistration(clientID: "fixture", subject: "example")
+    let first = UUID(), second = UUID()
+    let loader: @Sendable (UUID, ChatGPTRegistration, ChatGPTAccess?) async throws -> ChatGPTAccess = { _, _, prior in
+        if let prior { return prior }
+        let number = reads.withLock { $0 += 1; return $0 }
+        try await Task.sleep(for: .milliseconds(15))
+        return ChatGPTAccess(value: "simulated-\(number)", expiresAt: .now.addingTimeInterval(300))
+    }
+    let opened = state.session
+    func request(_ ref: UUID) async throws -> String {
+        try await access.token(reference: ref, registration: registration, workspace: opened, load: loader)
+    }
+    async let a = request(first)
+    async let b = request(first)
+    let (one, two) = try await (a, b)
+    let next = try await request(first)
+    try check(one == two && next == one && reads.withLock { $0 } == 1, "A calculation requested the password again")
+    let other = try await request(second)
+    try check(other != one, "A bearer crossed accounts")
+    access.clear()
+    let fresh = try await request(second)
+    try check(fresh != other, "A cleared session reused a bearer")
+    let started = Mutex(false)
+    let pending = Task {
+        try await access.token(reference: first, registration: registration, workspace: opened) { _, _, _ in
+            started.withLock { $0 = true }
+            // Simulate a system dialog returning a grant after cancellation.
+            try? await Task.sleep(for: .seconds(3))
+            return ChatGPTAccess(value: "late", expiresAt: .now.addingTimeInterval(300))
+        }
+    }
+    try await waitForChat("A synthetic Keychain read never started") { started.withLock { $0 } }
+    await relock()
+    do { _ = try await pending.value; throw Failure("A late grant survived a lock") }
+    catch is CancellationError {}
+    _ = try await access.token(reference: first, registration: registration, workspace: opened) { _, _, prior in
+        guard prior == nil else { throw Failure("A cancelled read populated the cache") }
+        return ChatGPTAccess(value: "expiring", expiresAt: .now.addingTimeInterval(30))
+    }
+    let renewed = try await request(first)
+    try check(renewed != "expiring", "The access cache skipped renewal")
+    do {
+        _ = try await access.token(reference: first, registration: registration, workspace: opened) { _, _, _ in
+            throw CloudMerchantError.keychain
+        }
+        throw Failure("A failed authorization returned a cached bearer")
+    } catch CloudMerchantError.keychain {}
+    let retry = try await request(first)
+    try check(retry != renewed, "A declined grant was retained")
+}
+
 /// The Review screen and learning from corrections, against the real encrypted ledger:
 /// a rule offered after one correction, suggestions learned from the person's own choices,
 /// undo, decisions that survive locking, and nothing learned left in memory after a lock.
 @MainActor func checkReview(state: AppState, relock: () async -> Void) async throws {
     try check(state.personalReady, "Could not open the personal workspace for review")
+    try await checkPlanAccess(state, relock: relock)
+    try check(state.lockMinutes == 5, "A workspace without a preference lost the standard lock delay")
+    state.setLockMinutes(15)
+    state.setLockMinutes(0)
+    try check(state.lockMinutes == 15, "The lock delay could be disabled")
+    try check(parsedMoney("0.001", currency: "USD") == nil && parsedMoney("0.001", currency: "KWD") != nil &&
+              parsedMoney("1.01", currency: "JPY") == nil && parsedMoney("1.01", currency: "XYZ") == nil,
+              "The amount editor accepted invalid minor units")
+    try check(evidenceMoney(Decimal(1) / 1000, "USD") == "0.001 USD", "A draft erased a fraction of a cent")
     let day = Date()
     let card = FinancialAccount(id: "review-card", name: "Review card", institution: "Fixture bank",
                                 kind: .credit, currency: "USD", balance: -60, asOf: day)
@@ -21,7 +87,7 @@ import Synchronization
         row("review-bb-3", "TST* BLUE BOTTLE COFFEE BERKELEY CA", -7, "Uncategorized"),
         row("review-philz", "PHILZ COFFEE 12", -6, "Dining"),
         row("review-zzq", "ZZQ HOLDINGS 55821", -6, "Uncategorized"),
-        row("review-qxv", "QXV SUPPLY 4417", -45, "Uncategorized"),
+        row("review-qxv", "QXV SUPPLY 4417", -45, "Unclassified purchases"),
         row("review-zelle", "ZELLE PAYMENT TO JOHN SMITH CONF# 8823JD", -50, "Uncategorized"),
         // The same charge twice on one day, and a monthly charge, for "Watch for problems" and recurring review.
         row("review-dup-1", "FIXTURE OUTFITTERS 00012345", -54.2, "Shopping"),
@@ -39,6 +105,16 @@ import Synchronization
     func group(_ merchant: String) -> ReviewGroup? { state.reviewGroups.first { $0.merchant == merchant } }
     func shown(_ id: String) -> LedgerTransaction? { state.snapshot.transactions.first { $0.id == id } }
 
+    // Navigation prepares both caches in one background pass. The badge counts the same
+    // items as the review screen without requesting model answers or rebuilding schedules.
+    await state.prepareReview()
+    try check(state.reviewIsPrepared && state.learned?.revision == state.ledgerRevision &&
+              state.watched?.revision == state.ledgerRevision && state.reviewGroupCount == state.reviewGroups.count,
+              "The sidebar did not prepare the current ledger")
+    let expectedBills = state.analytics.recurring(asOf: state.throughToday).filter { !state.reviewDecisions.notBills.contains($0.id) }
+    try check(state.recurring(asOf: state.throughToday) == expectedBills,
+              "Using the prepared schedules changed Recurring")
+
     // Three descriptors, one merchant, with a guess from a similar merchant the person already has.
     let coffee = try group("Blue Bottle Coffee").unwrapped("Blue Bottle Coffee was not grouped for review")
     try check(coffee.rows.count == 3, "The three Blue Bottle descriptors were not grouped together")
@@ -46,6 +122,24 @@ import Synchronization
               "No suggestion from the similar merchant")
     try check(state.reviewCount == state.reviewGroups.count + state.suggestedTransfers.count + state.possibleProblems.count +
               state.recurringToReview.count, "The review count is wrong")
+
+    // A placeholder is reviewable but cannot teach the model its own answer. Respect a deliberate choice.
+    let supply = try group("Qxv Supply").unwrapped("An unclassified purchase never reached Review")
+    let unclassified = try shown("review-qxv").unwrapped("Missing the unclassified purchase")
+    try check(supply.suggestion == nil && state.ruleOffer(for: unclassified, category: unclassified.category) == nil,
+              "An unclassified purchase taught a placeholder or offered a rule")
+    try check(state.setCategory(unclassified.category, for: unclassified) && group("Qxv Supply") == nil &&
+              state.categorize(supply, as: "Dining") == nil, "A stale suggestion replaced a manual choice")
+    try check(!state.reviewIsPrepared, "The badge used the previous ledger revision")
+    await state.prepareReview()
+    try check(state.reviewIsPrepared && state.reviewGroupCount == state.reviewGroups.count,
+              "Preparing an edited ledger left the badge stale")
+    try check(state.setCategory(nil, for: unclassified), "Could not clear the placeholder edit")
+    let initialRules = state.overlay.rules
+    let chosen = CategoryRule(pattern: "QXV SUPPLY", category: unclassified.category)
+    try check(state.saveRules(initialRules + [chosen]) && group("Qxv Supply") == nil &&
+              state.categorize(supply, as: "Dining") == nil, "Review overwrote an existing rule")
+    try check(state.saveRules(initialRules) && group("Qxv Supply") != nil, "Removing a rule did not reopen Review")
 
     // Correcting one transaction offers a rule for that merchant, and only that merchant.
     let first = try shown("review-bb-1").unwrapped("Missing a Blue Bottle row")
@@ -62,12 +156,51 @@ import Synchronization
     try check(learned.first?.category == "Coffee" && learned.first?.basis == .sameMerchant &&
               learned.first?.reason == "You put Blue Bottle Coffee in Coffee 3 times.", "The categorizer did not learn the correction")
 
+    // Hiding a merchant must cover every bank spelling, even for a rule or selection made before the change.
+    try check(state.setPrivateMerchant(true, for: first), "Could not make the merchant private")
+    try check(coffee.rows.allSatisfy { shown($0.id)?.merchant == LedgerOverlay.privateLabel &&
+              state.overlay.statementMerchant($0.merchant) == LedgerOverlay.privateLabel },
+              "A bank spelling was visible in the ledger or import preview")
+    let summaries = try AppState.ruleSummaries(overlay: state.overlay, source: state.rawSnapshot)
+    try check(summaries.contains { $0.rule.id == offer.rule.id && $0.pattern == LedgerOverlay.privateLabel &&
+              $0.matches == state.rawSnapshot.transactions.count(where: offer.rule.matches) },
+              "Asynchronous rule display exposed the original merchant or changed its count")
+    try check(state.visiblePattern(for: offer.rule) == LedgerOverlay.privateLabel &&
+              state.ruleOffer(for: first, category: "Dining") == nil && !state.acceptRuleOffer(offer) &&
+              state.explanation(for: first) == nil &&
+              !state.categorizer.guesses(merchant: first.merchant, amount: first.amount).contains { $0.basis == .sameMerchant },
+              "A hidden merchant appeared in a rule, charge explanation or personal history")
+    for diagnostic in ["Page 1: check the date and amount columns in “\(first.merchant)”.",
+                       "Row 1: check the date, description and amount (\(first.merchant)).",
+                       "Row 1 · \(first.merchant): duplicate transaction ID."] {
+        try check(!state.overlay.statementDiagnostic(diagnostic).contains(first.merchant), "A diagnostic included source evidence")
+    }
+    try check(state.setPrivateMerchant(false, for: first) && shown(first.id)?.merchant == first.merchant,
+              "Hiding a merchant damaged the source row")
+
     // Accepting a group, then undoing it, leaves the ledger as it was.
     let zzq = try group("Zzq Holdings").unwrapped("The unknown merchant was not grouped")
     try check(zzq.suggestion == nil, "Stashed guessed without evidence")
     let rulesBefore = state.overlay.rules
     let categorized = try state.categorize(zzq, as: "Other").unwrapped("Could not categorize a group")
     try check(shown("review-zzq")?.category == "Other" && group("Zzq Holdings") == nil, "Categorizing did not apply")
+    let selected = try shown("review-zzq").unwrapped("Missing the Other entry")
+    try check(!state.categorizer.guesses(merchant: selected.merchant, amount: selected.amount).contains { $0.basis == .sameMerchant },
+              "Other became the merchant's learned category")
+    let selection = LedgerSelection(label: "Zzq Holdings, Other", rows: [selected])
+    for allTime in [true, false] {
+        try check(state.ledgerEntries(allTime: allTime, selection: selection) == [selected],
+                  "Overview lost the selected merchant's entries")
+    }
+    let parts = LedgerSnapshot(accounts: [card], transactions: [selected]).presented(with: LedgerOverlay(splits: [
+        TransactionKey(selected): [.init(category: "Other", amount: -2), .init(category: "Books", amount: -4)]
+    ])).snapshot.transactions
+    let other = try parts.first { $0.category == "Other" }.unwrapped("Missing the Other split")
+    let split = LedgerSelection(label: selection.label, rows: [other])
+    let sameID = LedgerTransaction(id: other.id, accountID: "another-card", date: day,
+                                   merchant: other.merchant, amount: other.amount, category: "Other")
+    try check(parts.count == 2 && (parts + [sameID, selected]).filter(split.includes) == [other],
+              "Opening the selected split included another account, the parent, or a sibling")
     state.undo(categorized)
     let restored = try shown("review-zzq").unwrapped("Missing the unknown row")
     let restoredEdit = state.edit(for: restored)
@@ -76,9 +209,14 @@ import Synchronization
 
     // Leaving a merchant uncategorized is a decision saved in the encrypted ledger.
     let regrouped = try group("Zzq Holdings").unwrapped("Undo did not bring the group back")
+    await state.prepareReview()
+    let beforeDismissal = state.reviewCount
     let dismissed = try state.dismiss(regrouped).unwrapped("Could not leave a merchant uncategorized")
-    try check(group("Zzq Holdings") == nil, "A dismissed merchant is still listed")
+    try check(group("Zzq Holdings") == nil && state.reviewIsPrepared && state.reviewCount == beforeDismissal - 1,
+              "The badge did not reflect a dismissal")
     await relock()
+    try check(state.lockMinutes == 15, "The encrypted lock delay was not restored")
+    state.setLockMinutes(5)
     try check(state.personalReady && group("Zzq Holdings") == nil && state.reviewDecisions.dismissed.contains(regrouped.id),
               "The review decision did not survive locking")
     state.undo(dismissed)
@@ -90,6 +228,14 @@ import Synchronization
     let onMac = RecordingEngine(engine: .local(name: "Fixture model"))
     state.testEngine = onMac
     defer { state.testEngine = nil }
+    let prepared = try state.prepareSuggestions(for: [supply]).unwrapped("Missing local suggestion request")
+    try check(prepared.prepared.request.items.count == 1 && state.setPrivateMerchant(true, for: unclassified),
+              "Could not prepare the privacy change")
+    try check(group("Qxv Supply") == nil && state.prepareSuggestions(for: [supply])?.prepared.request.items.isEmpty == true &&
+              state.categorize(supply, as: "Dining") == nil, "A private merchant re-entered Review from a stale selection")
+    await state.send(prepared)
+    try check(onMac.requests.withLock { $0.isEmpty } && state.setPrivateMerchant(false, for: unclassified),
+              "A prepared request sent a merchant after it became private")
     try check(Set(state.groupsForModel.map(\.merchant)) == ["Zzq Holdings", "Qxv Supply", "Zelle Payment To John Smith"],
               "The model was offered merchants history already places")
     await state.suggestCategories(for: state.groupsForModel)
@@ -161,27 +307,127 @@ import Synchronization
     state.undo(confirmed)
     try check(state.recurringToReview.contains { $0.id == series.id }, "Undoing a confirmation did not bring the charge back")
 
-    // Ask Stashed on the cloud: the question is scrubbed, accounts go as aliases, the request is
-    // logged before it leaves, and the reading is checked in code before code answers it.
-    let reader = RecordingReader(engine: .claude) { request in
-        await MainActor.run { state.cloudLog.entries.first?.question == request }
-    }
-    state.testQuestionReader = reader
-    defer { state.testQuestionReader = nil }
-    let asked = try state.prepareQuestion("How much did I pay John Smith on card 4111 1111 1111 1111 for coffee since 2026?")
+    // Preserve legacy workbook searches while new questions use conversations.
+    let legacy = LedgerQuestion(reading: QuestionReading(intent: "spending", categories: ["Dining", "Bitcoin"],
+        merchantWords: ["coffee"], accounts: ["A1", "Offshore"]), categories: ["Dining"], accounts: ["A1": card.id])
+    try check(legacy.categories == ["Dining"] && legacy.accountIDs == [card.id] &&
+              state.answer(legacy).rows.contains { $0.id == "review-philz" }, "A stored workbook search stopped working")
+    let clean = try state.scrubbedAssistantQuestion("How much did I pay John Smith on card 4111 1111 1111 1111 for coffee since 2026?")
         .unwrapped("No question was prepared")
-    try check(!asked.request.preview.localizedCaseInsensitiveContains("smith") && !asked.request.preview.contains("4111") &&
-              !asked.request.preview.contains("Review card") && asked.request.accounts.allSatisfy { $0.hasPrefix("Account ") } &&
-              asked.request.question.contains("2026"),
-              "A name, a card number or an account name reached the cloud, or the year was lost")
-    let read = try await state.read(asked)
-    try check(reader.loggedFirst.withLock { $0 } == [true], "The question left before it was written to the log")
-    try check(read.intent == .spending && read.categories == ["Dining"] && read.merchantWords == ["coffee"] &&
-              Set(read.accountIDs) == Set(asked.accounts.values) && read.accountIDs.contains(card.id),
-              "The reading was not checked against the person's categories and accounts")
-    let answer = state.answer(read)
-    try check(answer.rows.contains { $0.id == "review-philz" } && answer.sentence.hasPrefix("You spent"),
-              "The answer was not worked out from the ledger")
+    try check(!clean.localizedCaseInsensitiveContains("smith") && !clean.contains("4111") &&
+              clean.contains("2026"), "The question retained a name or account number, or lost its year")
+
+    // Turning on a developer credential in an older build is never consent
+    // to charge a plan. Preserve exclusions and the option to remove old keys.
+    let legacySettings = Data(#"{"cloudProvider":"anthropic","answerProvider":"openAI","neverSend":{"old":"Old"}}"#.utf8)
+    let migrated = try JSONDecoder().decode(IntelligenceSettings.self, from: legacySettings)
+    try check(migrated.answerProvider == nil && migrated.cloudProvider == nil && migrated.neverSend["old"] == "Old",
+              "Old credentials authorized a new provider or lost the privacy list")
+
+    // Previewing does not read Keychain, contact the network or require a
+    // local model. This reference intentionally has no Keychain item.
+    let before = state.intelligence
+    let host = UUID()
+    state.defaults.set(host.uuidString, forKey: "chatgpt.host.v1")
+    let registration = ChatGPTRegistration(clientID: "fixture", subject: "synthetic")
+    let profile = ChatGPTAccounts.Profile(id: UUID(), host: host, number: 1, registration: registration,
+        credential: UUID(), models: [ChatGPTModel(slug: "first", displayName: "First"),
+                                    ChatGPTModel(slug: "second", displayName: "Second")], selection: "first")
+    state.updateIntelligence {
+        $0.chatGPT.save(profile)
+        $0.chatGPT.active = profile.id
+        $0.cloudProvider = .chatGPT
+        $0.useOnDeviceModel = false
+    }
+    try check(state.answerProvider == nil && state.assistantEngine?.engine.isCloud == false &&
+              state.reviewProvider == .chatGPT, "Review consent was reused to send questions")
+    state.updateIntelligence { $0.answerProvider = .chatGPT }
+    let samplePage = try state.addWorkbookPage().unwrapped("Could not create a page for approval checks")
+    let proposed = try await state.assistantChat(for: samplePage).unwrapped("No plan-backed preview was available")
+    let question = "How much did I spend on Dining with Review card?"
+    let proposedText = await proposed.prompt(for: question)
+    try check(proposed.engine == .openAI && !proposedText.isEmpty && !proposedText.localizedCaseInsensitiveContains("Review card")
+              && proposedText.contains("A1") && state.cloudLog.entries.isEmpty,
+              "A preview leaked an account or contacted the cloud")
+    try check(!proposed.send("A different question", prompt: proposedText), "A preview was replayed for a different question")
+    let categoryPreview = state.preview(pending.prepared, engine: .openAI)
+    state.selectChatGPTModel("unlisted")
+    try check(state.chatGPTSelection?.model == "first", "Used a model not offered to this account")
+    state.selectChatGPTModel("second")
+    try check(!state.previewIsCurrent(categoryPreview) && !proposed.send(question, prompt: proposedText),
+              "Old approval followed the user to a new ChatGPT model")
+    let nextChat = try await state.assistantChat(for: samplePage).unwrapped("No second plan preview")
+    let privatePreview = await nextChat.prompt(for: question)
+    state.updateIntelligence { $0.neverSend["philz coffee"] = "Philz Coffee" }
+    try check(!nextChat.send(question, prompt: privatePreview) && state.scrubbedAssistantQuestion("Spending at Philz Coffee?") == nil,
+              "A privacy change did not invalidate a preview or exclude a merchant")
+    state.defaults.set(UUID().uuidString, forKey: "chatgpt.host.v1")
+    try check(state.chatGPTSelection == nil && state.answerProvider == nil && state.reviewProvider == nil,
+              "A restored workspace silently reused an account from another device")
+    state.defaults.set(host.uuidString, forKey: "chatgpt.host.v1")
+    let reference = try profile.credential.unwrapped("No account reference")
+    state.forgetSession(UUID(), registration: registration)
+    try check(state.chatGPTSelection?.credential == reference, "A stale refresh cleared a different connection")
+    state.forgetSession(reference, registration: registration)
+    try check(state.intelligence.answerProvider == nil && state.intelligence.cloudProvider == nil &&
+              state.intelligence.chatGPT.profiles.first?.registration == registration &&
+              state.chatGPTSelection == nil && state.cloudLog.entries.isEmpty,
+              "A signed-out registration lost its mapping or remained authorized")
+    state.updateIntelligence { $0 = before }
+    state.removeWorkbookPage(samplePage)
+
+    // The connection test must operate on its own invented record, even
+    // when the personal workspace in this test has unrelated activity.
+    let synthetic = Mutex<[String]>([])
+    try await ChatGPTConnectionCheck.run(engine: CheckPlanAssistant(fail: false)) { step in
+        synthetic.withLock { $0.append(step.sent) }
+    }
+    let probe = synthetic.withLock { $0 }
+    try check(probe.count == 2 && probe[0].contains("2025-10-12") && probe[1].contains("[F1]") &&
+              !probe.joined().contains("12.34") && !probe.joined().contains("Review card") &&
+              !probe.joined().contains("Example Market"), "Connection test included a local label or exact amount")
+    state.testAssistant = CheckPlanAssistant(fail: true)
+    let interruptedPage = try state.addWorkbookPage().unwrapped("No page for a broken explanation")
+    let interruption = try await state.assistantChat(for: interruptedPage).unwrapped("No test chat")
+    let attempted = "How much did I spend this month?"
+    let approved = await interruption.prompt(for: attempted)
+    try check(interruption.send(attempted, prompt: approved), "A prepared test turn could not start")
+    try await waitForChat("Broken explanation never completed") { !interruption.isWriting }
+    let interrupted = try state.workbook.page(interruptedPage)?.entries.first.unwrapped("No verified result after interruption")
+    guard let interrupted, case .claude(let snapshot) = interrupted.answer else { throw Failure("Missing interrupted chat") }
+    try check(snapshot.engine == .openAI && snapshot.problem == ChatGPTAnswerError.evidence.localizedDescription &&
+              snapshot.text.isEmpty && snapshot.tables.last?.recordedResult(currency: snapshot.currency) != nil &&
+              snapshot.steps.count == 2, "Invalid prose was retained or the checked calculation was lost")
+    state.testAssistant = nil
+    state.removeWorkbookPage(interruptedPage)
+    state.clearCloudLog()
+
+    // Exercise the same conversation, exact rendering and persistence path as
+    // the composer, entirely offline. No answer may be saved as a word search.
+    let localPage = try state.addWorkbookPage().unwrapped("No local workbook page")
+    let local = try await state.assistantChat(for: localPage, local: true).unwrapped("No local assistant")
+    let localQuestion = "How much did I spend this month?"
+    let promptHere = await local.prompt(for: localQuestion)
+    try check(local.send(localQuestion, prompt: promptHere), "Local conversation did not start")
+    try await waitForChat("Local answer never finished") { !local.isWriting }
+    let localFollow = "What if we exclude Dining?"
+    let nextPrompt = await local.prompt(for: localFollow)
+    try check(local.send(localFollow, prompt: nextPrompt), "Local follow-up did not start")
+    try await waitForChat("Local follow-up never finished") { !local.isWriting }
+    let saved = state.workbook.page(localPage)?.entries ?? []
+    try check(saved.count == 2 && state.cloudLog.entries.isEmpty, "A local answer was missing or left the Mac")
+    for entry in saved {
+        guard case .claude(let answer) = entry.answer else { throw Failure("A conversation returned a search") }
+        try check(answer.engine?.isCloud == false && !answer.text.isEmpty && answer.problem == nil &&
+                  answer.steps.isEmpty && !answer.tables.isEmpty && !answer.removedFigure,
+                  "A local financial answer lacked evidence or contained an unverified amount")
+    }
+    guard case .claude(let followUp) = saved[1].answer else { throw Failure("No follow-up answer") }
+    try check(followUp.text.localizedCaseInsensitiveContains("excluding Dining"), "A follow-up discarded the category exclusion")
+    await relock()
+    try check(state.workbook.page(localPage)?.entries == saved && state.assistantChats.isEmpty,
+              "Reopening lost the saved local answer or resumed an old conversation")
+    state.removeWorkbookPage(localPage)
     state.clearCloudLog()
 
     // Claude in Ask Stashed: the question and each tool's reply are logged before they leave,
@@ -191,7 +437,7 @@ import Synchronization
     state.testAssistant = scripted
     defer { state.testAssistant = nil }
     let page = try state.addWorkbookPage().unwrapped("No workbook page was added")
-    let chat = try state.startAssistantChat(page: page).unwrapped("No conversation with Claude started")
+    let chat = try await state.startAssistantChat(page: page).unwrapped("No conversation with Claude started")
     let typed = "Why did I spend more at Philz Coffee? Ask John Smith, card 4111 1111 1111 1111"
     let prompt = await chat.prompt(for: typed)
     try check(!prompt.localizedCaseInsensitiveContains("smith") && !prompt.contains("4111") && !prompt.contains("Review card") &&
@@ -225,14 +471,15 @@ import Synchronization
     let locking = ScriptedAssistant(state: state, lockMidway: true)
     state.testAssistant = locking
     let latePage = try state.addWorkbookPage().unwrapped("No second workbook page was added")
-    let lateChat = try state.startAssistantChat(page: latePage).unwrapped("No second conversation started")
+    let lateChat = try await state.startAssistantChat(page: latePage).unwrapped("No second conversation started")
     lateChat.send("And last month?", prompt: await lateChat.prompt(for: "And last month?"))
     try await waitForChat("The conversation kept going after the lock") { !lateChat.isWriting }
     try check(state.isLocked && locking.refusedAfterLock.withLock { $0 } == true && lateChat.turns.first?.problem != nil,
               "A tool's reply was sent after the ledger locked")
     try check(state.watched == nil && state.workbook == Workbook() && state.assistantChats.isEmpty,
               "Findings, the workbook or a conversation outlived the lock")
-    try check(state.learned == nil && state.reviewDecisions == ReviewDecisions() && state.reviewCount == 0 &&
+    try check(!state.reviewIsPrepared && state.preparedReview == nil &&
+              state.learned == nil && state.reviewDecisions == ReviewDecisions() && state.reviewCount == 0 &&
               state.modelSuggestions == ModelSuggestionCache() && state.intelligence == IntelligenceSettings() &&
               state.cloudLog == CloudLog(),
               "Learned state outlived the lock")
@@ -241,6 +488,36 @@ import Synchronization
     let summary = try await state.undoImport(batch.id).unwrapped("Could not undo the review import")
     try check(summary.removedTransactions == rows.count, "Undoing the review import left rows behind")
     try check(state.saveRules([]), "Could not clear the review rules")
+
+    // Statement-only imports can use consistent merchant history without a
+    // model or a Plaid link. An explicit Other is a decision, not a new task.
+    let fallback = row("history-fallback", "Fixture Press", -15, "Other")
+    let uncertain = row("history-unknown", "Unfamiliar Shop", -24, "Others")
+    let history = [1, 2].map { offset in
+        LedgerTransaction(id: "history-\(offset)", accountID: card.id, date: day.addingTimeInterval(-86_400 * Double(offset)),
+                          merchant: fallback.merchant, amount: -13, category: "Books")
+    } + [fallback, uncertain]
+    let cloudOnly = RecordingEngine(engine: .claude)
+    state.testEngine = cloudOnly
+    let accepted = await state.importData(origin: ImportSource(.statement, label: "local-history.csv")) {
+        LedgerSnapshot(accounts: [card], transactions: history)
+    }
+    try check(accepted, "Could not import the local history fixture")
+    await state.localPurchaseTask?.value
+    try check(shown(fallback.id)?.category == "Books" && state.rawSnapshot.transactions.contains(fallback) &&
+              cloudOnly.requests.withLock { $0.isEmpty }, "Import failed to apply local history safely")
+    let unchanged = state.ledgerRevision
+    state.scheduleLocalPurchaseCategories()
+    await state.localPurchaseTask?.value
+    try check(state.ledgerRevision == unchanged, "Local categorization republished an unchanged ledger")
+    let unplaced = try group("Unfamiliar Shop").unwrapped("An imported catch-all never reached Review")
+    let choice = try state.categorize(unplaced, as: "Other").unwrapped("Could not deliberately choose Other")
+    try check(group("Unfamiliar Shop") == nil && shown(uncertain.id)?.category == "Other",
+              "A personal Other label returned to Review")
+    state.undo(choice)
+    let localBatch = try state.imports.first { $0.source.label == "local-history.csv" }.unwrapped("Missing local history import")
+    _ = try await state.undoImport(localBatch.id).unwrapped("Could not undo the local history fixture")
+    await state.localPurchaseTask?.value
 }
 
 /// Answers "Other" with medium confidence for every merchant, and keeps what it was sent.
@@ -264,28 +541,6 @@ private final class RecordingEngine: MerchantCategorizing {
             loggedFirst.withLock { $0.append(logged) }
         }
         return request.items.map { ModelAnswer(key: $0.key, category: "Other", confidence: .medium) }
-    }
-}
-
-/// Reads every question the same way, and keeps what it was sent.
-private final class RecordingReader: QuestionReader {
-    let engine: Engine
-    let requests = Mutex<[QuestionRequest]>([])
-    let loggedFirst = Mutex<[Bool]>([])
-    private let wasLogged: @Sendable (QuestionRequest) async -> Bool
-
-    init(engine: Engine, wasLogged: @escaping @Sendable (QuestionRequest) async -> Bool) {
-        self.engine = engine
-        self.wasLogged = wasLogged
-    }
-
-    func read(_ request: QuestionRequest) async throws -> QuestionReading {
-        requests.withLock { $0.append(request) }
-        let logged = await wasLogged(request)
-        loggedFirst.withLock { $0.append(logged) }
-        // An unknown category and account, which code must drop.
-        return QuestionReading(intent: "spending", categories: ["Dining", "Bitcoin"], merchantWords: ["coffee"],
-                               accounts: request.accounts + ["Offshore"], start: request.today)
     }
 }
 
@@ -372,9 +627,34 @@ private final class ScriptedConversation: AssistantConversation {
     throw Failure(message)
 }
 
-private extension Optional {
+extension Optional {
     func unwrapped(_ message: String) throws -> Wrapped {
         guard let self else { throw Failure(message) }
         return self
+    }
+}
+
+private struct CheckPlanAssistant: AssistantEngine {
+    let engine = Engine.openAI
+    let fail: Bool
+    func conversation(instructions: String, toolbox: AssistantToolbox) -> any AssistantConversation {
+        Conversation(toolbox: toolbox, fail: fail)
+    }
+
+    private struct Conversation: AssistantConversation {
+        let toolbox: AssistantToolbox
+        let fail: Bool
+        func send(_ prompt: String) -> AsyncThrowingStream<String, any Error> {
+            AsyncThrowingStream { stream in
+                Task {
+                    do {
+                        _ = try await toolbox.totals(AssistantFilter(), by: .none)
+                        if fail { throw ChatGPTAnswerError.evidence }
+                        stream.yield("You spent [F1] this month.")
+                        stream.finish()
+                    } catch { stream.finish(throwing: error) }
+                }
+            }
+        }
     }
 }

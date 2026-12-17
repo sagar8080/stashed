@@ -2,89 +2,249 @@ import SwiftUI
 import FinanceCore
 import FinanceIntelligence
 
+/// Old workbook and cloud log text predates the current ledger labels. Match complete
+/// names and their known aliases in that text without changing any saved records.
+struct HistoricalMerchantPrivacy: Sendable {
+    private var names: [String: [[String]]] = [:]
+    static let label = LedgerOverlay.privateLabel
+
+    @MainActor init(_ state: AppState) {
+        self = state.merchantRedactions
+        add(Set(state.overlay.privateMerchants.compactMap { state.intelligence.neverSend[$0] }))
+    }
+
+    init(snapshot: LedgerSnapshot, overlay: LedgerOverlay) {
+        guard !overlay.privateMerchants.isEmpty else { return }
+        var aliases = overlay.privateMerchants
+        var descriptors = Set<String>()
+        for row in snapshot.transactions where overlay.isPrivate(row) {
+            descriptors.insert(row.merchant)
+            if let edit = overlay.edits[row.ledgerKey]?.merchant { descriptors.insert(edit) }
+            if let name = overlay.rules.first(where: { $0.matches(row) })?.merchant { descriptors.insert(name) }
+        }
+        for raw in descriptors {
+            aliases.insert(raw)
+            aliases.insert(MerchantName.display(raw))
+            if let cleaned = PrivacyGate.clean(raw) { aliases.insert(cleaned) }
+        }
+        add(aliases)
+    }
+
+    @MainActor static func outbound(_ state: AppState) -> Self {
+        var privacy = Self(state)
+        privacy.add(Set(state.intelligence.neverSend.keys).union(state.intelligence.neverSend.values))
+        return privacy
+    }
+
+    private mutating func add(_ aliases: Set<String>) {
+        var seen = Set<[String]>()
+        for alias in aliases {
+            let words = Self.words(alias).map(Self.fold)
+            if let first = words.first, seen.insert(words).inserted { names[first, default: []].append(words) }
+        }
+    }
+
+    private static func words(_ text: String) -> [Substring] {
+        text.split { !$0.isLetter && !$0.isNumber }
+    }
+
+    private static func fold(_ word: Substring) -> String {
+        String(word).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+    }
+
+    func display(_ text: String) -> String {
+        guard !names.isEmpty else { return text }
+        let tokens = Self.words(text)
+        let words = tokens.map(Self.fold)
+        var result = ""
+        var start = text.startIndex
+        for index in words.indices where tokens[index].startIndex >= start {
+            guard let matches = names[words[index]],
+                  let longest = matches.filter({ words[index...].starts(with: $0) }).map(\.count).max() else { continue }
+            result.append(contentsOf: text[start..<tokens[index].startIndex])
+            result += Self.label
+            start = tokens[index + longest - 1].endIndex
+        }
+        guard start > text.startIndex else { return text }
+        result.append(contentsOf: text[start...])
+        return result
+    }
+
+    func title(_ page: Workbook.Page) -> String {
+        // Redact before shortening. A generated title can end in the middle of a name.
+        if let question = page.entries.first?.question, page.title == Workbook.title(for: question) {
+            return Workbook.title(for: display(question))
+        }
+        return display(page.title)
+    }
+}
+
+struct WorkbookView: View {
+    let state: AppState
+
+    var body: some View {
+        // Keep building the alias index out of the composer's keystroke and streaming updates.
+        WorkbookContent(state: state, privacy: HistoricalMerchantPrivacy(state))
+    }
+}
+
 /// Ask Stashed as a workbook. Each page keeps its questions in the order they were asked, each
 /// with its answer and the working behind it: how the question was read, tables of exact
 /// figures, and every message that left this Mac. The question field stays at the foot.
-struct WorkbookView: View {
+private struct WorkbookContent: View {
     @Bindable var state: AppState
+    let privacy: HistoricalMerchantPrivacy
     @State private var selected: UUID?
+    @State private var history = false
+    @State private var availableWidth: CGFloat = 0
+    @State private var search = ""
+    @State private var drafts: [UUID: String] = [:]
     @State private var text = ""
-    /// A question a model is reading into a search right now.
-    @State private var reading: Asking?
-    /// A question waiting for the person to see exactly what is sent.
-    @State private var pending: PendingRead?
+    @State private var preparing = false
+    @State private var choosingProvider = false
     @State private var pendingChat: ChatPrompt?
     @State private var problem: String?
     @State private var renaming: Workbook.Page?
     @State private var deleting: Workbook.Page?
     @FocusState private var focused: Bool
 
-    struct Asking: Equatable {
+    struct ChatPrompt: Identifiable {
         let id = UUID()
         let page: UUID
-        let question: String
-    }
-
-    struct PendingRead {
-        let page: UUID
-        let question: String
-        let prepared: PendingQuestion
-    }
-
-    struct ChatPrompt: Equatable {
-        let page: UUID
+        let chatID: UUID
+        let engine: Engine
         let question: String
         let prompt: String
         var replacing: UUID?
     }
 
-    private var page: Workbook.Page? { state.workbook.page(selected) ?? state.workbook.pages.last }
-    private var usesClaude: Bool { state.assistantEngine != nil }
+    private var page: Workbook.Page? { state.workbook.page(selected ?? state.workbook.lastConversation) ?? state.workbook.pages.last }
     private var chat: AssistantChat? { page.flatMap { state.assistantChats[$0.id] } }
-    private var isBusy: Bool { reading != nil || pending != nil || pendingChat != nil || chat?.isWriting == true }
+    private var isBusy: Bool { preparing || pendingChat != nil || chat?.isWriting == true }
 
-    var body: some View {
+    private var isStart: Bool {
+        guard chat?.turns.contains(where: \.isWriting) != true else { return false }
+        return page?.entries.isEmpty ?? true
+    }
+
+    private var canAsk: Bool {
+        !isBusy && !text.trimmingCharacters(in: .whitespaces).isEmpty && !state.snapshot.accounts.isEmpty
+    }
+
+    private var showEvidence: Bool {
+        guard availableWidth >= 1020, !isBusy, let last = page?.entries.last,
+              case .claude(let answer) = last.answer else { return false }
+        return !answer.text.isEmpty && answer.tables.contains { $0.presentation(currency: answer.currency) != nil }
+    }
+
+    private var conversation: some View {
         VStack(spacing: 0) {
-            header
-            Rule()
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Space.x8) {
-                        if let page, !page.entries.isEmpty || chat?.turns.contains(where: \.isWriting) == true || reading?.page == page.id {
-                            entries(page)
-                        } else {
-                            empty
+            if isStart {
+                start
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: Space.x8) {
+                            if let page { entries(page) }
+                            Color.clear.frame(height: 1).id("workbook-end")
                         }
-                        Color.clear.frame(height: 1).id("workbook-end")
+                        .padding(.horizontal, Metrics.screenInset).padding(.vertical, Space.x6)
+                        .frame(maxWidth: Metrics.contentWidth + 2 * Metrics.screenInset, alignment: .leading)
+                        .frame(maxWidth: .infinity)
                     }
-                    .padding(.horizontal, Metrics.screenInset).padding(.vertical, Space.x6)
-                    .frame(maxWidth: Metrics.contentWidth + 2 * Metrics.screenInset, alignment: .leading)
-                    .frame(maxWidth: .infinity)
+                    .defaultScrollAnchor(.bottom, for: .initialOffset)
+                    .defaultScrollAnchor(.bottom, for: .sizeChanges)
+                    .onChange(of: availableWidth) {
+                        // A long previous answer can reflow by several screens. Keep the
+                        // latest failed turn's retry controls in reach through that reflow.
+                        guard let last = page?.entries.last, case .claude(let answer) = last.answer,
+                              answer.problem != nil, chat?.isWriting != true else { return }
+                        proxy.scrollTo("workbook-end", anchor: .bottom)
+                    }
+                    // A new answer opens at its question, as a notebook does, not at the foot of a long table.
+                    .onChange(of: page?.entries.last?.id) { _, id in if let id { proxy.scrollTo(id, anchor: .top) } }
+                    .onChange(of: chat?.turns.last?.id) {
+                        if let turn = chat?.turns.last { proxy.scrollTo(turn.replaces ?? turn.id, anchor: .top) }
+                    }
+                    .onChange(of: page?.id) { if let id = page?.entries.last?.id { proxy.scrollTo(id, anchor: .top) } }
                 }
-                // A new answer opens at its question, as a notebook does, not at the foot of a long table.
-                .onChange(of: page?.entries.last?.id) { _, id in if let id { proxy.scrollTo(id, anchor: .top) } }
-                .onChange(of: chat?.turns.last?.id) {
-                    if let turn = chat?.turns.last { proxy.scrollTo(turn.replaces ?? turn.id, anchor: .top) }
-                }
-                .onChange(of: reading) { _, reading in if reading != nil { proxy.scrollTo("workbook-end", anchor: .bottom) } }
-                .onChange(of: selected) { if let id = page?.entries.last?.id { proxy.scrollTo(id, anchor: .top) } }
             }
             composer
         }
+    }
+
+    var body: some View {
+        VStack(spacing: Space.x2) {
+            header
+            HStack(alignment: .top, spacing: PS.gap) {
+                conversation.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(PS.panel, in: RoundedRectangle(cornerRadius: PS.radius))
+                    .clipShape(RoundedRectangle(cornerRadius: PS.radius))
+                if showEvidence, let last = page?.entries.last, case .claude(let answer) = last.answer {
+                    VStack(alignment: .leading, spacing: Space.x5) {
+                        Label("Behind the answer", systemImage: "square.3.layers.3d")
+                            .font(PS.strong).foregroundStyle(PS.accent)
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: Space.x5) {
+                                ForEach(Array(answer.tables.enumerated()), id: \.offset) { _, table in
+                                    if let result = table.presentation(currency: answer.currency) {
+                                        Text(privacy.display(table.title)).font(PS.heading)
+                                        AnswerVisual(state: state, result: result, columns: table.columns,
+                                                     currency: answer.currency, privacy: privacy, snapshot: answer.snapshot)
+                                    }
+                                }
+                            }
+                        }.id(last.id)
+                        Divider()
+                        Button("View ledger") { state.openLedger(allTime: true) }.buttonStyle(.pressable).foregroundStyle(PS.accent)
+                    }.pulseCard().frame(width: min(485, availableWidth * 0.36))
+                }
+            }
+            .padding(.horizontal, Metrics.screenInset).padding(.bottom, Space.x6)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { availableWidth = $0 }
+        .frame(maxWidth: Metrics.contentWidth + 2 * Metrics.screenInset).frame(maxWidth: .infinity)
+        .onChange(of: state.isLocked) {
+            text = ""; drafts = [:]; pendingChat = nil; search = ""; selected = nil; history = false
+        }
+        .onChange(of: isStart) { focused = true }
         .onAppear {
-            if selected == nil { selected = state.workbook.pages.last?.id }
+            if selected == nil { selected = page?.id }
+            if let draft = state.pulseQuestion { text = draft; state.pulseQuestion = nil }
             focused = true
         }
         .onChange(of: state.askRequest) { focused = true }
-        .sheet(item: $renaming) { page in
-            RenamePageSheet(title: page.title) { state.renameWorkbookPage(page.id, to: $0) }
+        .onChange(of: state.overlay.privateMerchants) { renaming = nil; deleting = nil; pendingChat = nil }
+        .onChange(of: state.intelligence) { pendingChat = nil }
+        .onChange(of: state.ledgerRevision) {
+            if pendingChat != nil, state.isReady, !state.isLocked {
+                problem = "Records changed. Ask again to review the updated question."
+            }
+            pendingChat = nil
         }
-        .confirmationDialog(deleting.map { "Delete “\($0.title)”?" } ?? "", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+        .sheet(isPresented: $choosingProvider) {
+            if state.cloudModelsAllowed { AskProviderSheet(state: state) }
+        }
+        // Keep approval out of the split view's minimum size. Even a short
+        // disclosure can wrap to hundreds of lines during a narrow sizing pass.
+        .sheet(item: $pendingChat) { item in
+            if state.cloudModelsAllowed {
+                chatPreview(item)
+            }
+        }
+        .sheet(item: $renaming) { page in
+            RenamePageSheet(title: privacy.title(page) == page.title ? page.title : "") { state.renameWorkbookPage(page.id, to: $0) }
+        }
+        .confirmationDialog(deleting.map { "Delete “\(privacy.title($0))”?" } ?? "", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                             titleVisibility: .visible) {
-            Button("Delete Page", role: .destructive) {
+            Button("Delete conversation", role: .destructive) {
                 if let deleting {
                     state.removeWorkbookPage(deleting.id)
-                    if selected == deleting.id { selected = state.workbook.pages.last?.id }
+                    drafts[deleting.id] = nil
+                    if selected == deleting.id {
+                        selected = state.workbook.pages.last?.id
+                        text = selected.flatMap { drafts[$0] } ?? ""
+                    }
                 }
                 deleting = nil
             }
@@ -96,83 +256,93 @@ struct WorkbookView: View {
     // MARK: Pages
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: Space.x4) {
-            HStack(alignment: .center, spacing: Space.x4) {
-                VStack(alignment: .leading, spacing: Space.x1) {
-                    Text(Destination.workbook.rawValue).font(.role(.title)).accessibilityAddTraits(.isHeader)
-                    Text(Destination.workbook.subtitle).font(.role(.body)).foregroundStyle(.textSecondary)
-                }
-                Spacer()
-                Button { newPage() } label: { Label("New Page", systemImage: "plus") }
-                    .disabled(isBusy).help("Start a new page. With Claude, each page is its own conversation.")
-                    .accessibilityIdentifier("workbook-new-page")
-                if let page {
-                    Menu {
-                        Button("Rename Page…") { renaming = page }
-                        Button("Delete Page…", role: .destructive) { deleting = page }
-                    } label: { Label("Page actions", systemImage: "ellipsis.circle") }
-                    .labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize()
-                    .disabled(isBusy).accessibilityLabel("Page actions")
-                }
+        HStack(spacing: Space.x3) {
+            Text("Ask Stashed").font(PS.title).accessibilityAddTraits(.isHeader)
+            if let page, !isStart {
+                Text(privacy.title(page)).font(.role(.body)).foregroundStyle(.textSecondary).lineLimit(1)
             }
-            if state.workbook.pages.count > 1 { pageTabs }
+            Spacer(minLength: 0)
+            Button { history = true } label: { Label("History", systemImage: "clock.arrow.circlepath") }
+                .disabled(isBusy).accessibilityIdentifier("ask-history")
+                .popover(isPresented: $history) { historyList }
+            Button { newPage() } label: { Label("New chat", systemImage: "plus") }.buttonStyle(PulseAction())
+                .disabled(isBusy).help("Start a new conversation.")
+                .accessibilityIdentifier("workbook-new-page")
+            if let page {
+                Menu {
+                    Button("Rename…") { renaming = page }
+                    Button("Delete conversation…", role: .destructive) { deleting = page }
+                } label: { Label("Conversation actions", systemImage: "ellipsis.circle") }
+                .labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize()
+                .disabled(isBusy).accessibilityLabel("Conversation actions")
+            }
         }
-        .padding(.horizontal, Metrics.screenInset).padding(.top, Space.x6).padding(.bottom, Space.x4)
+        .padding(.horizontal, Metrics.screenInset).padding(.vertical, Space.x3)
         .frame(maxWidth: Metrics.contentWidth + 2 * Metrics.screenInset, alignment: .leading)
         .frame(maxWidth: .infinity)
     }
 
-    /// The pages, like a workbook's sheets, newest last.
-    private var pageTabs: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Space.x1) {
-                    ForEach(state.workbook.pages) { item in
-                        let isCurrent = item.id == page?.id
-                        Button { selected = item.id } label: {
-                            Text(item.title).font(.role(isCurrent ? .bodyStrong : .body)).lineLimit(1)
-                                .foregroundStyle(isCurrent ? Color.text : Color.textSecondary)
-                                .padding(.horizontal, Space.x3).frame(minHeight: Metrics.minimumTarget)
-                                .background {
-                                    if isCurrent { RoundedRectangle(cornerRadius: Radius.element).fill(.accentWash) }
-                                }
-                                .contentShape(Rectangle())
+    private var historyList: some View {
+        let pages = state.workbook.pages.reversed().filter { item in
+            search.isEmpty || privacy.title(item).localizedStandardContains(search) ||
+                item.entries.contains { privacy.display($0.question).localizedStandardContains(search) }
+        }
+        return VStack(alignment: .leading, spacing: Space.x3) {
+            TextField("Search conversations", text: $search).textFieldStyle(.roundedBorder)
+            if pages.isEmpty { Caption(search.isEmpty ? "No saved conversations" : "No matching conversations") }
+            ScrollView {
+                LazyVStack(spacing: Space.x1) {
+                    ForEach(pages) { item in
+                        Button { switchTo(item.id); history = false } label: {
+                            HStack {
+                                Text(privacy.title(item)).lineLimit(1)
+                                Spacer()
+                                if let date = item.entries.last?.asked { Caption(date.formatted(date: .abbreviated, time: .omitted)) }
+                            }
+                            .padding(Space.x2).contentShape(Rectangle())
+                            .background(item.id == page?.id ? Color.accentWash : Color.clear, in: RoundedRectangle(cornerRadius: Radius.element))
                         }
-                        .buttonStyle(.plain).disabled(isBusy && !isCurrent)
-                        .accessibilityAddTraits(isCurrent ? .isSelected : [])
+                        .buttonStyle(.row).accessibilityAddTraits(item.id == page?.id ? .isSelected : [])
                         .contextMenu {
-                            Button("Rename Page…") { renaming = item }
-                            Button("Delete Page…", role: .destructive) { deleting = item }
+                            Button("Rename…") { history = false; renaming = item }
+                            Button("Delete…", role: .destructive) { history = false; deleting = item }
                         }
-                        .id(item.id)
                     }
                 }
             }
-            .onAppear { proxy.scrollTo(page?.id) }
-            .onChange(of: page?.id) { proxy.scrollTo(page?.id) }
         }
-        .accessibilityElement(children: .contain).accessibilityLabel("Pages")
+        .padding(Space.x4).frame(width: 380, height: 320)
+        .onDisappear { search = "" }
+    }
+
+    private func switchTo(_ id: UUID?) {
+        if let old = page?.id { drafts[old] = text }
+        selected = id
+        text = id.flatMap { drafts[$0] } ?? ""
+        problem = nil
+        focused = true
     }
 
     private func newPage() {
         if let page, page.entries.isEmpty { focused = true; return }
         guard let id = state.addWorkbookPage() else { return }
-        selected = id
-        problem = nil
-        focused = true
+        switchTo(id)
     }
 
     // MARK: Answers
 
     private func entries(_ page: Workbook.Page) -> some View {
         let live = chat?.turns.filter(\.isWriting) ?? []
-        return VStack(alignment: .leading, spacing: Space.x8) {
+        return LazyVStack(alignment: .leading, spacing: Space.x8) {
             ForEach(page.entries) { entry in
                 VStack(alignment: .leading, spacing: Space.x8) {
                     if let turn = live.first(where: { $0.replaces == entry.id }), let chat {
-                        WorkbookLiveAnswer(turn: turn, rendering: chat.render(turn))
+                        WorkbookLiveAnswer(turn: turn, rendering: chat.render(turn), privacy: privacy)
                     } else {
-                        WorkbookEntryView(state: state, entry: entry, page: page.id, isBusy: isBusy) { askAgain(entry, on: page.id) }
+                        WorkbookEntryView(state: state, entry: entry, page: page.id, privacy: privacy, isBusy: isBusy,
+                                          evidenceInPanel: showEvidence && entry.id == page.entries.last?.id,
+                                          askAgain: { askAgain(entry, on: page.id) },
+                                          askHere: { askAgain(entry, on: page.id, local: true) })
                     }
                     Rule()
                 }
@@ -180,203 +350,255 @@ struct WorkbookView: View {
             }
             if let chat {
                 ForEach(live.filter { $0.replaces == nil }) { turn in
-                    WorkbookLiveAnswer(turn: turn, rendering: chat.render(turn)).id(turn.id)
-                }
-            }
-            if let reading, reading.page == page.id {
-                VStack(alignment: .leading, spacing: Space.x3) {
-                    Text(reading.question).font(.role(.heading)).fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: Space.x3) {
-                        ProgressView().controlSize(.small)
-                        Text("Reading your question…").font(.role(.body)).foregroundStyle(.textSecondary)
-                        Button("Search for the Words Instead") {
-                            self.reading = nil
-                            keepSearch(LedgerQuestion(searching: reading.question), engine: nil, question: reading.question, page: reading.page)
-                        }
-                        .buttonStyle(.link)
-                    }
+                    WorkbookLiveAnswer(turn: turn, rendering: chat.render(turn), privacy: privacy).id(turn.id)
                 }
             }
         }
     }
 
-    private var empty: some View {
-        VStack(spacing: Space.x4) {
-            EmptyMessage(symbol: "book.pages", title: "Ask about your ledger",
-                         detail: "Each answer is kept on its page with the working behind it. Answers worked out from your ledger stay current as it changes.")
-            VStack(spacing: Space.x2) {
-                ForEach(state.workbookSuggestions(claude: usesClaude), id: \.self) { suggestion in
-                    Button(suggestion) {
-                        text = suggestion
-                        ask()
+    private var start: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Space.x6) {
+                VStack(alignment: .leading, spacing: Space.x2) {
+                    Image(systemName: "sparkles").font(PS.large).foregroundStyle(PS.accent)
+                    Text("What’s on your mind?").font(PS.title).accessibilityAddTraits(.isHeader)
+                    Text("Ask in your own words or start with a question below.")
+                        .font(.role(.body)).foregroundStyle(.textSecondary).fixedSize(horizontal: false, vertical: true)
+                }
+                VStack(alignment: .leading, spacing: Space.x3) {
+                    if state.snapshot.accounts.isEmpty { Caption("Add an account to start asking questions.") }
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: Space.x3), GridItem(.flexible(), spacing: Space.x3)], spacing: Space.x3) {
+                        ForEach(state.workbookSuggestions, id: \.self) { suggestion in
+                            let kind = Self.kind(of: suggestion)
+                            Button {
+                                text = suggestion
+                                ask()
+                            } label: {
+                                HStack(alignment: .top, spacing: Space.x3) {
+                                    Image(systemName: kind.symbol).font(.role(.heading)).foregroundStyle(.accent)
+                                        .frame(width: Metrics.minimumTarget, alignment: .leading)
+                                    VStack(alignment: .leading, spacing: Space.x1) {
+                                        Text(suggestion).font(PS.text).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                                        Caption(kind.shows)
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(Space.x4).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                                .background(PS.soft, in: RoundedRectangle(cornerRadius: 16))
+                            }
+                            .buttonStyle(.row).disabled(isBusy || state.snapshot.accounts.isEmpty)
+                        }
                     }
-                    .disabled(isBusy || state.snapshot.accounts.isEmpty)
+                    .accessibilityElement(children: .contain).accessibilityLabel("Suggested questions")
                 }
             }
-            .accessibilityElement(children: .contain).accessibilityLabel("Suggested questions")
+            .frame(maxWidth: WorkbookEntryView.measure, alignment: .leading)
+            .padding(.horizontal, Metrics.screenInset).padding(.top, Space.x6).padding(.bottom, Space.x6)
+            .frame(maxWidth: .infinity)
         }
-        .frame(maxWidth: .infinity)
+    }
+
+    /// What a suggested question's answer looks like, so the card says what to expect.
+    private static func kind(of question: String) -> (symbol: String, shows: String) {
+        let text = question.lowercased()
+        if text.contains("change") { return ("arrow.left.arrow.right", "A comparison by category") }
+        if text.contains("each month") { return ("chart.bar", "A chart by month") }
+        if text.contains("largest") { return ("list.number", "A ranked list") }
+        if text.contains("repeat") { return ("arrow.triangle.2.circlepath", "The charges that come back") }
+        if text.contains("came in") { return ("arrow.down.to.line", "A total, with each deposit") }
+        return ("sum", "A total, with each transaction")
     }
 
     // MARK: Asking
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: Space.x2) {
-            if let pending { readPreview(pending) }
-            if let pendingChat { chatPreview(pendingChat) }
             if let problem {
                 Text(problem).font(.role(.body)).foregroundStyle(.attention).lineLimit(3)
             }
-            HStack(spacing: Space.x2) {
-                TextField("Question", text: $text, prompt: Text(placeholder))
-                    .textFieldStyle(.roundedBorder).focused($focused).onSubmit { ask() }
-                    .accessibilityIdentifier("ask-field")
-                if let chat, chat.isWriting {
-                    Button("Stop") { chat.stop() }.accessibilityIdentifier("ask-stop")
-                } else if reading != nil {
-                    // The model may still answer; its reading is then ignored.
-                    Button("Stop") { reading = nil }.accessibilityIdentifier("ask-stop")
+            if !isBusy, let entry = page?.entries.last, case .claude(let answer) = entry.answer,
+               answer.snapshot == state.answerSnapshot, answer.currency == state.currency,
+               let table = answer.tables.last, let result = table.presentation(currency: answer.currency) {
+                if chat != nil, !result.context.filters.isEmpty {
+                    HStack {
+                        Text(privacy.display(table.title)).lineLimit(1).truncationMode(.middle)
+                            .help(privacy.display(table.title))
+                        Spacer()
+                        Button("Clear context") {
+                            if let page { state.assistantChats.removeValue(forKey: page.id)?.end() }
+                        }.buttonStyle(.pressable).foregroundStyle(.accent)
+                    }.font(.role(.caption)).foregroundStyle(.textSecondary)
                 }
-                Button("Ask") { ask() }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
-                    .disabled(isBusy || text.trimmingCharacters(in: .whitespaces).isEmpty || state.snapshot.accounts.isEmpty)
-                    .accessibilityIdentifier("ask-button")
+                if text.isEmpty { AskSuggestions(result: result, privacy: privacy) { question in ask(question) } }
             }
+            field
             // No fixed height here: the bar sits outside the scroll view, and text that insists on its
             // full height would make the window taller than the screen when it works out its minimum size.
-            Text(state.askEngineNote(claude: usesClaude)).font(.role(.caption)).foregroundStyle(.textSecondary).lineLimit(3)
+            engineNote
         }
         .padding(.horizontal, Metrics.screenInset).padding(.vertical, Space.x4)
         .frame(maxWidth: Metrics.contentWidth + 2 * Metrics.screenInset, alignment: .leading)
         .frame(maxWidth: .infinity)
-        .background(.canvas)
-        .overlay(alignment: .top) { Rule() }
+        .background(PS.panel)
+    }
+
+    /// The question field: one rounded well that grows with the question, with the button that sends it inside.
+    private var field: some View {
+        HStack(alignment: .bottom, spacing: Space.x2) {
+            Image(systemName:"sparkles").font(PS.heading).foregroundStyle(PS.accent).padding(.bottom,Space.x1)
+            TextField("Question", text: $text, prompt: Text(placeholder), axis: .vertical)
+                .textFieldStyle(.plain).font(PS.text).lineLimit(1...5)
+                .focused($focused).onSubmit { ask() }
+                .padding(.vertical, Space.x1)
+                .accessibilityIdentifier("ask-field")
+            if let chat, chat.isWriting {
+                stopButton { chat.stop() }
+            } else if preparing {
+                ProgressView().controlSize(.small)
+            }
+            Button { ask() } label: {
+                Image(systemName: state.assistantEngine?.engine.isCloud == true ? "eye" : "arrow.up").font(.role(.bodyStrong))
+                    .foregroundStyle(canAsk ? Color.onAccent : Color.textTertiary)
+                    .frame(width: Metrics.minimumTarget, height: Metrics.minimumTarget)
+                    .background(canAsk ? PS.iris : Color.rule, in: Circle())
+            }
+            .buttonStyle(.pressable).keyboardShortcut(.defaultAction).disabled(!canAsk)
+            .accessibilityLabel(state.assistantEngine?.engine.isCloud == true ? "Preview" : "Ask")
+            .help(state.assistantEngine?.engine.isCloud == true ? "Preview message" : "Ask")
+            .accessibilityIdentifier("ask-button")
+        }
+        .padding(.leading, Space.x4).padding(.trailing, Space.x2).padding(.vertical, Space.x2)
+        .background(PS.panel, in: RoundedRectangle(cornerRadius: 22))
+        .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(focused ? PS.iris : PS.rule, lineWidth: 1.5) }
+        .contentShape(Rectangle()).onTapGesture { focused = true }
+        .motion(.state, value: focused).motion(.state, value: canAsk)
+    }
+
+    private func stopButton(_ stop: @escaping () -> Void) -> some View {
+        Button(action: stop) {
+            Image(systemName: "stop.fill").font(.role(.caption)).foregroundStyle(.text)
+                .frame(width: Metrics.minimumTarget, height: Metrics.minimumTarget).background(Color.rule, in: Circle())
+        }
+        .buttonStyle(.pressable).accessibilityLabel("Stop").help("Stop").accessibilityIdentifier("ask-stop")
+    }
+
+    private var engineNote: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.x2) {
+            Image(systemName: state.assistantEngine?.engine.isCloud == true ? "cloud" : "lock").imageScale(.small)
+            let engine = state.assistantEngine?.engine
+            Text(engine?.isCloud == true ? engine?.name ?? "Cloud" : "This Mac").font(.role(.bodyStrong))
+            Text(engine?.isCloud == true ? "Preview before sending" : "Calculated locally").lineLimit(1)
+            Spacer(minLength: 0)
+            if state.cloudModelsAllowed {
+                Button("Change model…") { choosingProvider = true }
+                    .buttonStyle(.pressable).foregroundStyle(Color.accentColor).fixedSize()
+                    .disabled(isBusy).accessibilityIdentifier("ask-choose-provider")
+            }
+        }
+        .font(.role(.caption)).foregroundStyle(.textSecondary)
     }
 
     private var placeholder: String {
-        if page?.entries.isEmpty == false, usesClaude { return "Ask a follow-up, or anything else about your ledger" }
-        return "How much did I spend on coffee since September?"
+        if chat?.turns.isEmpty == false { return "Ask a follow-up, such as “What if we exclude rent?”" }
+        return "Why did my spending change last month?"
     }
 
     /// Asks on the current page, starting one when there is none.
-    private func ask(_ question: String? = nil, replacing entry: UUID? = nil, on pageID: UUID? = nil) {
+    private func ask(_ question: String? = nil, replacing entry: UUID? = nil, on pageID: UUID? = nil, local: Bool = false) {
         let question = (question ?? text).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty, !isBusy, !state.snapshot.accounts.isEmpty else { return }
         problem = nil
         guard let pageID = pageID ?? page?.id ?? state.addWorkbookPage() else { return }
         selected = pageID
-        if usesClaude {
-            guard let chat = state.assistantChat(for: pageID) else {
-                problem = "Claude isn’t available right now. Check Settings, under Intelligence."
+        preparing = true
+        let opened = state.session
+        Task {
+            defer { preparing = false }
+            guard opened == state.session else { return }
+            guard let chat = await state.assistantChat(for: pageID, local: local) else {
+                if state.session == opened, page?.id == pageID, !state.isLocked {
+                    problem = "The question couldn’t be prepared. Check your answer provider and currency, then try again."
+                }
                 return
             }
-            Task {
-                let prompt = await chat.prompt(for: question)
-                let item = ChatPrompt(page: pageID, question: question, prompt: prompt, replacing: entry)
-                if state.intelligence.previewQuestions { pendingChat = item } else { sendChat(item) }
+            let prompt = await chat.prompt(for: question)
+            guard opened == state.session, page?.id == pageID, !state.isLocked else { return }
+            guard state.assistantChats[pageID] === chat else {
+                problem = "Your records or settings changed. Ask again to use the latest data."
+                return
             }
-            return
-        }
-        guard let prepared = state.prepareQuestion(question) else {
-            keepSearch(LedgerQuestion(searching: question), engine: nil, question: question, page: pageID)
-            return
-        }
-        if prepared.engine.isCloud {
-            pending = PendingRead(page: pageID, question: question, prepared: prepared)
-        } else {
-            read(PendingRead(page: pageID, question: question, prepared: prepared))
-        }
-    }
-
-    private func askAgain(_ entry: Workbook.Entry, on page: UUID) {
-        ask(entry.question, replacing: entry.id, on: page)
-    }
-
-    private func keepSearch(_ search: LedgerQuestion, engine: Engine?, question: String, page: UUID) {
-        state.addWorkbookEntry(Workbook.Entry(question: question, asked: .now, answer: .search(search, engine: engine)), to: page)
-        if text.trimmingCharacters(in: .whitespacesAndNewlines) == question { text = "" }
-        focused = true
-    }
-
-    private func read(_ item: PendingRead) {
-        pending = nil
-        let asking = Asking(page: item.page, question: item.question)
-        reading = asking
-        Task {
-            // Stopping clears `reading`, and a reading that arrives after that is dropped.
-            defer { if reading == asking { reading = nil } }
-            do {
-                let search = try await state.read(item.prepared)
-                guard reading == asking else { return }
-                keepSearch(search, engine: item.prepared.engine, question: item.question, page: item.page)
-            } catch is CancellationError {
-            } catch {
-                guard reading == asking else { return }
-                problem = "Stashed couldn’t read that question, so it searched for your words instead. " + error.localizedDescription
-                keepSearch(LedgerQuestion(searching: item.question), engine: nil, question: item.question, page: item.page)
+            if prompt.isEmpty {
+                problem = "This question can’t be shared safely. Remove private details or choose This Mac in Intelligence settings."
+                return
             }
+            let item = ChatPrompt(page: pageID, chatID: chat.id, engine: chat.engine,
+                                  question: question, prompt: prompt, replacing: entry)
+            if chat.engine.isCloud { pendingChat = item }
+            else { sendChat(item) }
         }
+    }
+
+    private func askAgain(_ entry: Workbook.Entry, on page: UUID, local: Bool = false) {
+        guard privacy.display(entry.question) == entry.question else { return }
+        ask(entry.question, replacing: entry.id, on: page, local: local)
     }
 
     private func sendChat(_ item: ChatPrompt) {
         pendingChat = nil
-        guard let chat = state.assistantChat(for: item.page) else { return }
-        chat.send(item.question, prompt: item.prompt, replacing: item.replacing)
+        guard let chat = state.assistantChats[item.page], chat.id == item.chatID, chat.engine == item.engine,
+              chat.send(item.question, prompt: item.prompt, replacing: item.replacing) else {
+            problem = "Your records or settings changed. Ask again to use the latest data."
+            return
+        }
         if text.trimmingCharacters(in: .whitespacesAndNewlines) == item.question { text = "" }
         focused = true
     }
 
-    private func readPreview(_ item: PendingRead) -> some View {
-        sentPreview(title: "This is sent to \(item.prepared.engine.name)", sent: item.prepared.request.preview,
-                    detail: nil, search: { keepSearch(LedgerQuestion(searching: item.question), engine: nil, question: item.question, page: item.page); pending = nil },
-                    cancel: { pending = nil }, send: { read(item) })
-    }
-
     private func chatPreview(_ item: ChatPrompt) -> some View {
-        sentPreview(title: "This is sent to Claude", sent: item.prompt,
-                    detail: "Claude then asks Stashed for totals. Each reply is sent as Stashed works it out, and every message is kept in Settings, under Sent to the Cloud.",
-                    search: { keepSearch(LedgerQuestion(searching: item.question), engine: nil, question: item.question, page: item.page); pendingChat = nil },
-                    cancel: { pendingChat = nil }, send: { sendChat(item) }, offersSkip: true)
-    }
-
-    private func sentPreview(title: String, sent: String, detail: String?, search: @escaping () -> Void,
-                             cancel: @escaping () -> Void, send: @escaping () -> Void, offersSkip: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: Space.x2) {
-            Caption(title)
+        VStack(alignment: .leading, spacing: Space.x4) {
+            Text("Preview for " + item.engine.name).font(.role(.heading))
+            Text("Check the message for private details. \(item.engine.name) can also receive recent questions on this page, rounded results, counts and aliases.")
+                .font(.role(.body)).foregroundStyle(.textSecondary)
             ScrollView {
-                Text(sent).font(.role(.code)).textSelection(.enabled)
+                Text(verbatim: item.prompt).font(.role(.code)).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(Space.x3)
             }
-            .frame(maxHeight: 160).background(.well, in: RoundedRectangle(cornerRadius: Radius.element))
-            if let detail {
-                Text(detail).font(.role(.caption)).foregroundStyle(.textSecondary).lineLimit(3)
-            }
+            .frame(height: 200)
+            .background(.well, in: RoundedRectangle(cornerRadius: Radius.element))
+            .accessibilityLabel("Message preview").accessibilityIdentifier("ask-preview")
             HStack {
-                Button("Search Without Sending", action: search)
-                if offersSkip {
-                    Toggle("Don’t show questions first", isOn: Binding(get: { !state.intelligence.previewQuestions }, set: { skip in
-                        state.updateIntelligence { $0.previewQuestions = !skip }
-                    })).toggleStyle(.checkbox)
+                Button("Answer on This Mac") {
+                    guard pendingChat?.id == item.id else { return }
+                    pendingChat = nil
+                    ask(item.question, replacing: item.replacing, on: item.page, local: true)
                 }
+                .accessibilityIdentifier("ask-approval-local")
                 Spacer()
-                Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
-                Button("Send", action: send).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                    .accessibilityIdentifier("ask-send")
+                Button("Cancel") { pendingChat = nil }.keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("ask-approval-cancel")
+                Button("Send") {
+                    guard pendingChat?.id == item.id else { return }
+                    sendChat(item)
+                }
+                .buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command)
+                .accessibilityIdentifier("ask-send")
             }
         }
-        .padding(.bottom, Space.x2)
+        .padding(Space.x6).frame(width: 520)
     }
 }
 
-/// An answer Claude is writing now. Once it's done it's kept on the page.
+/// An answer Stashed is writing now. Once it's done it's kept on the page.
 private struct WorkbookLiveAnswer: View {
     let turn: AssistantChat.Turn
     let rendering: AssistantRendering
+    let privacy: HistoricalMerchantPrivacy
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.x3) {
-            Text(turn.question).font(.role(.heading)).fixedSize(horizontal: false, vertical: true)
+            Text(privacy.display(turn.question)).font(.role(.heading)).fixedSize(horizontal: false, vertical: true)
             if !rendering.text.isEmpty {
-                Text(rendering.text).font(.role(.body)).fixedSize(horizontal: false, vertical: true)
+                Text(privacy.display(rendering.text)).font(.role(.body)).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: WorkbookEntryView.measure, alignment: .leading)
             }
             HStack(spacing: Space.x2) {
@@ -388,9 +610,9 @@ private struct WorkbookLiveAnswer: View {
     }
 
     private var status: String {
-        if turn.steps.isEmpty { return "Sending your question…" }
+        if turn.steps.isEmpty { return "Checking your records…" }
         let looked = turn.steps.count == 1 ? "1 lookup" : "\(turn.steps.count) lookups"
-        return rendering.text.isEmpty ? "Claude is working it out, \(looked) so far…" : "Claude is writing, after \(looked)…"
+        return rendering.text.isEmpty ? "Calculating, \(looked) so far…" : "Writing the answer after \(looked)…"
     }
 }
 
@@ -425,5 +647,63 @@ private struct RenamePageSheet: View {
         guard !trimmed.isEmpty else { return }
         rename(trimmed)
         dismiss()
+    }
+}
+
+/// Expand shortcuts into ordinary, reviewable questions. Never substitute an
+/// account or merchant when its original context cannot be reproduced.
+private struct AskSuggestions: View {
+    let result: AssistantTable.Presentation
+    let privacy: HistoricalMerchantPrivacy
+    let ask: (String) -> Void
+
+    private struct Suggestion: Identifiable {
+        let title: String
+        let question: String
+        var id: String { question }
+    }
+
+    private var options: [Suggestion] {
+        let scope = result.context
+        guard scope.unrestricted, scope.months.count == 1, scope.measure == .spending,
+              let end = scope.months.first, let date = LedgerQuestion.day(end + "-01", calendar: .current),
+              let start = Calendar.current.date(byAdding: .month, value: -5, to: date) else { return [] }
+        func name(_ date: Date) -> String {
+            date.formatted(.dateTime.month(.wide).year().locale(Locale(identifier: "en_US")))
+        }
+        let month = name(date)
+        let excluded = scope.exclusions
+        guard excluded.allSatisfy({ privacy.display($0) == $0 && CategoryCatalog.groups.flatMap(\.categories).contains($0) }) else { return [] }
+        func suffix(_ names: [String]) -> String { names.isEmpty ? "?" : " excluding " + names.joined(separator: " and ") + "?" }
+        var choices = [Suggestion]()
+        if scope.kind == .comparison, scope.group == .category, scope.prior.count == 1,
+           let prior = scope.prior.first, let first = LedgerQuestion.day(prior + "-01", calendar: .current), first < date {
+            let question = "Compare spending from " + name(first) + " to " + month
+            for category in excluded {
+                choices.append(.init(title: "Include " + category, question: question + suffix(excluded.filter { $0 != category })))
+            }
+            if let category = result.points.first?.label, privacy.display(category) == category,
+               CategoryCatalog.groups.flatMap(\.categories).contains(category) {
+                choices.append(.init(title: "Exclude " + category, question: question + suffix(excluded + [category])))
+                choices.append(.init(title: "Show " + category + " purchases", question: "Largest " + category + " purchases in " + month + "?"))
+            }
+        } else if scope.kind != .composition {
+            choices.append(.init(title: "By category", question: "Spending by category in " + month + suffix(excluded)))
+        }
+        choices.append(.init(title: "See six months", question: "Spending each month from " + name(start) + " to " + month + suffix(excluded)))
+        return choices
+    }
+
+    var body: some View {
+        let suggestions = options
+        if !suggestions.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Space.x2) {
+                    ForEach(suggestions) { item in
+                        Button(item.title) { ask(item.question) }.help(item.question)
+                    }
+                }.padding(.vertical, Space.x1)
+            }.fixedSize(horizontal: false, vertical: true)
+        }
     }
 }

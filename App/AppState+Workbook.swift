@@ -49,6 +49,7 @@ extension AppState {
     func addWorkbookEntry(_ entry: Workbook.Entry, to page: UUID, replacing old: UUID? = nil) {
         updateWorkbook { workbook in
             guard let index = workbook.pages.firstIndex(where: { $0.id == page }) else { return }
+            workbook.lastConversation = page
             if let old, let at = workbook.pages[index].entries.firstIndex(where: { $0.id == old }) {
                 workbook.pages[index].entries[at] = entry
                 return
@@ -88,60 +89,46 @@ extension AppState {
 
     /// Removes a page and its answers, and ends its conversation with Claude.
     func removeWorkbookPage(_ page: UUID) {
-        assistantChats[page]?.stop()
+        assistantChats[page]?.end()
         assistantChats[page] = nil
-        updateWorkbook { $0.pages.removeAll { $0.id == page } }
+        updateWorkbook {
+            $0.pages.removeAll { $0.id == page }
+            if $0.lastConversation == page { $0.lastConversation = nil }
+        }
     }
 
-    /// The conversation with Claude on a page, kept while the ledger stays open. Once the ledger
-    /// or the currency has changed, the next question starts a new one, so Claude reads the
-    /// ledger as it is now.
-    func assistantChat(for page: UUID) -> AssistantChat? {
-        if let chat = assistantChats[page], chat.isWriting || (chat.revision == ledgerRevision && chat.currency == currency) {
-            return chat
+    /// Conversation context stays with one page, engine and revision.
+    func assistantChat(for page: UUID, local: Bool = false) async -> AssistantChat? {
+        let engine = local ? localAssistant.engine : assistantEngine?.engine
+        if let chat = assistantChats[page] {
+            guard !chat.isWriting else { return nil }
+            if chat.revision == ledgerRevision && chat.currency == currency && chat.engine == engine { return chat }
+            chat.end()
+            assistantChats[page] = nil
         }
-        guard let chat = startAssistantChat(page: page) else { return nil }
+        guard let chat = await startAssistantChat(page: page, local: local), workbook.page(page) != nil,
+              assistantChats[page] == nil else { return nil }
         assistantChats[page] = chat
         return chat
     }
 
     /// Ends every conversation. Called when the ledger locks or the workspace changes.
     func endAssistantChats() {
-        for chat in assistantChats.values { chat.stop() }
+        for chat in assistantChats.values { chat.end() }
         assistantChats = [:]
     }
 
-    /// Questions to start a page with, built from what's in this ledger.
-    func workbookSuggestions(claude: Bool) -> [String] {
-        let since = Calendar.current.date(byAdding: .day, value: -90, to: reference) ?? reference
-        let accounts = Set(snapshot.accounts.filter { $0.currency.uppercased() == currency }.map(\.id))
-        var spent: [String: Decimal] = [:]
-        for row in snapshot.transactions where accounts.contains(row.accountID) && !row.isPending && row.amount < 0 &&
-            row.date >= since && row.date <= reference && row.transferPeer == nil && !SpendingCategory.isTransfer(row.category) &&
-            !CashTotals.isIncome(row) && SpendingCategory.key(row.category) != "uncategorized" {
-            spent[CashTotals.expenseName(row), default: 0] -= row.amount
-        }
-        var questions: [String] = []
-        if let top = spent.max(by: { ($0.value, $1.key) < ($1.value, $0.key) })?.key {
-            questions.append("How much did I spend on \(top) last month?")
-        }
-        questions.append("What were my largest purchases last month?")
-        questions.append("How much did I spend each month this year?")
-        questions.append(claude ? "Which charges repeat every month?" : "How much money came in last month?")
-        return questions
+    /// Fixed examples keep the composer fast and never expose a private label.
+    var workbookSuggestions: [String] {
+        ["Why did my spending change last month?", "What were my largest purchases last month?",
+         "How much did I spend each month this year?", "Which charges repeat every month?"]
     }
 
-    /// Who reads a question, and what leaves this Mac, in a sentence.
-    func askEngineNote(claude: Bool) -> String {
-        if claude {
-            return "Claude works from totals Stashed adds up on this Mac. It never sees a merchant’s name, a date, an exact amount or an account, and every figure in its answer comes from your ledger."
-        }
-        guard let engine = questionReader?.engine else {
-            return "No model is on, so Stashed searches for the words you type. Turn one on in Settings to ask in your own words."
-        }
+    var askEngineNote: String {
+        guard let engine = assistantEngine?.engine else { return "Open your workspace to ask a question." }
         if engine.isCloud {
-            return "\(engine.name) reads the question after names, addresses and long numbers are removed. You see exactly what’s sent first, and it never sees a transaction."
+            return engine.name + " explains the results. You approve each question. Stashed calculates the figures on this Mac."
         }
-        return "\(engine.name) reads the question. Nothing leaves this Mac, and the answer is worked out from your ledger in code."
+        return engine.name + " answers from your records. Questions and calculations stay on this Mac."
     }
 }

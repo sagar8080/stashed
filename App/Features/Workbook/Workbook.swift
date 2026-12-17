@@ -26,7 +26,7 @@ struct Workbook: Codable, Equatable {
         /// A search over the ledger, read by `engine`, or from the words typed when it's nil. It's
         /// worked out from the ledger each time it's shown, so it's always current.
         case search(LedgerQuestion, engine: Engine?)
-        /// Claude's answer, with the figures as they were when it answered.
+        /// Retain the original encoded case name for existing workbooks.
         case claude(ClaudeAnswer)
     }
 
@@ -42,9 +42,16 @@ struct Workbook: Codable, Equatable {
         var problem: String?
         /// The currency the figures are in.
         var currency: String
+        /// Missing only for answers saved by the original Claude implementation.
+        var engine: Engine?
+        /// Session-local identity. Reopening the workspace requires a new calculation before drilldown.
+        var snapshot: UUID?
+        var bankUpdate: Date?
     }
 
     var pages: [Page] = []
+
+    var lastConversation: UUID?
 
     static let setting = "ask.workbook.v1"
     static let untitled = "Untitled page"

@@ -57,7 +57,7 @@ final class ModelLibrary {
 
     /// The model that suggests categories, if it's installed.
     var selected: LocalModel? {
-        models.first { $0.id == selectedID && installed.contains($0.id) }
+        models.first { $0.id == selectedID && installed.contains($0.id) && refusal(for: $0) == nil }
     }
 
     var categorizer: LocalModelCategorizer? {

@@ -33,22 +33,31 @@ struct ReviewDecisions: Codable, Equatable, Sendable {
     }
 }
 
+/// Stable across navigation, but never across a lock, a change to the ledger or a new day.
+struct ReviewPreparation: Equatable, Sendable {
+    let session: UInt64
+    let revision: UInt64
+    let through: Date
+}
+
 /// What Stashed learned from one revision of the ledger, and the review it produced.
-struct LearnedCategorizer {
+struct LearnedCategorizer: Sendable {
     let revision: UInt64
     let model: PersonalCategorizer
     let groups: [ReviewGroup]
+    /// Presented rows, indexed only for the transfers awaiting a decision.
+    let transferRows: [TransactionKey: LedgerTransaction]
 }
 
 /// Uncategorized transactions from one merchant, in one direction and currency.
-struct ReviewGroup: Identifiable, Equatable {
+struct ReviewGroup: Identifiable, Equatable, Sendable {
     /// The cleaned merchant key, the direction and the currency. Stable across imports.
     let id: String
     let merchant: String
     let currency: String
     /// Newest first.
     let rows: [LedgerTransaction]
-    /// The raw bank text of each row, by row key, so the person can see why they're grouped.
+    /// Original descriptors used by the privacy gate to recognize sensitive transactions.
     let descriptors: [String: String]
     /// `MerchantName.key`, which the model cache and the Never send list use.
     let merchantKey: String
@@ -101,6 +110,38 @@ struct ReviewUndo: Sendable {
 extension AppState {
     // MARK: Learning
 
+    var reviewPreparation: ReviewPreparation? {
+        guard isReady, !isLocked else { return nil }
+        return ReviewPreparation(session: session, revision: ledgerRevision, through: throughToday)
+    }
+
+    var reviewIsPrepared: Bool {
+        guard let request = reviewPreparation else { return false }
+        return preparedReview == request
+    }
+
+    /// Navigation must not build the personal model or scan for recurring charges in the
+    /// sidebar's body. Both computations use the same immutable snapshot, off the main actor.
+    func prepareReview() async {
+        guard let request = reviewPreparation, request != preparedReview else { return }
+        let ledger = snapshot, source = rawSnapshot, labels = overlay, unit = currency
+        let refunds = records.refunds, transfers = suggestedTransfers
+        let previous = learned?.revision == request.revision ? learned : nil
+        let priorWatch = watched?.revision == request.revision && watched?.through == request.through ? watched : nil
+        guard let (model, watch) = try? await Self.background({
+            let model = previous ?? Self.makeLearnedState(revision: request.revision, snapshot: ledger, rawSnapshot: source,
+                                                          overlay: labels, currency: unit, transfers: transfers)
+            try Task.checkCancellation()
+            var watch = priorWatch ?? WatchedLedger.make(snapshot: ledger, revision: request.revision, through: request.through)
+            try Task.checkCancellation()
+            watch.updateRefunds(refunds, in: ledger)
+            return (model, watch)
+        }), !Task.isCancelled, reviewPreparation == request else { return }
+        learned = model
+        watched = watch
+        preparedReview = request
+    }
+
     /// The categorizer learned from the ledger as it is now. Built on first use after each change.
     var categorizer: PersonalCategorizer { learnedState.model }
 
@@ -109,43 +150,69 @@ extension AppState {
         learnedState.groups.compactMap { group in
             guard !reviewDecisions.dismissed.contains(group.id) else { return nil }
             var group = group
-            group.model = modelSuggestions.answers[group.merchantKey]
+            if let answer = modelSuggestions.answers[group.merchantKey], !LocalSpendingCategory.needsDetail(answer.category) {
+                group.model = answer
+            }
             return group
         }
+    }
+
+    /// Counting groups needs neither the model's answers nor a copy of each group.
+    var reviewGroupCount: Int {
+        let dismissed = reviewDecisions.dismissed
+        if dismissed.isEmpty { return learnedState.groups.count }
+        return learnedState.groups.count { !dismissed.contains($0.id) }
     }
 
     /// What the Review screen holds: merchant groups, suggested transfers, possible problems and
     /// recurring charges waiting for a decision.
     var reviewCount: Int {
-        isReady ? reviewGroups.count + suggestedTransfers.count + possibleProblems.count + recurringToReview.count : 0
+        guard isReady, !isLocked else { return 0 }
+        return reviewGroupCount + suggestedTransfers.count + watchedLedger.reviewCount(decisions: reviewDecisions)
     }
 
     private var learnedState: LearnedCategorizer {
         if let learned, learned.revision == ledgerRevision { return learned }
-        let raw = Dictionary(rawSnapshot.transactions.map { (TransactionKey($0), $0) }, uniquingKeysWith: { first, _ in first })
-        let model = PersonalCategorizer(snapshot.transactions.compactMap { row in
-            guard row.transferPeer == nil, let original = raw[row.ledgerKey] else { return nil }
-            // The person chose this category if they edited or split the row, or a rule of theirs changed it.
-            let personal = row.splitParentID != nil || overlay.edits[row.ledgerKey]?.category != nil ||
-                SpendingCategory.key(overlay.category(original.category)) != SpendingCategory.key(row.category)
-            return .init(merchant: original.merchant, amount: row.amount, category: row.category, isPersonal: personal)
-        })
-        let state = LearnedCategorizer(revision: ledgerRevision, model: model, groups: groups(raw: raw, model: model))
+        let state = Self.makeLearnedState(revision: ledgerRevision, snapshot: snapshot, rawSnapshot: rawSnapshot,
+                                          overlay: overlay, currency: currency, transfers: suggestedTransfers)
         learned = state
         return state
     }
 
-    private func groups(raw: [TransactionKey: LedgerTransaction], model: PersonalCategorizer) -> [ReviewGroup] {
+    nonisolated private static func makeLearnedState(revision: UInt64, snapshot: LedgerSnapshot, rawSnapshot: LedgerSnapshot,
+                                                     overlay: LedgerOverlay, currency: String, transfers: [TransferPair]) -> LearnedCategorizer {
+        let raw = Dictionary(rawSnapshot.transactions.map { (TransactionKey($0), $0) }, uniquingKeysWith: { first, _ in first })
+        let model = PersonalCategorizer(snapshot.transactions.compactMap { row in
+            guard row.transferPeer == nil, let original = raw[row.ledgerKey], overlay.localCategory(for: original) == nil,
+                  !overlay.isPrivate(original), !overlay.isPrivate(row), row.merchant != LedgerOverlay.privateLabel,
+                  !LocalSpendingCategory.isFallback(row.category) else { return nil }
+            // The person chose this category if they edited or split the row, or a rule of theirs changed it.
+            let personal = row.splitParentID != nil || overlay.edits[row.ledgerKey]?.category != nil ||
+                SpendingCategory.key(overlay.category(original.category)) != SpendingCategory.key(row.category)
+            return .init(merchant: row.merchant, amount: row.amount, category: row.category, isPersonal: personal)
+        })
+        var transferRows: [TransactionKey: LedgerTransaction] = [:]
+        if !transfers.isEmpty {
+            let keys = Set(transfers.flatMap { [$0.outflow, $0.inflow] })
+            for row in snapshot.transactions where keys.contains(row.ledgerKey) { transferRows[row.ledgerKey] = row }
+        }
+        let groups = Self.groups(snapshot: snapshot, raw: raw, overlay: overlay, currency: currency, model: model)
+        return LearnedCategorizer(revision: revision, model: model, groups: groups, transferRows: transferRows)
+    }
+
+    nonisolated private static func groups(snapshot: LedgerSnapshot, raw: [TransactionKey: LedgerTransaction],
+                                           overlay: LedgerOverlay, currency: String, model: PersonalCategorizer) -> [ReviewGroup] {
         let currencies = Dictionary(snapshot.accounts.map { ($0.id, $0.currency.uppercased()) }, uniquingKeysWith: { first, _ in first })
         var buckets: [String: (merchant: String, key: String, currency: String, rows: [LedgerTransaction])] = [:]
         var keys: [String: String] = [:]
         for row in snapshot.transactions where Self.needsCategory(row) {
-            let merchant = raw[row.ledgerKey]?.merchant ?? row.merchant
+            guard let original = raw[row.ledgerKey], canReview(original, overlay: overlay), !overlay.isPrivate(row) else { continue }
+            let merchant = original.merchant
             let key = keys[merchant] ?? MerchantName.key(merchant)
             keys[merchant] = key
             let currency = currencies[row.accountID] ?? currency
             let id = [key, row.amount < 0 ? "out" : "in", currency].joined(separator: "|")
-            buckets[id, default: (merchant, key, currency, [])].rows.append(row)
+            buckets[id, default: (row.merchant, key, currency, [])].rows.append(row)
         }
         return buckets.map { id, bucket in
             let rows = bucket.rows.sorted { $0.date > $1.date }
@@ -156,10 +223,21 @@ extension AppState {
         }.sorted { ($0.rows.count, $0.rows[0].date, $1.id) > ($1.rows.count, $1.rows[0].date, $0.id) }
     }
 
-    /// A visible, whole row with no category that isn't part of a transfer.
-    static func needsCategory(_ row: LedgerTransaction) -> Bool {
-        row.splitParentID == nil && row.transferPeer == nil &&
-            ["uncategorized", "unassigned", ""].contains(SpendingCategory.key(row.category))
+    /// Keep unresolved rows available for manual review. Imported catch-alls
+    /// count only when the ledger has established an actual purchase.
+    nonisolated static func needsCategory(_ row: LedgerTransaction) -> Bool {
+        guard !row.isPending, row.splitParentID == nil, row.transferPeer == nil,
+              row.merchant != LedgerOverlay.privateLabel, !row.isMovement else { return false }
+        if LocalSpendingCategory.needsDetail(row.category) { return true }
+        return row.amount < 0 && row.economicKind == .expense && !row.id.hasPrefix("manual-") &&
+            LocalSpendingCategory.isFallback(row.category)
+    }
+
+    nonisolated private static func canReview(_ original: LedgerTransaction, overlay: LedgerOverlay) -> Bool {
+        !overlay.isPrivate(original) && overlay.edits[original.ledgerKey]?.category == nil &&
+            overlay.splits[original.ledgerKey] == nil && overlay.evidence.overrides[original.ledgerKey] == nil &&
+            overlay.category(original.category) == original.category &&
+            !overlay.rules.contains(where: { $0.matches(original) })
     }
 
     // MARK: Rules learned from one correction
@@ -168,8 +246,10 @@ extension AppState {
     /// every transaction from that merchant, if one can be written that catches no other merchant.
     func ruleOffer(for row: LedgerTransaction, category: String) -> RuleOffer? {
         let key = SpendingCategory.key(category)
-        guard row.splitParentID == nil, !SpendingCategory.isTransfer(category), !["uncategorized", "unassigned", ""].contains(key),
-              let raw = rawSnapshot.transactions.first(where: { TransactionKey($0) == row.ledgerKey }) else { return nil }
+        guard row.splitParentID == nil, !SpendingCategory.isTransfer(category),
+              !LocalSpendingCategory.needsDetail(category),
+              let raw = rawSnapshot.transactions.first(where: { TransactionKey($0) == row.ledgerKey }),
+              raw.merchant == row.merchant, !overlay.isPrivate(raw) else { return nil }
         // A rule already does this.
         if let first = overlay.rules.first(where: { $0.matches(raw) }), SpendingCategory.key(first.category) == key { return nil }
         guard let rule = proposedRule(for: raw, category: category) else { return nil }
@@ -179,7 +259,8 @@ extension AppState {
 
     @discardableResult
     func acceptRuleOffer(_ offer: RuleOffer) -> Bool {
-        guard let raw = rawSnapshot.transactions.first(where: { TransactionKey($0) == offer.anchor }) else { return false }
+        guard let raw = rawSnapshot.transactions.first(where: { TransactionKey($0) == offer.anchor }),
+              !overlay.isPrivate(raw), visiblePattern(for: offer.rule) == offer.rule.pattern else { return false }
         let moved = changedRows(rules: rules(inserting: offer.rule, before: raw)).count
         guard saveRules(rules(inserting: offer.rule, before: raw)) else { return false }
         notice = moved == 0 ? "Rule saved. Future \(offer.merchant) transactions go to \(offer.rule.category)." :
@@ -192,7 +273,7 @@ extension AppState {
     private func proposedRule(for raw: LedgerTransaction, category: String) -> CategoryRule? {
         let name = MerchantName.display(raw.merchant)
         let rule = CategoryRule(pattern: name, match: .contains, direction: raw.amount < 0 ? .outflow : .inflow, category: category)
-        guard rule.matches(raw) else { return nil }
+        guard !overlay.isPrivate(raw), rule.matches(raw), visiblePattern(for: rule) == rule.pattern else { return nil }
         let key = MerchantName.key(raw.merchant)
         var checked: [String: Bool] = [:]
         for row in rawSnapshot.transactions where rule.matches(row) {
@@ -201,6 +282,44 @@ extension AppState {
             if !same { return nil }
         }
         return rule
+    }
+
+    struct RuleSummary: Identifiable, Sendable {
+        let rule: CategoryRule
+        let pattern: String
+        let matches: Int
+        var id: UUID { rule.id }
+    }
+
+    /// Only the Rules section needs these counts. Do not hold up the sidebar
+    /// or Today's forecast by matching all the rules there.
+    nonisolated static func ruleSummaries(overlay: LedgerOverlay, source: LedgerSnapshot) throws -> [RuleSummary] {
+        guard !overlay.rules.isEmpty else { return [] }
+        let hidden = overlay.privateMerchants
+        let masked = hidden.isEmpty ? [] : source.transactions.filter(overlay.isPrivate)
+        let counts = try overlay.ruleMatchCounts(in: source)
+        return try zip(overlay.rules, counts).map { rule, count in
+            try Task.checkCancellation()
+            return RuleSummary(rule: rule, pattern: visiblePattern(for: rule, hidden: hidden, masked: masked),
+                               matches: count)
+        }
+    }
+
+    /// A saved pattern can name a merchant hidden after this rule was created.
+    func visiblePattern(for rule: CategoryRule) -> String {
+        guard !overlay.privateMerchantIDs.isEmpty else { return rule.pattern }
+        return Self.visiblePattern(for: rule, hidden: overlay.privateMerchants,
+                                   masked: rawSnapshot.transactions.lazy.filter(overlay.isPrivate))
+    }
+
+    private nonisolated static func visiblePattern(for rule: CategoryRule, hidden: Set<String>,
+                                                   masked: some Sequence<LedgerTransaction>) -> String {
+        guard !hidden.isEmpty else { return rule.pattern }
+        let name = CategoryRule(pattern: rule.pattern, match: rule.match, category: rule.category)
+        if hidden.contains(MerchantName.key(rule.pattern)) || masked.contains(where: name.matches) {
+            return LedgerOverlay.privateLabel
+        }
+        return rule.pattern
     }
 
     /// The rule list with a new rule placed ahead of any rule that now decides the anchor row.
@@ -229,11 +348,15 @@ extension AppState {
     /// and for any row the rule doesn't reach, it edits the rows themselves.
     func categorize(_ group: ReviewGroup, as category: String) -> ReviewUndo? {
         let category = category.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !category.isEmpty else { return nil }
+        guard !LocalSpendingCategory.needsDetail(category),
+              !overlay.privateMerchants.contains(group.merchantKey) else { return nil }
         let keys = Set(group.rows.map(\.ledgerKey))
+        let originals = rawSnapshot.transactions.filter { keys.contains(TransactionKey($0)) }
+        guard originals.count == keys.count, originals.allSatisfy({ Self.canReview($0, overlay: overlay) }),
+              snapshot.transactions.filter({ keys.contains($0.ledgerKey) && Self.needsCategory($0) && !overlay.isPrivate($0) }).count == keys.count else { return nil }
         var steps: [ReviewUndo.Step] = []
         var learnedRule = false
-        if let raw = rawSnapshot.transactions.first(where: { keys.contains(TransactionKey($0)) }),
+        if let raw = originals.first,
            let rule = proposedRule(for: raw, category: category) {
             let next = rules(inserting: rule, before: raw)
             let previous = overlay.rules
@@ -242,7 +365,8 @@ extension AppState {
                 learnedRule = true
             }
         }
-        let remaining = snapshot.transactions.filter { keys.contains($0.ledgerKey) && Self.needsCategory($0) }
+        let remainingKeys = Set(originals.filter { Self.canReview($0, overlay: overlay) }.map(\.ledgerKey))
+        let remaining = snapshot.transactions.filter { remainingKeys.contains($0.ledgerKey) && Self.needsCategory($0) }
         if !remaining.isEmpty {
             var previous: [TransactionKey: TransactionEdit] = [:]
             var next: [TransactionKey: TransactionEdit] = [:]
@@ -273,7 +397,8 @@ extension AppState {
     }
 
     func dismiss(_ group: ReviewGroup) -> ReviewUndo? {
-        guard updateDecisions({ $0.dismissed.insert(group.id) }) else { return nil }
+        guard !overlay.privateMerchants.contains(group.merchantKey),
+              updateDecisions({ $0.dismissed.insert(group.id) }) else { return nil }
         return ReviewUndo(summary: "Left \(group.merchant) uncategorized.", steps: [.dismissed(group.id)])
     }
 
@@ -288,7 +413,7 @@ extension AppState {
     func removeRule(_ rule: CategoryRule) -> ReviewUndo? {
         let previous = overlay.rules
         guard saveRules(previous.filter { $0.id != rule.id }) else { return nil }
-        return ReviewUndo(summary: "Removed the rule for “\(rule.pattern)”.", steps: [.rules(previous)])
+        return ReviewUndo(summary: "Removed the rule for “\(visiblePattern(for: rule))”.", steps: [.rules(previous)])
     }
 
     func undo(_ action: ReviewUndo) {
@@ -309,12 +434,8 @@ extension AppState {
 
     /// The two sides of a suggested transfer, as the ledger shows them.
     func rows(of pair: TransferPair) -> (outflow: LedgerTransaction, inflow: LedgerTransaction)? {
-        var outflow: LedgerTransaction?
-        var inflow: LedgerTransaction?
-        for row in snapshot.transactions {
-            if row.ledgerKey == pair.outflow { outflow = row } else if row.ledgerKey == pair.inflow { inflow = row }
-        }
-        guard let outflow, let inflow else { return nil }
+        let rows = learnedState.transferRows
+        guard let outflow = rows[pair.outflow], let inflow = rows[pair.inflow] else { return nil }
         return (outflow, inflow)
     }
 

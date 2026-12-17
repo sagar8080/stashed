@@ -12,8 +12,20 @@ struct ReviewView: View {
     @State private var lastAction: ReviewUndo?
     @State private var showAllRows = false
     @State private var pendingCloud: PendingCloudRequest?
+    @State private var ruleReport: (revision: UInt64, rows: [AppState.RuleSummary])?
 
     var body: some View {
+        Group {
+            if state.reviewIsPrepared { review }
+            else { ProgressView("Checking transactions").frame(maxWidth: .infinity).padding(Space.x6) }
+        }
+        .onChange(of: state.isSample) { lastAction = nil; selectedID = nil }
+        .onChange(of: state.overlay.privateMerchants) { lastAction = nil; selectedID = nil; pendingCloud = nil }
+        .onChange(of: selectedID) { showAllRows = false }
+        .sheet(item: $pendingCloud) { pending in CloudSendSheet(state: state, pending: pending) }
+    }
+
+    @ViewBuilder private var review: some View {
         let groups = state.reviewGroups
         let transfers = state.suggestedTransfers.compactMap { pair in state.rows(of: pair).map { PairRows(pair: pair, outflow: $0.outflow, inflow: $0.inflow) } }
         let problems = state.possibleProblems
@@ -31,9 +43,6 @@ struct ReviewView: View {
             rulesSection
         }
         .foregroundStyle(.text)
-        .onChange(of: state.isSample) { lastAction = nil; selectedID = nil }
-        .onChange(of: selectedID) { showAllRows = false }
-        .sheet(item: $pendingCloud) { pending in CloudSendSheet(state: state, pending: pending) }
     }
 
     // MARK: Uncategorized
@@ -56,7 +65,7 @@ struct ReviewView: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(groups) { group in
                         Button { selectedID = group.id } label: { groupRow(group, isSelected: group.id == selected.id) }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.row)
                             .accessibilityAddTraits(group.id == selected.id ? .isSelected : [])
                             .accessibilityIdentifier("review-group-" + group.merchant)
                         Rule()
@@ -87,8 +96,8 @@ struct ReviewView: View {
     }
 
     private func groupDetail(_ group: ReviewGroup) -> some View {
-        let categories = state.categoryNames.filter {
-            !SpendingCategory.isTransfer($0) && !["uncategorized", "unassigned"].contains(SpendingCategory.key($0))
+        let categories = state.visibleCategoryNames.filter {
+            !SpendingCategory.isTransfer($0) && !LocalSpendingCategory.needsDetail($0)
         }
         let rows = showAllRows ? group.rows : Array(group.rows.prefix(6))
         return VStack(alignment: .leading, spacing: Space.x4) {
@@ -129,31 +138,31 @@ struct ReviewView: View {
                 Button("Leave uncategorized") { perform(state.dismiss(group)) }
                     .accessibilityIdentifier("review-dismiss")
             }
-            if state.categorizingEngine?.engine.isCloud == true, state.intelligence.neverSend[group.merchantKey] == nil {
+            if state.reviewEngine?.isCloud == true, state.intelligence.neverSend[group.merchantKey] == nil {
                 Button("Never send \(group.merchant) to the cloud") { state.neverSend(group) }
-                    .buttonStyle(.plain).font(.role(.caption)).foregroundStyle(.accent)
+                    .buttonStyle(.pressable).font(.role(.caption)).foregroundStyle(.accent)
             }
             Rule()
-            Caption("Transactions, as your bank described them")
+            Caption("Transactions")
             VStack(spacing: 0) {
                 ForEach(rows, id: \.ledgerKey) { row in
-                    evidenceRow(row, descriptor: group.descriptors[AppState.rowKey(row)] ?? row.merchant, currency: group.currency)
+                    evidenceRow(row, currency: group.currency)
                 }
             }
             if group.rows.count > rows.count || showAllRows, group.rows.count > 6 {
                 Button(showAllRows ? "Show fewer" : "Show all \(group.rows.count)") { showAllRows.toggle() }
-                    .buttonStyle(.plain).foregroundStyle(.accent)
+                    .buttonStyle(.pressable).foregroundStyle(.accent)
             }
         }
     }
 
-    private func evidenceRow(_ row: LedgerTransaction, descriptor: String, currency: String) -> some View {
+    private func evidenceRow(_ row: LedgerTransaction, currency: String) -> some View {
         Button { state.openLedger(transaction: row) } label: {
             HStack(alignment: .firstTextBaseline, spacing: Space.x3) {
                 Text(row.date.formatted(.dateTime.month(.abbreviated).day().year())).font(.role(.caption))
                     .foregroundStyle(.textSecondary).monospacedDigit().frame(width: 88, alignment: .leading)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(descriptor).font(.role(.body)).lineLimit(1)
+                VStack(alignment: .leading, spacing: Space.half) {
+                    Text(row.merchant).font(.role(.body)).lineLimit(1)
                     Text(accountName(row.accountID)).font(.role(.caption)).foregroundStyle(.textSecondary).lineLimit(1)
                 }
                 Spacer(minLength: Space.x2)
@@ -162,7 +171,7 @@ struct ReviewView: View {
             }
             .padding(.vertical, Space.x2).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).help("Open in Transactions")
+        .buttonStyle(.row).help("Open in Transactions")
     }
 
     /// Offers the engine for this Mac for merchants history can't place, and says where the request goes.
@@ -173,7 +182,7 @@ struct ReviewView: View {
                 Text("Asking \(suggesting.engine.name) about \(AppState.count(suggesting.count, "merchant"))…")
                     .font(.role(.body)).foregroundStyle(.textSecondary)
             }.accessibilityElement(children: .combine).accessibilityIdentifier("review-suggesting")
-        } else if let engine = state.categorizingEngine?.engine, !state.groupsForModel.isEmpty {
+        } else if let engine = state.reviewEngine, !state.groupsForModel.isEmpty {
             let pending = state.groupsForModel
             HStack(alignment: .firstTextBaseline, spacing: Space.x3) {
                 Button(engine.isCloud ? "Ask \(engine.name)…" : "Ask \(engine.name)") {
@@ -203,7 +212,7 @@ struct ReviewView: View {
         VStack(alignment: .leading, spacing: Space.x4) {
             SectionHeader("Possible problems",
                           detail: "Found by rules on this Mac in the last 60 days. Each may be fine; the transactions show why it’s here.")
-            VStack(spacing: 0) {
+            LazyVStack(spacing: 0) {
                 ForEach(problems) { problem in
                     VStack(alignment: .leading, spacing: Space.x2) {
                         HStack(alignment: .firstTextBaseline, spacing: Space.x4) {
@@ -218,7 +227,7 @@ struct ReviewView: View {
                         }
                         VStack(spacing: 0) {
                             ForEach(problem.evidence.prefix(5).map { (AppState.rowKey($0), $0) }, id: \.0) { _, row in
-                                evidenceRow(row, descriptor: row.merchant, currency: currency(of: row))
+                                evidenceRow(row, currency: currency(of: row))
                             }
                         }
                         if problem.evidence.count > 5 {
@@ -244,7 +253,7 @@ struct ReviewView: View {
                         .accessibilityIdentifier("review-confirm-recurring")
                 }
             }
-            VStack(spacing: 0) {
+            LazyVStack(spacing: 0) {
                 ForEach(payments) { payment in
                     HStack(alignment: .center, spacing: Space.x4) {
                         VStack(alignment: .leading, spacing: Space.x1) {
@@ -278,7 +287,7 @@ struct ReviewView: View {
         VStack(alignment: .leading, spacing: Space.x4) {
             SectionHeader("Possible transfers",
                           detail: "Money that left one of your accounts and arrived in another. A linked transfer counts as neither spending nor income.")
-            VStack(spacing: 0) {
+            LazyVStack(spacing: 0) {
                 ForEach(transfers) { item in
                     HStack(alignment: .center, spacing: Space.x4) {
                         VStack(alignment: .leading, spacing: Space.x1) {
@@ -302,33 +311,44 @@ struct ReviewView: View {
     // MARK: Rules
 
     private var rulesSection: some View {
-        let rules = state.overlay.rules
+        let rules = state.overlay.rules, revision = state.ledgerRevision
         return VStack(alignment: .leading, spacing: Space.x4) {
             SectionHeader("Rules", detail: rules.isEmpty
                           ? "When you change a transaction’s category, Stashed offers to remember it as a rule for that merchant."
                           : "Applied in order; the first that matches decides. A category you set on one transaction always wins.")
-            if !rules.isEmpty {
-                VStack(spacing: 0) {
-                    ForEach(rules) { rule in
+            if !rules.isEmpty, let ruleReport, ruleReport.revision == revision {
+                LazyVStack(spacing: 0) {
+                    ForEach(ruleReport.rows) { row in
+                        let rule = row.rule, pattern = row.pattern
                         HStack(alignment: .center, spacing: Space.x4) {
                             VStack(alignment: .leading, spacing: Space.x1) {
-                                Text("“\(rule.pattern)”").font(.role(.bodyStrong)).lineLimit(1)
+                                Text("“\(pattern)”").font(.role(.bodyStrong)).lineLimit(1)
                                 Text(conditions(rule)).font(.role(.caption)).foregroundStyle(.textSecondary).lineLimit(1)
                             }
                             Spacer(minLength: Space.x2)
                             CategoryLabel(category: rule.category).font(.role(.body)).frame(minWidth: 140, alignment: .leading)
-                            Text(matches(state.matchCount(of: rule)))
+                            Text(matches(row.matches))
                                 .font(.role(.caption)).foregroundStyle(.textSecondary).monospacedDigit()
                                 .frame(minWidth: 72, alignment: .trailing)
                             Button { perform(state.removeRule(rule)) } label: { Image(systemName: "minus.circle") }
                                 .buttonStyle(.borderless).frame(minWidth: Metrics.minimumTarget, minHeight: Metrics.minimumTarget)
-                                .help("Remove rule").accessibilityLabel("Remove the rule for \(rule.pattern)")
+                                .help("Remove rule").accessibilityLabel("Remove the rule for \(pattern)")
                         }
                         .padding(.vertical, Space.x2)
                         Rule()
                     }
                 }
+            } else if !rules.isEmpty {
+                ProgressView("Checking rules").controlSize(.small)
             }
+        }
+        .task(id: revision) {
+            guard !rules.isEmpty, ruleReport?.revision != revision, state.ledgerRevision == revision else { return }
+            let raw = state.rawSnapshot, overlay = state.overlay
+            guard let summaries = try? await AppState.background({
+                try AppState.ruleSummaries(overlay: overlay, source: raw)
+            }), !Task.isCancelled, state.isReady, !state.isLocked, state.ledgerRevision == revision else { return }
+            ruleReport = (revision, summaries)
         }
     }
 

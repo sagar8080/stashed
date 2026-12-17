@@ -11,11 +11,27 @@ struct CloudSendSheet: View {
     @State private var excluded: Set<String> = []
 
     var body: some View {
+        let hidden = state.overlay.privateMerchants
+        if !state.previewIsCurrent(pending) || !hidden.isDisjoint(with: pending.prepared.merchantKeys.values) ||
+            pending.prepared.withheld.contains(where: { hidden.contains($0.merchantKey) }) {
+            Color.clear.frame(width: 1, height: 1).onAppear { dismiss() }
+        } else {
+            preview
+        }
+    }
+
+    private var preview: some View {
         let items = pending.prepared.request.items.sorted { $0.merchant.localizedStandardCompare($1.merchant) == .orderedAscending }
         let sending = items.count - excluded.count
-        VStack(alignment: .leading, spacing: Space.x4) {
+        return VStack(alignment: .leading, spacing: Space.x4) {
             Text("Send to \(pending.engine.name)?").font(.role(.heading))
-            Text("Stashed sends only these cleaned merchant names, each with a rough amount band, and your category names. Dates, exact amounts, accounts, notes and people’s names stay on this Mac.")
+            if pending.provider == .chatGPT, let profile = state.activeChatGPT {
+                HStack(spacing: Space.x2) {
+                    Text("Using ChatGPT plan with \(profile.label)").font(.role(.caption)).foregroundStyle(.textSecondary)
+                    PlanUsageLink()
+                }
+            }
+            Text("Stashed sends only these cleaned merchant names, each with a rough amount band, and built-in spending categories. Dates, exact amounts, accounts, notes and people’s names stay on this Mac.")
                 .font(.role(.body)).foregroundStyle(.textSecondary).fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -28,7 +44,7 @@ struct CloudSendSheet: View {
                     Rule()
                     ForEach(items, id: \.key) { item in
                         HStack {
-                            Text(item.merchant).font(.role(.body)).lineLimit(1).textSelection(.enabled)
+                            Text(item.merchant).font(.role(.body)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                             Spacer(minLength: Space.x2)
                             Text(item.band.rawValue).font(.role(.caption)).foregroundStyle(.textSecondary)
                                 .frame(width: 110, alignment: .leading)
@@ -41,8 +57,8 @@ struct CloudSendSheet: View {
                     if !pending.prepared.withheld.isEmpty {
                         Caption("Staying on this Mac").padding(.top, Space.x4).padding(.bottom, Space.x2)
                         ForEach(pending.prepared.withheld, id: \.merchantKey) { item in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.merchant).font(.role(.body)).lineLimit(1)
+                            VStack(alignment: .leading, spacing: Space.half) {
+                                Text(item.merchant).font(.role(.body)).fixedSize(horizontal: false, vertical: true)
                                 Text(item.reason.explanation).font(.role(.caption)).foregroundStyle(.textSecondary)
                             }.padding(.vertical, Space.x1)
                         }
@@ -68,7 +84,6 @@ struct CloudSendSheet: View {
                 .keyboardShortcut(.defaultAction).accessibilityIdentifier("cloud-send")
             }
         }
-        .padding(26).frame(width: 520)
-        .onChange(of: state.isLocked) { if state.isLocked { dismiss() } }
+        .padding(Space.x6).frame(width: 520)
     }
 }

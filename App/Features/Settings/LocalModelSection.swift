@@ -11,12 +11,13 @@ struct LocalModelSection: View {
     private var library: ModelLibrary { state.models }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
+        VStack(alignment: .leading, spacing: Space.x3) {
             Caption("Model on this Mac")
             Picker("Suggest categories with", selection: Binding(get: { library.selected?.id }, set: { id in
                 library.select(library.models.first { $0.id == id })
+                state.scheduleLocalPurchaseCategories()
             })) {
-                Text("Apple’s on-device model").tag(String?.none)
+                Text("No downloaded model").tag(String?.none)
                 ForEach(library.models.filter { library.installed.contains($0.id) }) { model in
                     Text(model.name).tag(Optional(model.id))
                 }
@@ -141,7 +142,7 @@ private struct AddModelSheet: View {
                 .disabled(working || !HuggingFaceListing.isRepository(repository.trimmingCharacters(in: .whitespaces)))
             }
         }
-        .padding(26).frame(width: 480)
+        .padding(Space.x6).frame(width: 480)
     }
 
     private func chooseFolder() {

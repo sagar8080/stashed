@@ -8,63 +8,68 @@ import FoundationModels
 struct IntelligenceSettingsSection: View {
     let state: AppState
     @State private var consenting: IntelligenceSettings.CloudProvider?
-    @State private var consentingAnswers = false
     @State private var showingLog = false
 
     var body: some View {
         let tier = state.hardwareTier
         let memory = Measurement(value: Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824, unit: UnitInformationStorage.gibibytes)
         let ready = state.isReady && !state.isLocked
-        VStack(alignment: .leading, spacing: 13) {
+        VStack(alignment: .leading, spacing: Space.x3) {
             Caption("Intelligence")
+            if state.intelligence.privacySettingsUnavailable {
+                Text("Saved privacy preferences could not be read. Model requests are disabled. Restore a trusted workspace backup to recover your settings.")
+                    .font(.role(.body)).foregroundStyle(Color.attention)
+            }
             LabeledContent("This Mac", value: memory.formatted(.measurement(width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(0)))) + " of memory")
-            Text(tier == .local
-                 ? "This Mac has enough memory to run an open model itself. Until you choose one, Stashed uses Apple’s on-device model."
-                 : "Stashed suggests categories with Apple’s on-device model. You can also turn on cloud help, which sends only cleaned merchant names.")
-                .font(.role(.body)).foregroundStyle(.textSecondary).fixedSize(horizontal: false, vertical: true)
+            LabeledContent("Automatic suggestions", value: state.purchaseEngine?.engine.name ?? "Rules and history")
+                .accessibilityIdentifier("intelligence-automatic")
+            LabeledContent("Merchant review", value: state.reviewProvider?.title ?? state.reviewEngine?.name ?? "Rules and history")
+                .accessibilityIdentifier("intelligence-review")
+            Toggle("Categorize unclassified purchases on this Mac", isOn: Binding(
+                get: { state.intelligence.classifyPlaidPurchases },
+                set: { on in state.updateIntelligence { $0.classifyPlaidPurchases = on } }
+            )).disabled(!ready).accessibilityIdentifier("local-plaid-categories")
+            Text("Your edits and specific bank categories come first. Rules and merchant history work on every Mac. Automatic suggestions stay on this Mac.")
+                .font(.role(.caption)).foregroundStyle(.textSecondary).fixedSize(horizontal: false, vertical: true)
             Toggle("Use Apple’s on-device model", isOn: Binding(get: { state.intelligence.useOnDeviceModel }, set: { on in
                 state.updateIntelligence { $0.useOnDeviceModel = on }
             })).disabled(!ready || !SystemLanguageModel.default.isAvailable)
             if !SystemLanguageModel.default.isAvailable {
-                Text("Apple’s on-device model is unavailable. Turn on Apple Intelligence in System Settings to use it.")
+                Text("Apple Intelligence is unavailable on this Mac. You can still review purchases and use optional cloud suggestions.")
                     .font(.role(.caption)).foregroundStyle(.textSecondary).fixedSize(horizontal: false, vertical: true)
             }
             if tier == .local {
-                LocalModelSection(state: state)
+                DisclosureGroup("Downloaded models") { LocalModelSection(state: state) }
+            } else {
+                Text("Downloaded models require 24 GB of memory. Cloud review has no memory requirement.")
+                    .font(.role(.caption)).foregroundStyle(.textSecondary)
             }
-            if tier == .cloud {
-                Picker("Cloud help", selection: Binding(get: { state.intelligence.cloudProvider }, set: { provider in
+            if state.personalReady {
+                Rule()
+                Caption("Connected intelligence")
+                AskProviderSettings(state: state)
+                Picker("Merchant suggestions", selection: Binding(get: { state.reviewProvider }, set: { provider in
                     if let provider { consenting = provider } else { state.updateIntelligence { $0.cloudProvider = nil } }
                 })) {
                     Text("Off").tag(IntelligenceSettings.CloudProvider?.none)
-                    ForEach(IntelligenceSettings.CloudProvider.allCases) { provider in
-                        Text(provider.engine.name).tag(Optional(provider)).disabled(state.cloudStatus(provider) != .available)
+                    ForEach(state.availableProviders) { provider in
+                        Text(provider.title).tag(Optional(provider)).disabled(state.cloudStatus(provider) != .available)
                     }
-                }.disabled(!ready).accessibilityIdentifier("cloud-provider")
-                if let provider = state.intelligence.cloudProvider, case .unavailable(let reason) = state.cloudStatus(provider) {
-                    Text(reason).font(.role(.caption)).foregroundStyle(.attention).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            Toggle("Answer questions with Claude", isOn: Binding(get: { state.intelligence.claudeAnswers }, set: { on in
-                if on { consentingAnswers = true } else { state.updateIntelligence { $0.claudeAnswers = false } }
-            }))
-            .disabled(!ready || (state.cloudStatus(.claude) != .available && !state.intelligence.claudeAnswers))
-            .accessibilityIdentifier("claude-answers")
-            if case .unavailable(let reason) = state.cloudStatus(.claude) {
-                Text(reason).font(.role(.caption)).foregroundStyle(state.intelligence.claudeAnswers ? .attention : .textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text("In Ask Stashed, Claude looks figures up with tools that run on this Mac. It gets rounded totals, never a merchant’s name, a date or an exact amount.")
+                }.disabled(state.suggesting != nil).accessibilityIdentifier("cloud-provider")
+                Text("Ask can explain changes and answer follow-ups. Stashed calculates each figure locally. Review cloud questions and merchant requests before sending.")
                     .font(.role(.caption)).foregroundStyle(.textSecondary).fixedSize(horizontal: false, vertical: true)
-            }
-            if state.intelligence.claudeAnswers {
-                Toggle("Show each question before it’s sent", isOn: Binding(get: { state.intelligence.previewQuestions }, set: { on in
-                    state.updateIntelligence { $0.previewQuestions = on }
-                })).disabled(!ready)
             }
             if !state.intelligence.neverSend.isEmpty {
                 Caption("Never send")
-                ForEach(state.intelligence.neverSend.sorted { $0.value < $1.value }, id: \.key) { key, name in
+                let privacy = HistoricalMerchantPrivacy(state)
+                let visible = state.intelligence.neverSend.filter {
+                    !state.overlay.privateMerchants.contains($0.key) && privacy.display($0.value) == $0.value
+                }
+                if visible.count < state.intelligence.neverSend.count {
+                    Label(HistoricalMerchantPrivacy.label, systemImage: "lock")
+                        .help("Unhide a private merchant before changing its sending preference.")
+                }
+                ForEach(visible.sorted { $0.value < $1.value }, id: \.key) { key, name in
                     HStack {
                         Text(name).font(.role(.body))
                         Spacer()
@@ -80,8 +85,8 @@ struct IntelligenceSettingsSection: View {
                     .help("Model suggestions are kept so each merchant is asked about once. Forgetting them lets Stashed ask again.")
             }
         }
+        .disabled(state.intelligence.privacySettingsUnavailable)
         .sheet(item: $consenting) { provider in CloudConsentSheet(state: state, provider: provider) }
-        .sheet(isPresented: $consentingAnswers) { ClaudeAnswersConsentSheet(state: state) }
         .sheet(isPresented: $showingLog) { CloudLogSheet(state: state) }
     }
 }
@@ -95,13 +100,13 @@ struct CloudConsentSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.x4) {
-            Text("Turn on cloud help with \(provider.engine.name)?").font(.role(.heading))
+            Text("Use \(provider.title) for Review?").font(.role(.heading))
             Text("When your own history can’t place a merchant, Stashed can ask \(provider.engine.name). You see each request before it’s sent.")
                 .font(.role(.body)).fixedSize(horizontal: false, vertical: true)
             Self.section("What is sent", [
                 "Cleaned merchant names, such as “Blue Bottle Coffee”.",
                 "A rough amount band, such as “10 to 50”.",
-                "Your category names.",
+                "Built-in spending categories and random item IDs.",
             ])
             Self.section("What never leaves this Mac", [
                 "Dates, exact amounts and balances.",
@@ -109,24 +114,28 @@ struct CloudConsentSheet: View {
                 "Notes, statements and people’s names.",
                 "Payments to people, checks, transfers, card payments and income.",
             ])
-            Self.section("How \(provider == .claude ? "Anthropic" : "Apple") handles it", provider == .claude ? Self.anthropicHandling : [
-                "Apple says requests aren’t stored, and outside researchers can inspect the servers.",
-                "Your Apple Account handles access, with a daily limit.",
-            ])
+            if provider == .chatGPT {
+                Self.section("Your ChatGPT plan", [
+                    "Approved requests use your plan or credits. OpenAI processes them under your account settings.",
+                    "Merchant suggestions stay optional. You choose which to apply."
+                ])
+                PlanUsageLink()
+            } else {
+                Self.section("Provider access", provider == .claude ? Self.anthropicHandling : [
+                    "Apple Private Cloud Compute uses your Apple Account.",
+                ])
+            }
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Turn On") {
-                    state.updateIntelligence { $0.cloudProvider = provider }
-                    dismiss()
-                }.keyboardShortcut(.defaultAction).accessibilityIdentifier("cloud-consent")
+                ProviderConsentButton(state: state, provider: provider, forAsk: false)
             }
         }
-        .padding(26).frame(width: 480)
+        .padding(Space.x6).frame(width: 480)
     }
 
     static let anthropicHandling = [
-        "Requests are deleted within 30 days and aren’t used for training.",
+        "Retention depends on the provider’s policies and account settings.",
         "Your Mac proves it’s running a genuine copy of Stashed. Anthropic sees your IP address, not who you are.",
         "Claude can’t search the web or run code for these requests.",
     ]
@@ -142,64 +151,112 @@ struct CloudConsentSheet: View {
     }
 }
 
-/// Says exactly what Claude gets before it answers questions, and what never leaves the Mac.
-struct ClaudeAnswersConsentSheet: View {
+/// Answering questions and suggesting categories have independent permissions.
+struct AnswersConsentSheet: View {
     let state: AppState
+    let provider: IntelligenceSettings.CloudProvider
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.x4) {
-            Text("Answer questions with Claude?").font(.role(.heading))
-            Text("Claude, from Anthropic, answers what you ask in Ask Stashed. It looks figures up with tools that run on this Mac, and Stashed writes the exact figures into its answer.")
+            Text("Answer questions with \(provider.title)?").font(.role(.heading))
+            Text("Stashed calculates figures on this Mac. The model can request read-only comparisons and explain the results. It cannot edit your ledger or move money.")
                 .font(.role(.body)).fixedSize(horizontal: false, vertical: true)
-            CloudConsentSheet.section("What is sent", [
-                "Your question, with names, email addresses and long numbers removed. You see it first.",
-                "Totals by month, rounded, such as “Dining ≈690”, with counts and percent changes.",
-                "Merchants as ids, such as “M4 (Dining)”, and accounts by kind, such as “A2 (credit card)”.",
-                "Your category names. A name that could identify someone goes as an id.",
+            CloudConsentSheet.section("What you share", [
+                "Each question after a preview. Check for personal details in your own words.",
+                "Today’s date, currency, available months, standard categories and account types.",
+                "Rounded totals, counts, changes and aliases for accounts, merchants and custom categories."
             ])
-            CloudConsentSheet.section("What never leaves this Mac", [
-                "Merchant names, transaction dates and exact amounts.",
-                "Balances, account names, banks and account numbers.",
-                "Notes, statements and people’s names.",
+            CloudConsentSheet.section("Follow-up questions", [
+                provider != .chatGPT ? "The model uses this page’s active conversation." :
+                    "The provider may receive the opening context and up to three previous questions with their lookup results.",
+                provider == .chatGPT ? "Each question can use your plan or credits several times. OpenAI processes requests under your account settings." :
+                    "Processing and retention depend on the provider.",
+                "Changing providers or locking Stashed clears the active conversation. Saved answers stay in the encrypted workbook."
             ])
-            CloudConsentSheet.section("How Anthropic handles it", CloudConsentSheet.anthropicHandling)
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Turn On") {
-                    state.updateIntelligence { $0.claudeAnswers = true }
-                    dismiss()
-                }.keyboardShortcut(.defaultAction).accessibilityIdentifier("claude-answers-consent")
+                if provider == .chatGPT { PlanUsageLink() }
+                ProviderConsentButton(state: state, provider: provider, forAsk: true)
             }
         }
-        .padding(26).frame(width: 480)
+        .padding(Space.x6).frame(width: 480)
+        .onChange(of: state.personalReady) { if !state.personalReady { dismiss() } }
     }
 }
 
-/// Every payload Stashed sent to a cloud engine, newest first, exactly as it left.
+/// Availability does not prove that the provider will authorize this app.
+/// A late response can never opt a different account or workspace in.
+private struct ProviderConsentButton: View {
+    let state: AppState
+    let provider: IntelligenceSettings.CloudProvider
+    let forAsk: Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var checking = false
+    @State private var failure: String?
+    @State private var task: Task<Void, Never>?
+
+    var body: some View {
+        if let failure { Text(failure).font(.role(.caption)).foregroundStyle(.attention) }
+        if checking { ProgressView().controlSize(.small) }
+        Button(forAsk ? "Use for Ask" : "Turn On") {
+            let opened = state.session, plan = state.chatGPTSelection
+            checking = true
+            task = Task {
+                defer { checking = false }
+                guard state.cloudModelsAllowed, state.cloudStatus(provider) == .available else { dismiss(); return }
+                do {
+                    if provider == .claude { try await CloudEngines.prepareClaude(clientID: AppState.claudeClientID) }
+                    if provider == .privateCloudCompute, case .unavailable(let reason) = CloudEngines.privateCloudComputeStatus {
+                        failure = reason
+                        return
+                    }
+                } catch {
+                    failure = AppState.cloudProblem(error, engine: provider.engine)
+                    return
+                }
+                guard !Task.isCancelled, state.session == opened, state.cloudModelsAllowed,
+                      state.cloudStatus(provider) == .available, plan == state.chatGPTSelection else { dismiss(); return }
+                state.updateIntelligence {
+                    if forAsk { $0.answerProvider = provider; $0.claudeAnswers = false }
+                    else { $0.cloudProvider = provider }
+                }
+                dismiss()
+            }
+        }.keyboardShortcut(.defaultAction).disabled(checking)
+            .accessibilityIdentifier(forAsk ? "answer-provider-consent" : "cloud-consent")
+            .onDisappear { task?.cancel() }
+            .onChange(of: state.personalReady) { if !state.personalReady { dismiss() } }
+    }
+}
+
+/// Every payload Stashed sent to a cloud engine, newest first, with current privacy labels.
 struct CloudLogSheet: View {
     let state: AppState
     @Environment(\.dismiss) private var dismiss
     @State private var confirmingClear = false
 
     var body: some View {
+        let privacy = HistoricalMerchantPrivacy(state)
         VStack(alignment: .leading, spacing: Space.x4) {
             Text("Sent to the Cloud").font(.role(.heading))
             if state.cloudLog.entries.isEmpty {
                 Text("Nothing has been sent from this ledger.").font(.role(.body)).foregroundStyle(.textSecondary)
             } else {
-                Text("Each request as it left this Mac. The time is recorded here only; requests carry none.")
+                Text(state.overlay.privateMerchants.isEmpty
+                     ? "Each request as it left this Mac. The time is recorded here only. Requests carry no timestamp."
+                     : "Private merchant names are masked here. Hiding a name doesn’t change what was already sent.")
                     .font(.role(.body)).foregroundStyle(.textSecondary).fixedSize(horizontal: false, vertical: true)
                 List(state.cloudLog.entries) { entry in
                     DisclosureGroup {
-                        Text(entry.preview).font(.role(.code)).textSelection(.enabled)
+                        Text(privacy.display(entry.preview)).font(.role(.code)).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     } label: {
                         HStack {
                             Text(entry.engine.name).font(.role(.bodyStrong))
                             Spacer()
-                            Text(entry.summary).font(.role(.caption)).foregroundStyle(.textSecondary)
+                            Text(privacy.display(entry.summary)).font(.role(.caption)).foregroundStyle(.textSecondary)
                             Text(entry.sentAt.formatted(date: .abbreviated, time: .shortened)).font(.role(.caption))
                                 .foregroundStyle(.textSecondary).monospacedDigit()
                         }
@@ -207,12 +264,13 @@ struct CloudLogSheet: View {
                 }.frame(minHeight: 260)
             }
             HStack {
+                if state.activeChatGPT != nil { PlanUsageLink() }
                 Button("Clear Log…") { confirmingClear = true }.disabled(state.cloudLog.entries.isEmpty)
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
         }
-        .padding(26).frame(width: 560)
+        .padding(Space.x6).frame(width: 560)
         .confirmationDialog("Clear the log of what was sent?", isPresented: $confirmingClear) {
             Button("Clear Log", role: .destructive) { state.clearCloudLog() }
             Button("Cancel", role: .cancel) {}

@@ -1,87 +1,60 @@
 import Foundation
 import FoundationModels
 import FinanceCore
-import FinanceCloud
 import FinanceIntelligence
 
-/// An Ask Stashed question on its way to an engine. A cloud request is shown in full first.
-struct PendingQuestion: Identifiable {
-    let id = UUID()
-    let engine: Engine
-    /// Exactly what is sent.
-    let request: QuestionRequest
-    /// Each account label in the request, mapped back to the account. Kept on the Mac.
-    let accounts: [String: String]
-}
-
 extension AppState {
-    /// The engine that reads questions, in the same order as categorizing: the person's model on
-    /// a 24 GB Mac, the cloud provider they turned on on a smaller one, then Apple's on-device
-    /// model. Nil means the field searches for the words typed.
+    /// A local reader may help understand the wording. Only AssistantBook can supply figures.
     var questionReader: (any QuestionReader)? {
-        #if DEBUG
-        if let testQuestionReader { return testQuestionReader }
-        #endif
+        guard !intelligence.privacySettingsUnavailable else { return nil }
         if hardwareTier == .local, let model = models.selected { return LocalQuestionReader(model: model, helper: models.helper) }
-        if hardwareTier == .cloud, let provider = intelligence.cloudProvider {
-            switch provider {
-            case .privateCloudCompute: if let reader = CloudEngines.privateCloudComputeQuestions() { return reader }
-            case .claude: if let reader = CloudEngines.claudeQuestions(clientID: Self.claudeClientID) { return reader }
-            }
-        }
         if intelligence.useOnDeviceModel, SystemLanguageModel.default.isAvailable {
             return FoundationModelsQuestionReader(model: SystemLanguageModel.default, engine: .appleOnDevice)
         }
         return nil
     }
 
-    /// Builds what the engine would receive: the question, today's date, category names and
-    /// account labels. When it leaves the Mac the question is scrubbed and accounts go as
-    /// aliases such as "Account 2 (credit card)".
-    func prepareQuestion(_ text: String) -> PendingQuestion? {
-        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard isReady, !isLocked, !text.isEmpty, let reader = questionReader else { return nil }
-        let cloud = reader.engine.isCloud
-        var labels: [String: String] = [:]
-        for (index, account) in snapshot.accounts.filter({ $0.currency.uppercased() == currency }).enumerated() {
-            var label = cloud ? "Account \(index + 1) (\(Self.kindName(account.kind)))" : account.name
-            if labels[label] != nil { label += " (\(index + 1))" }
-            labels[label] = account.id
+    /// Match whole labels against the original request in one pass. Never scan
+    /// generated aliases, and keep ambiguous or out-of-scope questions on the Mac.
+    nonisolated static func cloudQuestion(_ text: String, accounts: [FinancialAccount], aliases: [String: String]) -> String? {
+        let byID = Dictionary(aliases.map { ($0.value, $0.key) }, uniquingKeysWith: { first, _ in first })
+        let locale = Locale(identifier: "en_US_POSIX")
+        func fold(_ name: String) -> String {
+            name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: locale)
         }
-        let today = reference.formatted(.iso8601.year().month().day())
-        let request = QuestionRequest(question: cloud ? QuestionScrubber.scrub(text) : text, today: today,
-                                      categories: categoryNames.filter { SpendingCategory.key($0) != "uncategorized" },
-                                      accounts: labels.keys.sorted())
-        return PendingQuestion(engine: reader.engine, request: request, accounts: labels)
+        var replacements: [String: Set<String>] = [:]
+        for account in accounts {
+            let name = fold(account.name.trimmingCharacters(in: .whitespacesAndNewlines))
+            if !name.isEmpty { replacements[name, default: []].insert(byID[account.id] ?? "") }
+            let bank = fold(account.institution.trimmingCharacters(in: .whitespacesAndNewlines))
+            if !bank.isEmpty && bank != name { replacements[bank, default: []].insert("") }
+        }
+        let sorted = replacements.keys.sorted { $0.count > $1.count }
+        guard !sorted.isEmpty else { return QuestionScrubber.scrub(text) }
+        let pattern = sorted.map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|")
+        guard pattern.utf8.count < 32_768,
+              let expression = try? NSRegularExpression(pattern: #"(?<![\p{L}\p{N}])(?:"# + pattern + #")(?![\p{L}\p{N}])"#, options: .caseInsensitive) else { return nil }
+        let folded = text.folding(options: [.diacriticInsensitive], locale: locale)
+        let ranges = expression.matches(in: folded, range: NSRange(folded.startIndex..., in: folded))
+        if ranges.isEmpty { return QuestionScrubber.scrub(text) }
+        var output = ""
+        var start = folded.startIndex
+        for match in ranges {
+            guard let range = Range(match.range, in: folded), let options = replacements[fold(String(folded[range]))],
+                  options.count == 1, let alias = options.first, !alias.isEmpty else { return nil }
+            output += folded[start..<range.lowerBound] + alias
+            start = range.upperBound
+        }
+        output += folded[start...]
+        return QuestionScrubber.scrub(output)
     }
 
-    /// Asks the engine to read a prepared question, then checks the reading in code. A cloud
-    /// request is written to the "Sent to the cloud" log first; if the log can't be saved, it
-    /// isn't sent.
-    func read(_ pending: PendingQuestion) async throws -> LedgerQuestion {
-        guard let reader = questionReader, reader.engine == pending.engine else { throw ModelHelperError.stopped }
-        let opened = session
-        if pending.engine.isCloud {
-            try recordCloud(CloudLog.Entry(sentAt: .now, engine: pending.engine, question: pending.request), session: opened)
-        }
-        let reading = try await reader.read(pending.request)
-        guard session == opened, isReady, !isLocked else { throw CancellationError() }
-        var question = LedgerQuestion(reading: reading, categories: categoryNames, accounts: pending.accounts)
-        question.keepNamedCategories(from: pending.request.question)
-        // A date the person named ("last month", "since September") is worked out in code, not by the model.
-        if let dates = QuestionDates.resolve(pending.request.question, today: reference) {
-            question.start = dates.start
-            question.end = dates.end
-        }
-        return question
-    }
-
-    /// The answer, worked out in code over the ledger in the current currency.
+    /// Previously saved searches still work. New questions use AssistantChat.
     func answer(_ question: LedgerQuestion) -> LedgerAnswer {
-        LedgerAnswering.answer(question, in: snapshot, currency: currency)
+        LedgerAnswering.answer(question, in: snapshot, currency: currency, asOf: throughToday)
     }
 
-    static func kindName(_ kind: AccountKind) -> String {
+    nonisolated static func kindName(_ kind: AccountKind) -> String {
         switch kind {
         case .checking: "checking"
         case .savings: "savings"

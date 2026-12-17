@@ -4,34 +4,92 @@ import FinanceIntelligence
 
 /// Recurring charges and possible problems found in one revision of the ledger on one day.
 /// Rebuilt when either changes, never saved, dropped on lock.
-struct WatchedLedger {
+struct WatchedLedger: Sendable {
     let revision: UInt64
-    let day: Date
+    let through: Date
+    var day: Date { Calendar.current.startOfDay(for: through) }
     /// Every currency's recurring charges, before the person's decisions.
     let recurring: [RecurringPayment]
+    let priorIncome: [String: Decimal]
     let problems: [PossibleProblem]
+    /// Late bills, stopped charges and renewals, before the person's decisions.
+    let schedule: [PossibleProblem]
+    private(set) var expected: [ExpectedRefund] = []
+    private var overdue: [PossibleProblem] = []
+
+    static func make(snapshot: LedgerSnapshot, revision: UInt64, through: Date) -> Self {
+        var priorIncome = [String: Decimal]()
+        let previous = Calendar.current.dateInterval(of: .month, for: through)?.start.addingTimeInterval(-1) ?? through
+        let recurring = Set(snapshot.accounts.map { $0.currency.uppercased() }).sorted().flatMap { currency in
+            let analytics = LedgerAnalytics(snapshot: snapshot, currency: currency)
+            priorIncome[currency] = analytics.month(containing: previous, through: through).income
+            return analytics.recurring(asOf: through)
+        }
+        return Self(revision: revision, through: through, recurring: recurring, priorIncome: priorIncome,
+                    problems: ProblemFinder.find(in: snapshot, recurring: recurring, asOf: through),
+                    schedule: ScheduleWatch.find(in: snapshot, asOf: through))
+    }
+
+    /// Marking a refund does not change the ledger revision. Refresh this part independently.
+    mutating func updateRefunds(_ refunds: [ExpectedRefund], in snapshot: LedgerSnapshot) {
+        guard expected != refunds else { return }
+        expected = refunds
+        overdue = refunds.isEmpty ? [] : RefundTracker.problems(RefundTracker.status(of: refunds, in: snapshot, asOf: through), in: snapshot)
+    }
+
+    private func unresolved(_ problem: PossibleProblem, _ decisions: ReviewDecisions) -> Bool {
+        !decisions.notProblems.contains(problem.id) &&
+            (problem.recurringID.map { !decisions.notBills.contains($0) } ?? true)
+    }
+
+    private func unconfirmed(_ bill: RecurringPayment, _ decisions: ReviewDecisions) -> Bool {
+        !decisions.bills.contains(bill.id) && !decisions.notBills.contains(bill.id)
+    }
+
+    func reviewCount(decisions: ReviewDecisions) -> Int {
+        let issues = problems.count { unresolved($0, decisions) } + schedule.count { unresolved($0, decisions) }
+        return issues + overdue.count { unresolved($0, decisions) } + recurring.count { unconfirmed($0, decisions) }
+    }
+
+    func possibleProblems(decisions: ReviewDecisions) -> [PossibleProblem] {
+        (problems + schedule + overdue).filter { unresolved($0, decisions) }.sorted { ($0.date, $0.id) > ($1.date, $1.id) }
+    }
+
+    func recurringToReview(decisions: ReviewDecisions) -> [RecurringPayment] {
+        recurring.filter { unconfirmed($0, decisions) }.sorted { ($0.nextDate, $0.merchantName) < ($1.nextDate, $1.merchantName) }
+    }
 }
 
 extension AppState {
-    private var watchedLedger: WatchedLedger {
-        let day = Calendar.current.startOfDay(for: reference)
-        if let watched, watched.revision == ledgerRevision, watched.day == day { return watched }
-        let ledger = snapshot
-        let recurring = Set(ledger.accounts.map { $0.currency.uppercased() }).sorted().flatMap {
-            LedgerAnalytics(snapshot: ledger, currency: $0).recurring(asOf: reference)
+    var watchedLedger: WatchedLedger {
+        let through = throughToday
+        let refunds = records.refunds
+        var result: WatchedLedger
+        if let watched, watched.revision == ledgerRevision, watched.through == through {
+            if watched.expected == refunds { return watched }
+            result = watched
+        } else {
+            result = WatchedLedger.make(snapshot: snapshot, revision: ledgerRevision, through: through)
         }
-        let state = WatchedLedger(revision: ledgerRevision, day: day, recurring: recurring,
-                                  problems: ProblemFinder.find(in: ledger, recurring: recurring, asOf: reference))
-        watched = state
-        return state
+        result.updateRefunds(refunds, in: snapshot)
+        watched = result
+        return result
     }
 
     // MARK: Possible problems
 
-    /// What the rules found in the last 60 days that the person hasn't set aside, newest first.
+    /// What the rules found that the person hasn't set aside, newest first: charges from the
+    /// last 60 days, recurring charges that are late, stopped or about to renew, and refunds
+    /// that are overdue. A charge the person said isn't recurring raises nothing.
     var possibleProblems: [PossibleProblem] {
         guard isReady else { return [] }
-        return watchedLedger.problems.filter { !reviewDecisions.notProblems.contains($0.id) }
+        return watchedLedger.possibleProblems(decisions: reviewDecisions)
+    }
+
+    /// Recurring charges the person hasn't set aside, in every currency.
+    var activeBills: [RecurringPayment] {
+        guard isReady else { return [] }
+        return watchedLedger.recurring.filter { !reviewDecisions.notBills.contains($0.id) }
     }
 
     func setAside(_ problem: PossibleProblem) -> ReviewUndo? {
@@ -44,18 +102,25 @@ extension AppState {
     /// Recurring charges the person hasn't confirmed or set aside, soonest first.
     var recurringToReview: [RecurringPayment] {
         guard isReady else { return [] }
-        return watchedLedger.recurring.filter { !reviewDecisions.bills.contains($0.id) && !reviewDecisions.notBills.contains($0.id) }
-            .sorted { ($0.nextDate, $0.merchantName) < ($1.nextDate, $1.merchantName) }
+        return watchedLedger.recurringToReview(decisions: reviewDecisions)
     }
 
     /// Recurring charges in one currency, without the ones the person said aren't recurring.
     func recurring(asOf date: Date) -> [RecurringPayment] {
-        analytics.recurring(asOf: date).filter { !reviewDecisions.notBills.contains($0.id) }
+        let hidden = reviewDecisions.notBills
+        if let watched, watched.revision == ledgerRevision, watched.through == date {
+            let unit = currency.uppercased()
+            return watched.recurring.filter { $0.currency.uppercased() == unit && !hidden.contains($0.id) }
+        }
+        return analytics.recurring(asOf: date).filter { !hidden.contains($0.id) }
     }
 
     /// How many detected schedules the person set aside, in the current currency.
     var setAsideRecurringCount: Int {
-        analytics.recurring(asOf: periodEnd).filter { reviewDecisions.notBills.contains($0.id) }.count
+        let hidden = reviewDecisions.notBills
+        guard !hidden.isEmpty else { return 0 }
+        let unit = currency.uppercased()
+        return watchedLedger.recurring.count { $0.currency.uppercased() == unit && hidden.contains($0.id) }
     }
 
     func confirm(_ payments: [RecurringPayment]) -> ReviewUndo? {
@@ -85,7 +150,7 @@ extension AppState {
     var paydayForecasts: [PaydayForecast] {
         guard isReady else { return [] }
         let bills = watchedLedger.recurring.filter { !reviewDecisions.notBills.contains($0.id) }
-        return PaydayForecaster.forecasts(snapshot: snapshot, bills: bills, asOf: reference)
+        return PaydayForecaster.forecasts(snapshot: forecastLedger, bills: bills, asOf: throughToday)
             .filter { forecast in snapshot.accounts.first { $0.id == forecast.accountID }?.currency.uppercased() == currency }
     }
 }
