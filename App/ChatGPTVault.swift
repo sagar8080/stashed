@@ -23,6 +23,11 @@ nonisolated struct ChatGPTAccess: Sendable, CustomStringConvertible, CustomRefle
     private var access: ChatGPTAccess?
     private var pending: Task<ChatGPTAccess, Error>?
     private var generation = UUID()
+    private let accessLimit: Duration
+
+    init(accessLimit: Duration = .seconds(35)) {
+        self.accessLimit = accessLimit
+    }
 
     func clear() {
         generation = UUID()
@@ -46,7 +51,27 @@ nonisolated struct ChatGPTAccess: Sendable, CustomStringConvertible, CustomRefle
             task = pending
         } else {
             if let access, access.expiresAt.timeIntervalSinceNow <= 60 { self.access = nil }
-            task = Task { [access] in try await load(reference, registration, access) }
+            task = Task { [access, accessLimit] in
+                // A synchronous Keychain call can outlive cancellation. Race its result
+                // without making the UI or a task group wait for that call to return.
+                let results = AsyncThrowingStream<ChatGPTAccess, Error> { stream in
+                    let worker = Task.detached(priority: .userInitiated) {
+                        do {
+                            let value = try await load(reference, registration, access)
+                            try Task.checkCancellation()
+                            stream.yield(value)
+                            stream.finish()
+                        } catch { stream.finish(throwing: error) }
+                    }
+                    let timer = Task {
+                        do { try await Task.sleep(for: accessLimit) } catch { return }
+                        stream.finish(throwing: CloudMerchantError.keychain)
+                    }
+                    stream.onTermination = { _ in worker.cancel(); timer.cancel() }
+                }
+                for try await value in results { return value }
+                throw CancellationError()
+            }
             pending = task
         }
         let result = await task.result
@@ -177,6 +202,15 @@ nonisolated enum ChatGPTVault {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: "com.stashed.personal.chatgpt.v1",
          kSecAttrAccount as String: reference.uuidString]
+    }
+
+    /// On explicit reconnect, retire only the superseded local reference.
+    /// A denied delete must not invalidate the newly verified browser session.
+    @concurrent static func retire(_ reference: UUID) async -> Bool {
+        guard let lock = try? await acquireLock() else { return false }
+        defer { close(lock) }
+        let status = SilentKeychain.delete(query(reference))
+        return status == errSecSuccess || status == errSecItemNotFound
     }
 
     private static func checkRead(_ status: OSStatus) throws {

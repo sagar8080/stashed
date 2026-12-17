@@ -57,6 +57,19 @@ import Synchronization
         }
         throw Failure("A failed authorization returned a cached bearer")
     } catch CloudMerchantError.keychain {}
+    let blocked = ChatGPTAccessCache(accessLimit: .milliseconds(80))
+    do {
+        _ = try await blocked.token(reference: first, registration: registration, workspace: opened) { _, _, _ in
+            try? await Task.sleep(for: .seconds(2))
+            return ChatGPTAccess(value: "expired-request", expiresAt: .distantFuture)
+        }
+        throw Failure("A delayed Keychain grant outlived the deadline")
+    } catch CloudMerchantError.keychain {}
+    let recovered = try await blocked.token(reference: first, registration: registration, workspace: opened) { _, _, old in
+        guard old == nil else { throw Failure("A late grant populated the session") }
+        return ChatGPTAccess(value: "fresh", expiresAt: .distantFuture)
+    }
+    try check(recovered == "fresh", "Keychain timeout blocked the next request")
     let retry = try await request(first)
     try check(retry != renewed, "A declined grant was retained")
 }
@@ -386,6 +399,23 @@ import Synchronization
     try check(probe.count == 2 && probe[0].contains("2025-10-12") && probe[1].contains("[F1]") &&
               !probe.joined().contains("12.34") && !probe.joined().contains("Review card") &&
               !probe.joined().contains("Example Market"), "Connection test included a local label or exact amount")
+    state.testAssistant = SilentPlanAssistant()
+    let stalledPage = try state.addWorkbookPage().unwrapped("No synthetic page")
+    let stalled = try await state.assistantChat(for: stalledPage).unwrapped("Missing test assistant")
+    stalled.setTestDeadline(.milliseconds(100))
+    let stalledQuestion = "Show my spending by category."
+    let preview = await stalled.prompt(for: stalledQuestion)
+    try check(stalled.send(stalledQuestion, prompt: preview), "Could not start stalled turn")
+    try await waitForChat("Stalled turn never timed out") { !stalled.isWriting }
+    try check(stalled.activeTurn == nil && stalled.turns.last?.problem?.contains("timed out") == true &&
+              state.workbook.page(stalledPage)?.entries.count == 1, "Timeout left a live row")
+    let again = await stalled.prompt(for: stalledQuestion)
+    try check(stalled.send(stalledQuestion, prompt: again), "Timeout blocked retry")
+    stalled.stop()
+    try check(!stalled.isWriting && stalled.activeTurn == nil, "Stop did not release the composer")
+    try await Task.sleep(for: .milliseconds(180))
+    try check(state.workbook.page(stalledPage)?.entries.count == 2, "Late callback duplicated a saved turn")
+    state.removeWorkbookPage(stalledPage)
     state.testAssistant = CheckPlanAssistant(fail: true)
     let interruptedPage = try state.addWorkbookPage().unwrapped("No page for a broken explanation")
     let interruption = try await state.assistantChat(for: interruptedPage).unwrapped("No test chat")
@@ -631,6 +661,16 @@ extension Optional {
     func unwrapped(_ message: String) throws -> Wrapped {
         guard let self else { throw Failure(message) }
         return self
+    }
+}
+
+private struct SilentPlanAssistant: AssistantEngine {
+    let engine = Engine.openAI
+    func conversation(instructions: String, toolbox: AssistantToolbox) -> any AssistantConversation { Silent() }
+    private struct Silent: AssistantConversation {
+        func send(_ prompt: String) -> AsyncThrowingStream<String, any Error> {
+            AsyncThrowingStream { _ in }
+        }
     }
 }
 

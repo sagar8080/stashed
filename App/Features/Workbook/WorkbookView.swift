@@ -123,7 +123,7 @@ private struct WorkbookContent: View {
     private var isBusy: Bool { preparing || pendingChat != nil || chat?.isWriting == true }
 
     private var isStart: Bool {
-        guard chat?.turns.contains(where: \.isWriting) != true else { return false }
+        guard chat?.activeTurn == nil else { return false }
         return page?.entries.isEmpty ?? true
     }
 
@@ -164,7 +164,10 @@ private struct WorkbookContent: View {
                     // A new answer opens at its question, as a notebook does, not at the foot of a long table.
                     .onChange(of: page?.entries.last?.id) { _, id in if let id { proxy.scrollTo(id, anchor: .top) } }
                     .onChange(of: chat?.turns.last?.id) {
-                        if let turn = chat?.turns.last { proxy.scrollTo(turn.replaces ?? turn.id, anchor: .top) }
+                        if let turn = chat?.activeTurn {
+                            if let replaced = turn.replaces { proxy.scrollTo(replaced, anchor: .top) }
+                            else { proxy.scrollTo("live-\(turn.id)", anchor: .top) }
+                        }
                     }
                     .onChange(of: page?.id) { if let id = page?.entries.last?.id { proxy.scrollTo(id, anchor: .top) } }
                 }
@@ -332,26 +335,29 @@ private struct WorkbookContent: View {
     // MARK: Answers
 
     private func entries(_ page: Workbook.Page) -> some View {
-        let live = chat?.turns.filter(\.isWriting) ?? []
-        return LazyVStack(alignment: .leading, spacing: Space.x8) {
-            ForEach(page.entries) { entry in
-                VStack(alignment: .leading, spacing: Space.x8) {
-                    if let turn = live.first(where: { $0.replaces == entry.id }), let chat {
-                        WorkbookLiveAnswer(turn: turn, rendering: chat.render(turn), privacy: privacy)
-                    } else {
-                        WorkbookEntryView(state: state, entry: entry, page: page.id, privacy: privacy, isBusy: isBusy,
-                                          evidenceInPanel: showEvidence && entry.id == page.entries.last?.id,
-                                          askAgain: { askAgain(entry, on: page.id) },
-                                          askHere: { askAgain(entry, on: page.id, local: true) })
+        let live = chat?.activeTurn
+        return VStack(alignment: .leading, spacing: Space.x8) {
+            LazyVStack(alignment: .leading, spacing: Space.x8) {
+                ForEach(page.entries) { entry in
+                    VStack(alignment: .leading, spacing: Space.x8) {
+                        if let turn = live, turn.replaces == entry.id, let chat {
+                            WorkbookLiveAnswer(turn: turn, rendering: chat.render(turn), privacy: privacy)
+                                .id("live-\(turn.id)")
+                        } else {
+                            WorkbookEntryView(state: state, entry: entry, page: page.id, privacy: privacy, isBusy: isBusy,
+                                              evidenceInPanel: showEvidence && entry.id == page.entries.last?.id,
+                                              askAgain: { askAgain(entry, on: page.id) },
+                                              askHere: { askAgain(entry, on: page.id, local: true) })
+                        }
+                        Rule()
                     }
-                    Rule()
+                    .id(entry.id)
                 }
-                .id(entry.id)
             }
-            if let chat {
-                ForEach(live.filter { $0.replaces == nil }) { turn in
-                    WorkbookLiveAnswer(turn: turn, rendering: chat.render(turn), privacy: privacy).id(turn.id)
-                }
+            // Keep the ephemeral row outside SwiftUI’s lazy history cache.
+            if let chat, let turn = live, turn.replaces == nil {
+                WorkbookLiveAnswer(turn: turn, rendering: chat.render(turn), privacy: privacy)
+                    .id("live-\(turn.id)")
             }
         }
     }
@@ -607,6 +613,7 @@ private struct WorkbookLiveAnswer: View {
             }
         }
         .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("workbook-in-progress")
     }
 
     private var status: String {

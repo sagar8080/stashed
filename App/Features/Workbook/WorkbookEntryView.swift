@@ -2,6 +2,7 @@ import SwiftUI
 import Charts
 import FinanceCore
 import FinanceIntelligence
+import FinanceCloud
 
 /// One question on a workbook page, with its answer and the working behind it.
 struct WorkbookEntryView: View {
@@ -334,7 +335,16 @@ struct WorkbookEntryView: View {
                     Text(privacy.display(line)).font(.role(.bodyStrong)).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Text(privacy.display(problem)).font(.role(.body)).foregroundStyle(.attention).fixedSize(horizontal: false, vertical: true)
+                let storageFailure = answer.engine == .openAI &&
+                    (problem == CloudMerchantError.keychain.localizedDescription ||
+                     problem.hasPrefix("ChatGPT is paused because secure storage is unavailable"))
+                Text(storageFailure ? CloudMerchantError.keychain.localizedDescription : privacy.display(problem))
+                    .font(.role(.body)).foregroundStyle(.attention).fixedSize(horizontal: false, vertical: true)
+                if storageFailure, let profile = state.activeChatGPT {
+                    Button("Reconnect ChatGPT…") { state.connectChatGPT(profile, reconnect: true) }
+                        .disabled(isBusy || state.chatGPTBusy)
+                        .help("Sign in again in your browser. Your question won’t be resent.")
+                }
                 HStack(spacing: Space.x3) {
                     repeatQuestion
                     if answer.engine?.isCloud == true {
@@ -389,7 +399,7 @@ struct WorkbookEntryView: View {
                     }
                     .padding(.top, Space.x2)
                 } label: {
-                    Text("Shared with " + (answer.engine ?? .claude).name + " (" + answer.steps.count.formatted() + ")")
+                    Text((answer.problem == nil ? "Shared with " : "Prepared for ") + (answer.engine ?? .claude).name + " (" + answer.steps.count.formatted() + ")")
                         .font(.role(.caption)).foregroundStyle(.textSecondary)
                 }
                 .frame(maxWidth: Self.measure, alignment: .leading)

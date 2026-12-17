@@ -143,6 +143,8 @@ private struct ChatGPTSettings: View {
                 Button(profile.needsPermission ? "Enable plan access" : "Continue with ChatGPT") { state.connectChatGPT(profile) }
             } else {
                 Button(active ? "Refresh models" : "Switch") { state.refreshChatGPT(profile) }
+                Button("Reconnect") { state.connectChatGPT(profile, reconnect: true) }
+                    .help("Sign in again in your browser without reading the old Keychain password.")
                 Button("Sign out") { state.signOutChatGPT(profile) }
                     .accessibilityIdentifier("chatgpt-sign-out")
             }

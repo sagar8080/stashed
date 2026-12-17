@@ -112,6 +112,18 @@ final class AssistantChat {
     @ObservationIgnored private var pending: (question: String, prompt: String, scrubbed: String)?
     @ObservationIgnored private var ended = false
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var deadline: Task<Void, Never>?
+    @ObservationIgnored private var conversationID = UUID()
+    @ObservationIgnored private var limit: Duration = .seconds(75)
+    #if DEBUG
+    func setTestDeadline(_ duration: Duration) { limit = duration }
+    #endif
+
+    // A completed reply and its in-flight view must never coexist in the transcript.
+    var activeTurn: Turn? {
+        guard isWriting, let last = turns.last, last.isWriting else { return nil }
+        return last
+    }
 
     init(state: AppState, page: UUID, engine assistant: any AssistantEngine, book: AssistantBook, currency: String, revision: UInt64) {
         self.state = state
@@ -161,16 +173,44 @@ final class AssistantChat {
         isWriting = true
         let index = turns.count - 1
         task = Task { await self.run(prompt, question: pending.scrubbed, turn: index) }
+        // The budget covers all lookups, including time spent waiting for Keychain.
+        // A cancelled provider need not cooperate for the UI to become usable.
+        deadline = Task { [weak self, limit] in
+            do { try await Task.sleep(for: limit) } catch { return }
+            guard let self, self.activeTurn?.id == self.turns[index].id else { return }
+            self.interrupt("This answer timed out. Try again or choose Answer on This Mac.")
+        }
         return true
     }
 
-    func stop() { task?.cancel() }
+    func stop() { interrupt("Stopped before the answer was ready.") }
+
+    private func interrupt(_ reason: String) {
+        guard activeTurn != nil else { return }
+        task?.cancel()
+        conversationID = UUID()
+        conversation = nil
+        let index = turns.count - 1
+        turns[index].text = ""
+        turns[index].problem = reason
+        finish(index)
+    }
+
+    private func finish(_ index: Int) {
+        guard turns[index].isWriting else { return }
+        deadline?.cancel()
+        deadline = nil
+        turns[index].isWriting = false
+        isWriting = false
+        task = nil
+        keep(turns[index])
+    }
 
     func end() {
         ended = true
         pending = nil
         conversation = nil
-        task?.cancel()
+        stop()
     }
 
     func render(_ turn: Turn) -> AssistantRendering {
@@ -178,16 +218,14 @@ final class AssistantChat {
     }
 
     private func run(_ prompt: String, question: String, turn index: Int) async {
-        defer {
-            turns[index].isWriting = false
-            isWriting = false
-            task = nil
-            keep(turns[index])
-        }
+        defer { finish(index) }
         do {
+            try Task.checkCancellation()
             guard let state, current else { throw CancellationError() }
             await book.setQuestion(question)
-            adopt(await book.currentSlots())
+            let slots = await book.currentSlots()
+            try Task.checkCancellation()
+            adopt(slots)
             try Task.checkCancellation()
             guard current else { throw CancellationError() }
             if engine.isCloud {
@@ -209,9 +247,11 @@ final class AssistantChat {
                 turns[index].problem = "I couldn’t verify an answer from the available records."
             }
         } catch {
+            guard turns[index].isWriting else { return }
             if current, engine == .openAI, error as? CloudMerchantError == .credentials {
                 state?.chatGPTAccess.clear()
             }
+            conversationID = UUID()
             conversation = nil
             turns[index].text = ""
             turns[index].problem = error is CancellationError || Task.isCancelled ? "Stopped before the answer was ready." :
@@ -221,9 +261,9 @@ final class AssistantChat {
     }
 
     private func toolbox() -> AssistantToolbox {
-        AssistantToolbox(book: book) { [weak self] reply in
+        AssistantToolbox(book: book) { [weak self, conversationID] reply in
             guard let self else { throw CancellationError() }
-            try await self.record(reply)
+            try await self.record(reply, from: conversationID)
         }
     }
 
@@ -234,7 +274,8 @@ final class AssistantChat {
     }
 
     /// Logs a tool's reply before the model gets it. Throwing stops the conversation.
-    private func record(_ reply: AssistantReply) throws {
+    private func record(_ reply: AssistantReply, from source: UUID) throws {
+        guard source == conversationID else { throw CancellationError() }
         guard let state, current, isWriting, !Task.isCancelled, task?.isCancelled == false else { throw CancellationError() }
         if engine.isCloud {
             try state.recordCloud(CloudLog.Entry(sentAt: .now, engine: engine, step: reply.step), session: opened)

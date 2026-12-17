@@ -98,6 +98,12 @@ extension AppState {
             try requireOpen(opened)
             return token
         }
+        catch CloudMerchantError.keychain, ChatGPTSignInError.storage {
+            if session == opened {
+                chatGPTMessage = CloudMerchantError.keychain.localizedDescription
+            }
+            throw CloudMerchantError.keychain
+        }
         catch ChatGPTSignInError.reauthenticate {
             if session == opened {
                 forgetSession(reference, registration: registration)
@@ -188,8 +194,9 @@ extension AppState {
         }
     }
 
-    func connectChatGPT(_ existing: ChatGPTAccounts.Profile? = nil) {
-        if let existing, !chatGPTProfiles.contains(existing) || existing.credential != nil { return }
+    func connectChatGPT(_ existing: ChatGPTAccounts.Profile? = nil, reconnect: Bool = false) {
+        if let existing, !chatGPTProfiles.contains(existing) || (existing.credential != nil) != reconnect { return }
+        if reconnect && existing?.registration.subject == nil { return }
         accountAction { [self] opened in
             try requireOpen(opened)
             let host = chatGPTHost ?? UUID()
@@ -214,7 +221,19 @@ extension AppState {
             do {
                 try requireOpen(opened)
                 profile.needsPermission = !login.canUsePlan
-                try remember(profile, opened: opened)
+                if let existing, reconnect {
+                    // Do not break an existing connection when the browser is cancelled,
+                    // the account changes or the replacement cannot be persisted.
+                    guard chatGPTProfiles.contains(existing),
+                          existing.registration.subject == login.registration.subject,
+                          existing.registration.clientID == login.registration.clientID else {
+                        throw ChatGPTSignInError.invalidClient
+                    }
+                    profile.models = existing.models
+                    profile.selection = existing.selection
+                } else {
+                    try remember(profile, opened: opened)
+                }
                 guard login.canUsePlan else { throw ChatGPTSignInError.denied }
                 try await ChatGPTVault.save(login, reference: reference)
                 saved = true
@@ -227,6 +246,13 @@ extension AppState {
                     else if login.canRevoke { try? await login.revoke() }
                 }
                 throw error
+            }
+            if let old = existing?.credential, old != reference {
+                Task { [weak self] in
+                    let removed = await ChatGPTVault.retire(old)
+                    guard !removed, let self, session == opened, activeChatGPT?.credential == reference else { return }
+                    chatGPTMessage = "Reconnected. macOS kept the previous Keychain item. Stashed no longer uses it."
+                }
             }
             NSApp.activate()
             try await loadCatalog(profile, token: login.accessToken, opened: opened)

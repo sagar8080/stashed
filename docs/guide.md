@@ -255,6 +255,10 @@ Each says why and shows its transactions. **Not a problem** sets it aside.
 
 ### Ask a question
 
+**Stop** ends the active turn. A question times out after 75 seconds across all lookups. Stashed keeps verified calculations and offers a retry or **Answer on This Mac** for a failed cloud question. A failed attempt lists the content prepared for the model. This log alone cannot confirm delivery.
+
+If Keychain access fails, unlock your Mac and retry. Use **Reconnect ChatGPT** on the failed answer or **Reconnect** in Intelligence settings to sign in again with the same account. Stashed saves the new session before replacing the old reference. Reconnecting does not resend a question.
+
 Open **Ask Stashed** or press **⌘K**. Ask “Why did my spending change last month?” Then ask “What if we exclude rent?” on the same page. Stashed can also break down income and spending by month, compare merchants or accounts, and identify large or recurring charges. It will ask for clarification or explain a limitation if the records or available tools cannot support the question.
 
 - Switch between **Change** and the period total, then select a category for recent matching entries. **Sources** shows which accounts and dates support the answer. **View calculation** reveals the underlying figures. Stashed inserts exact amounts from its ledger calculations. Interpretations can be wrong, so check the period, exclusions and evidence.
