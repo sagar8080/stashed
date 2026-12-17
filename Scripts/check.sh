@@ -31,7 +31,15 @@ for package in Packages/*/; do
         --cloud:*|--packages:Packages/FinanceCloud/) continue ;;
     esac
     echo "==> swift test $(basename "$package")"
-    swift test --package-path "$package" --scratch-path "$scratch/package"
+    if [ "$suite" = --packages ] && [ "${GITHUB_ACTIONS:-}" = true ] && [ "$package" = Packages/FinanceIntegrations/ ]; then
+        # These three tests run real Vision inference. Run them on the signing Mac
+        # before staging a release. All parser and cancellation tests stay here.
+        echo "==> Vision inference tests run on the release Mac"
+        swift test --package-path "$package" --scratch-path "$scratch/package" \
+            --skip 'readsADrawnReceipt|visionDocumentReadsHistoricSparseDebitAndCreditCellsFromAScan|aTextPDFIsCheckedAgainstItsPageImages'
+    else
+        swift test --package-path "$package" --scratch-path "$scratch/package"
+    fi
     rm -rf -- "$scratch/package"
 done
 

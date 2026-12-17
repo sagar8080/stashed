@@ -17,6 +17,17 @@ built=$(cat "$dir/source.commit")
 [[ $built =~ ^[a-f0-9]{40}$ ]]
 git merge-base --is-ancestor "$built" "$sha"
 git diff --quiet "$built" "$sha" -- App BankHelper Config Extensions ModelHelper Packages Resources Stashed.xcodeproj Tools/Docling LICENSE Scripts/build-release.sh Scripts/release-files.txt
+# Hosted VMs cannot reliably perform Apple's on-device OCR. Require the full
+# integrations suite on a real Mac before any tag or draft is created.
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/stashed-integration.XXXXXXXX")
+trap 'rm -rf -- "$scratch"' EXIT
+swift test --package-path Packages/FinanceIntegrations --scratch-path "$scratch" >"$scratch/check.log" 2>&1 || {
+    echo "Statement or Vision checks failed. Run the FinanceIntegrations suite locally."; exit 1;
+}
+for name in readsADrawnReceipt visionDocumentReadsHistoricSparseDebitAndCreditCellsFromAScan aTextPDFIsCheckedAgainstItsPageImages; do
+    grep -Fq "$name() passed" "$scratch/check.log" || { echo "Missing Vision check: $name"; exit 1; }
+done
 python3 Scripts/privacy-check.py
 gitleaks git --redact=100 --no-banner --log-opts=--all .
 digest=$(shasum -a 256 "$dir/Stashed.zip" | awk '{print $1}')
