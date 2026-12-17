@@ -102,10 +102,17 @@ enum CardPDF {
         var statementStart: Date?
         var rawOpening: String?
         var rawClosing: String?
+        var hasIssuerSite = false, hasCreditLine = false, hasDollarTerms = false
         for page in pages {
             try Task.checkCancellation()
             for (offset, line) in page.lines.enumerated() where !page.transactionLines.contains(offset) {
                 let key = CardValues.key(line.text)
+                if offset < 10 { result.readIdentity(line.text) }
+                if page.number <= 2 {
+                    if key.hasPrefix("total credit line ") || key.hasPrefix("cash credit line ") { hasCreditLine = true }
+                    if line.text.lowercased().split(whereSeparator: \.isWhitespace).contains("www.bankofamerica.com") { hasIssuerSite = true }
+                    if key.contains("in u s dollars") { hasDollarTerms = true }
+                }
                 if Format.noActivity(key) { result.explicitNoActivity = true }
                 if let suffix = Format.accountSuffix(line.text) {
                     if let prior = result.detectedAccountSuffix, prior != suffix {
@@ -147,6 +154,18 @@ enum CardPDF {
                 }
             }
         }
+        // Require the issuer's site and card-specific summary together. Neither
+        // a merchant name nor a dollar sign identifies a U.S. credit card.
+        if hasIssuerSite && hasCreditLine, rawOpening != nil, rawClosing != nil {
+            if result.detectedAccountKind == nil { result.detectedAccountKind = .credit }
+            if result.detectedAccountKind == .credit {
+                if result.detectedInstitution == nil { result.detectedInstitution = "Bank of America" }
+                if result.detectedCurrency == nil, hasDollarTerms, rawClosing?.contains("$") == true {
+                    result.detectedCurrency = "USD"
+                }
+            }
+        }
+        result.detectedStatementStart = statementStart
         let anchor = result.detectedStatementEnd ?? end
         let kind = result.detectedAccountKind ?? accountKind
         // Different products can share an issuer's template. Never prefill an unknown
@@ -159,10 +178,25 @@ enum CardPDF {
         if let detected = result.detectedAccountKind, let accountKind, detected != accountKind {
             result.issues.append("The PDF identifies a \(detected.rawValue) account. Choose a matching account type.")
         }
+        return try CardStatementPreview.reviewingSigns(convention, kind: kind) { sign in
+            var reading = result
+            try readPostings(pages, into: &reading, convention: sign, balanceConvention: balanceConvention,
+                             kind: kind, anchor: anchor, order: order, mark: mark)
+            return reading
+        }
+    }
+
+    private static func readPostings(_ pages: [Page], into result: inout CardStatementPreview,
+                                     convention: CardAmountConvention, balanceConvention: CardAmountConvention,
+                                     kind: AccountKind?, anchor: Date?, order: DateOrder, mark: Character?) throws {
+        let dateReference = anchor ?? Date()
+        let statementStart = result.detectedStatementStart
+        let isLiability = kind == .credit || kind == .loan
         var runningBalances: [Int: RunningBalance] = [:]
         var inActivity = false
         var section: String?
         var columns: Columns?
+        var postingDates = PostingDates()
         var unrecognizedColumns = false
         for page in pages {
             try Task.checkCancellation()
@@ -189,9 +223,9 @@ enum CardPDF {
                         result.issues.append("\(location): a possible posting was extracted outside the transaction tables. Compare the original PDF or use the native reader.")
                         continue
                     }
-                    let stamp = columns?.usesSecondDate == true && !parts[2].isEmpty ? parts[2] : parts[1]
+                    let stamp = postingDates.stamp(parts)
                     if anchor == nil && CardValues.yearless(stamp) { result.requiresStatementEnd = true; continue }
-                    guard !unrecognizedColumns, let date = CardValues.date(stamp, end: anchor ?? dateReference, order: order),
+                    guard !unrecognizedColumns, let date = CardValues.date(stamp, end: dateReference, order: order),
                           let values = amounts(parts, line: line, columns: columns, convention: convention, balanceConvention: balanceConvention,
                                                section: section, decimal: mark) else {
                         result.issues.append("\(location): check the date and amount columns in “\(text.prefix(105))”.")
@@ -206,31 +240,41 @@ enum CardPDF {
                     if let observed = values.runningBalance {
                         runningBalances[result.rows.count] = RunningBalance(value: observed, mayInferSign: values.mayInferSign)
                     }
+                    let merchant = postingDates.description(values.merchant)
                     let bankDeposit = !isLiability && section == "credit"
-                    let category = CardValues.category(merchant: values.merchant, type: bankDeposit ? "deposit" : section ?? "", supplied: "", amount: amount)
-                    result.rows.append(CardStatementRow(id: location, date: date, merchant: values.merchant, amount: amount,
+                    let category = CardValues.category(merchant: merchant, type: bankDeposit ? "deposit" : section ?? "",
+                                                       supplied: "", amount: amount, accountKind: kind)
+                    result.rows.append(CardStatementRow(id: location, date: date, merchant: merchant, amount: amount,
                                                         evidence: "\(location) · \(text)", category: category, sourceID: nil))
                     continue
                 }
                 if activityHeading(key) {
                     inActivity = true
                     if key.contains("date") {
+                        postingDates.readHeader(key, previous: offset > 0 ? CardValues.key(page.lines[offset - 1].text) : nil)
                         columns = Columns(line)
                         unrecognizedColumns = columns == nil && (key.contains("balance") || key.contains("withdrawal") || key.contains("debit") || key.contains("credit") || key.contains("deposit"))
                     } else {
                         section = Format.section(key)
+                        if (kind == .checking || kind == .savings) && section == "payment" {
+                            // A bank's payments section can contain signed bills.
+                            // Do not apply the credit-card payment convention.
+                            section = nil
+                        }
                         columns = nil
                         unrecognizedColumns = false
                     }
                     continue
                 }
-                if ["account summary", "payment information", "interest charge calculation", "interest charges calculation", "interest rate", "rewards summary", "fees and interest totals", "important information", "how to avoid paying interest"].contains(where: key.hasPrefix) {
+                if summaryHeading(key) {
                     inActivity = false
                     columns = nil
+                    postingDates = PostingDates()
                     unrecognizedColumns = false
                     section = nil
                     continue
                 }
+                if inActivity, kind == .credit, Format.cardSummaryAmount(text) { continue }
                 if key.hasPrefix("total ") || key.hasPrefix("subtotal ") { continue }
                 let dated = groups(startsDated, in: text) != nil
                 if (inActivity && (dated || groups(amountEnd, in: text) != nil)) || (dated && groups(amountEnd, in: text) != nil) {
@@ -238,24 +282,22 @@ enum CardPDF {
                 }
             }
         }
-        if !runningBalances.isEmpty { checkRunningBalances(&result, running: runningBalances, opening: opening) }
-        if let opening, let closing = result.detectedBalance, !result.rows.isEmpty || result.explicitNoActivity {
-            if opening + result.payments - result.charges == closing {
-                result.matchedPrintedBalances = result.detectedStatementEnd != nil
-            } else {
-                result.issues.append("The postings do not reconcile the printed opening and closing balances. Check the sign convention or export the transactions as CSV.")
-            }
+        if !runningBalances.isEmpty { checkRunningBalances(&result, running: runningBalances, opening: result.detectedOpeningBalance) }
+        if kind == .credit {
+            // An issuer may print its entire interest schedule, including unused products.
+            result.rows.removeAll { $0.amount == 0 && CardValues.key($0.merchant).hasPrefix("interest charged on ") }
         }
+        result.checkPrintedBalances()
         if result.explicitNoActivity && !result.rows.isEmpty {
             result.issues.append("The statement reports both no activity and dated postings. Import one account statement at a time.")
         }
-        return result
     }
 
     /// One date order and one decimal mark for the whole statement, so no posting is read differently
     /// from another. Periods, balances, postings and table date columns all count as evidence.
     private static func formats(_ pages: [Page], end: Date?, issues: inout [String], notices: inout [String]) -> (order: DateOrder, mark: Character?) {
         var dates: [String] = [], postings: [String] = [], periods: [(start: String?, end: String)] = []
+        var postingDates = PostingDates()
         var marks: [Character: Int] = [:]
         func money(_ raw: String) {
             if case .mark(let mark) = CardValues.evidence(raw) { marks[mark, default: 0] += 1 }
@@ -264,20 +306,32 @@ enum CardPDF {
             var tableLines = IndexSet()
             for (offset, table) in page.tables {
                 tableLines.insert(integersIn: offset..<offset + table.count)
-                postings += StructuredStatement.dateCells(table)
+                let cells = StructuredStatement.dateCells(table)
+                postings += cells.postings
+                dates += cells.other
             }
             for (offset, line) in page.lines.enumerated() where !tableLines.contains(offset) {
                 if let period = Format.periodText(line.text) {
                     periods.append(period)
                     dates += [period.start, period.end].compactMap { $0 }
                 }
-                for fields in [Format.openingFields(line.text), Format.closingFields(line.text)].compactMap({ $0 }) {
+                let balanceFields = [Format.openingFields(line.text), Format.closingFields(line.text)].compactMap { $0 }
+                for fields in balanceFields {
                     dates.append(fields[1])
                     money(fields[2])
                 }
+                if !balanceFields.isEmpty { continue }
                 if let parts = groups(posting, in: line.text) {
-                    postings += [parts[1], parts[2]].filter { !$0.isEmpty }
+                    // Both dates inform day/month order, but only the posting date
+                    // must be in the statement window.
+                    let stamp = postingDates.stamp(parts)
+                    postings.append(stamp)
+                    if !parts[2].isEmpty { dates.append(stamp == parts[1] ? parts[2] : parts[1]) }
                     money(parts[4])
+                } else {
+                    let key = CardValues.key(line.text)
+                    if key.contains("date"), activityHeading(key) { postingDates.readHeader(key, previous: offset > 0 ? CardValues.key(page.lines[offset - 1].text) : nil) }
+                    else if summaryHeading(key) { postingDates = PostingDates() }
                 }
             }
         }
@@ -320,6 +374,13 @@ enum CardPDF {
     private static func transactionHeading(_ key: String) -> Bool {
         mentions(key, english: ["date"], other: headingDates) && mentions(key, english: ["amount"], other: headingAmounts) &&
             mentions(key, english: ["description", "merchant"], other: headingNames)
+    }
+
+    private static func summaryHeading(_ key: String) -> Bool {
+        if ["account summary", "payment information", "interest charge calculation", "interest charges calculation", "interest rate", "rewards summary", "fees and interest totals", "important information", "how to avoid paying interest"].contains(where: key.hasPrefix) { return true }
+        if ["payment coupon", "payment slip", "balance summary", "new balance summary", "year to date totals", "totals year to date"].contains(key) { return true }
+        return key.hasSuffix(" totals year to date") && key.dropLast(" totals year to date".count).count == 4 &&
+            key.prefix(4).allSatisfy(\.isASCIIDigit)
     }
 
     private static func activityHeading(_ key: String) -> Bool {

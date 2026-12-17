@@ -14,9 +14,15 @@ extension StatementProvider {
     }
 
     public func fetchSnapshot(from: Date, to: Date) async throws -> LedgerSnapshot {
-        LedgerSnapshot(accounts: snapshot.accounts,
-                       transactions: snapshot.transactions.filter { $0.date >= from && $0.date < to },
-                       balances: snapshot.balances)
+        var result = snapshot
+        result.transactions.removeAll { $0.date < from || $0.date >= to }
+        // A partial fetch cannot establish a full day at either end of a statement.
+        let calendar = Calendar.current
+        result.statementIntervals = snapshot.statementIntervals?.filter {
+            calendar.startOfDay(for: $0.firstDay) >= from &&
+                (calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: $0.lastDay)) ?? .distantFuture) <= to
+        }
+        return result
     }
 }
 
@@ -27,6 +33,10 @@ public struct ManualAccountProvider: StatementProvider {
     public init(account: FinancialAccount, transactions: [LedgerTransaction] = []) throws {
         guard transactions.allSatisfy({ $0.accountID == account.id }) else {
             throw ProviderError.invalidStatement("A manual transaction belongs to a different account.")
+        }
+        guard CurrencyPrecision.isExact(account.balance, currency: account.currency),
+              transactions.allSatisfy({ CurrencyPrecision.isExact($0.amount, currency: account.currency) }) else {
+            throw ProviderError.invalidStatement(CardStatementPreview.precisionIssue)
         }
         snapshot = LedgerSnapshot(accounts: [account], transactions: transactions,
                                   balances: [AccountBalance(accountID: account.id, date: account.asOf, amount: account.balance)])
@@ -55,7 +65,7 @@ public struct CSVImportProvider: StatementProvider {
     }
 
     private init(data: Data, account: FinancialAccount, balanceDate: Date?) throws {
-        guard !account.name.isEmpty, !account.currency.isEmpty, !account.balance.isNaN else {
+        guard !account.name.isEmpty, CurrencyPrecision.isExact(account.balance, currency: account.currency) else {
             throw ProviderError.invalidStatement("Enter an account name, currency and closing balance.")
         }
         let rows = try Self.rows(ImportValue.statementText(data))
@@ -91,6 +101,7 @@ public struct CSVImportProvider: StatementProvider {
             let fields = row.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             guard fields.count == headers.count, !fields[merchantIndex].isEmpty,
                   let amount = CardValues.amount(fields[amountIndex], convention: .signedLedger, decimal: mark),
+                  CurrencyPrecision.isExact(amount, currency: account.currency),
                   !CardValues.yearless(fields[dateIndex]),
                   let date = CardValues.date(fields[dateIndex], end: balanceDate ?? .now, order: order.order) else {
                 throw ProviderError.invalidStatement("Check CSV record \(offset + 2). Use dates with a year, such as YYYY-MM-DD, and signed amounts.")

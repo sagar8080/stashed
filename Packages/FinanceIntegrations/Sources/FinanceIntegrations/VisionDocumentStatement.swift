@@ -9,6 +9,14 @@ extension CardStatementImporter {
                                                        convention: CardAmountConvention = .signedLedger,
                                                        statementEnd: Date? = nil,
                                                        accountKind: AccountKind? = nil) async throws -> CardStatementPreview {
+        try await previewWithDocumentRecognition(data: data, convention: convention, statementEnd: statementEnd,
+                                                 accountKind: accountKind, corroborated: true)
+    }
+
+    /// `corroborated` checks the reading against the PDF's selectable text and takes its spelling. A second
+    /// opinion must leave that out, or the two readings would no longer be independent.
+    static func previewWithDocumentRecognition(data: Data, convention: CardAmountConvention, statementEnd: Date?,
+                                               accountKind: AccountKind?, corroborated: Bool) async throws -> CardStatementPreview {
         try Task.checkCancellation()
         guard data.count <= StatementLimits.fileBytes else { throw StatementLimits.tableError }
         guard let pdf = PDFDocument(data: data), !pdf.isLocked else {
@@ -47,7 +55,7 @@ extension CardStatementImporter {
         }
         try Task.checkCancellation()
         var preview = try structuredPreview(pages: pages, expectedPageCount: pdf.pageCount, source: .visionDocument,
-                                            convention: convention, statementEnd: statementEnd, accountKind: accountKind, sourcePDF: data)
+                                            convention: convention, statementEnd: statementEnd, accountKind: accountKind, sourcePDF: corroborated ? data : nil)
         preview.usedOCR = true
         return preview
     }

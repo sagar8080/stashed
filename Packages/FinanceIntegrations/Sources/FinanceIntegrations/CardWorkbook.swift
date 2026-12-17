@@ -1,3 +1,4 @@
+import FinanceCore
 import Foundation
 import zlib
 
@@ -138,7 +139,8 @@ private final class SheetXML: NSObject, XMLParserDelegate {
 }
 
 enum CardWorkbook {
-    static func read(_ data: Data, convention: CardAmountConvention, end: Date?, textBudget: Int = StatementLimits.fileBytes) throws -> CardStatementPreview {
+    static func read(_ data: Data, convention: CardAmountConvention, end: Date?, accountKind: AccountKind? = nil,
+                     textBudget: Int = StatementLimits.fileBytes) throws -> CardStatementPreview {
         let zip = try WorkbookArchive(data)
         let book = try zip.xml("xl/workbook.xml"), rels = try zip.xml("xl/_rels/workbook.xml.rels")
         let properties = book.child("workbookPr")?.attributes
@@ -178,7 +180,7 @@ enum CardWorkbook {
                 guard candidate == nil else {
                     throw ProviderError.invalidStatement("Multiple worksheets contain transactions. Export one card statement at a time.")
                 }
-                candidate = try CardTable.read(table, source: title, convention: convention, end: end, excelEpoch: epoch)
+                candidate = try CardTable.review(table, source: title, convention: convention, end: end, accountKind: accountKind, excelEpoch: epoch)
             } else if table.contains(where: { $0.contains(where: { !$0.isEmpty }) }) { unknownSheets.append(title) }
         }
         guard var result = candidate else {

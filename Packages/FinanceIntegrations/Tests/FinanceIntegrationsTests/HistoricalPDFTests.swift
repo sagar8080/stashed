@@ -190,3 +190,176 @@ struct HistoricalPDFTests {
         #expect(french.rows.map(\.amount) == [Decimal(string: "-12.5")!])
     }
 }
+
+extension HistoricalPDFTests {
+    @Test func continuedCardSectionsSetDirectionAndSummaryAmountsStayOutOfActivity() async throws {
+        let header = headings("Credit card billing statement", "Account ending in XXXX 1234",
+                              "Billing cycle closing date: February 29, 2024", "Previous balance 50.00",
+                              "New balance 58.00", "Date Description Amount")
+        let activity = headings("Purchases & Adjustments (continued)", "02/15 Store 10.00",
+                                "Payments & Credits - continued", "02/16 Store refund 5.00",
+                                "Available credit $150.00", "New charges", "02/17 Cafe 2.00",
+                                "Fees", "02/18 Monthly fee 1.00", "Minimum payment due $12.00")
+        let totals = headings("2024 Totals Year-to-Date", "Fees assessed this year $15.00")
+        let data = try printed(header + activity + totals)
+        for sign in CardAmountConvention.allCases {
+            let result = try await CardStatementImporter.preview(data: data, filename: "card.pdf", convention: sign)
+            #expect(result.issues.isEmpty)
+            #expect(result.detectedAccountSuffix == "1234")
+            #expect(result.detectedAccountKind == .credit)
+            #expect(result.rows.map(\.amount) == [-10, 5, -2, -1])
+            #expect(result.reconcilesPrintedBalances)
+        }
+        for extra in ["02/19 Minimum payment due", "Merchant without date $3.00", "Card ending 9999"] {
+            let invalid = try printed(header + activity + headings(extra))
+            let result = try await CardStatementImporter.preview(data: invalid, filename: "partial.pdf")
+            #expect(!result.canImport)
+        }
+    }
+
+    @Test func suffixRequiresExplicitLabelOrMaskAndExactlyFourVisibleDigits() {
+        for text in ["Account ending 1234", "Card ending with 1234", "Card ending in **** 1234", "Account number: XXXX1234"] {
+            #expect(CardPDF.Format.accountSuffix(text) == "1234")
+        }
+        for text in ["Account 1234", "Account ending in XXXX12345", "Card ending 1234 1234", "Reference ending 1234"] {
+            #expect(CardPDF.Format.accountSuffix(text) == nil)
+        }
+    }
+
+    @Test func aSaleOutsideTheBillingCycleDoesNotInvalidateThePostedDate() throws {
+        // Emulate a text reader that recognizes the entire heading as one fragment,
+        // so the amount column geometry is unavailable.
+        let lines = ["Credit card account statement", "Statement period: 2024-02-01 to 2024-02-29",
+                     "Previous balance 25.00", "New balance 35.00", "Date of Transaction Date Posted Description Amount",
+                     "Purchases (continued)", "01/12 02/01 Bookshop 10.00"].map { text in
+            CardPDF.Line(text: text, confidence: 1, midY: 0, fragments: [.init(text: text, rect: .zero, confidence: 1)])
+        }
+        let result = try ImportValue.$region.withValue(Locale(identifier: "en_GB")) {
+            try CardPDF.review(pages: [.init(number: 1, lines: lines)], initial: CardStatementPreview(),
+                               convention: .signedLedger, end: nil, accountKind: nil)
+        }
+        #expect(result.notices.isEmpty)
+        #expect(result.rows.first?.date == ImportValue.day("2024-02-01"))
+        #expect(result.reconcilesPrintedBalances)
+    }
+
+    @Test func cardBalanceEvidenceOutranksPurchaseCounts() async throws {
+        let header = headings("Credit card statement", "Statement period: February 1 – 29, 2024",
+                              "Previous balance $50.00", "New balance $20.00", "Date Description Amount")
+        let refunds = try printed(header + headings("02/15 Market refund 10.00", "02/16 Store refund 20.00"))
+        let exact = try await CardStatementImporter.preview(data: refunds, filename: "credits.pdf")
+        #expect(exact.reconcilesPrintedBalances)
+        #expect(exact.suggestedConvention(for: .credit, reading: .signedLedger) == nil)
+        let marked = try printed(header + headings("02/15 Market 10.00 CR", "02/16 Store 20.00 CR"))
+        for sign in CardAmountConvention.allCases {
+            let fixed = try await CardStatementImporter.preview(data: marked, filename: "marked.pdf", convention: sign)
+            #expect(fixed.reconcilesPrintedBalances)
+            #expect(fixed.suggestedConvention(for: .credit, reading: sign) == nil)
+        }
+    }
+
+    @Test func singlePurchaseAndMixedSectionsSuggestOnlyAnExactCardReading() async throws {
+        let header = headings("Credit card statement", "Statement period: February 1 – 29, 2024",
+                              "Previous balance $20.00", "New balance $32.00", "Date Description Amount")
+        for lines in [headings("02/15 Cafe 12.00"), headings("02/15 Cafe 22.00", "Payments", "02/16 Card settlement 10.00")] {
+            let data = try printed(header + lines)
+            let initial = try await CardStatementImporter.preview(data: data, filename: "card.pdf")
+            #expect(!initial.canImport)
+            let sign = try #require(initial.suggestedConvention(for: .credit, reading: .signedLedger))
+            #expect(sign == .chargesPositive)
+            let other = try await CardStatementImporter.preview(data: data, filename: "card.pdf", convention: sign)
+            #expect(other.reconcilesPrintedBalances)
+            #expect(other.payments - other.charges == -12)
+            #expect(other.suggestedConvention(for: .credit, reading: sign) == nil)
+        }
+    }
+
+    @Test func unexplainedCentBlocksBothReadings() async throws {
+        let card = try printed(headings("Credit card statement", "Statement period: February 1 – 29, 2024",
+                                        "Previous balance $20.00", "New balance $32.01", "Date Description Amount",
+                                        "02/15 Cafe 10.00", "02/16 Bus 2.00"))
+        for sign in CardAmountConvention.allCases {
+            let p = try await CardStatementImporter.preview(data: card, filename: "gap.pdf", convention: sign)
+            #expect(!p.canImport)
+            #expect(!p.reconcilesPrintedBalances)
+            let calculated = try #require(p.calculatedClosingBalance)
+            let printed = try #require(p.detectedBalance)
+            #expect(calculated == (sign == .chargesPositive ? -32 : -8))
+            #expect(calculated - printed == (sign == .chargesPositive ? Decimal(1) : Decimal(2401)) / 100)
+            #expect(p.suggestedConvention(for: .credit, reading: sign) == nil)
+        }
+    }
+
+    @Test func automaticCardImportRequiresAnExactReread() async throws {
+        func statement(_ closing: String) throws -> Data {
+            try printed(headings("Example Bank", "Credit card statement", "Account ending in 1234", "Currency USD",
+                                 "Statement period: February 1 – 29, 2024", "Previous balance $20.00", "New balance " + closing,
+                                 "Date Description Amount", "02/15 Cafe 12.00"))
+        }
+        let evidence = try await AutomaticStatement.read(data: statement("32.00"), filename: "card.pdf")
+        #expect(evidence.snapshot.transactions.map(\.amount) == [-12])
+        #expect(evidence.snapshot.accounts.first?.balance == -32)
+        await #expect(throws: AutomaticStatement.Issue.verification) {
+            try await AutomaticStatement.read(data: statement("32.01"), filename: "gap.pdf")
+        }
+    }
+
+    @Test func unsignedBankSubtractionsDoNotInheritTheDepositSection() async throws {
+        let bank = try printed(headings("Checking account statement", "Statement period: February 1 – 29, 2024",
+                                        "Opening balance 100.00", "Ending balance 103.00", "Deposits and other additions",
+                                        "02/15 Interest 20.00", "ATM and debit card subtractions", "02/16 Market 10.00",
+                                        "Other subtractions", "02/17 Gym 5.00", "Service fees", "02/18 Monthly fee 2.00"))
+        let p = try await CardStatementImporter.preview(data: bank, filename: "checking.pdf")
+        #expect(p.reconcilesPrintedBalances)
+        #expect(p.rows.map(\.amount) == [20, -10, -5, -2])
+    }
+}
+
+extension HistoricalPDFTests {
+    @Test func tableReaderUsesTheSameBillingWindowAsTheTextReader() throws {
+        let page = StructuredStatementPage(number: 1, blocks: [
+            .text("Credit card statement\nStatement period: 2024-02-01 to 2024-02-29\nPrevious balance 25.00\nNew balance 35.00"),
+            .table([["Transaction Date", "Post Date", "Description", "Amount"], ["01/12", "02/01", "Bookshop", "10.00"]])
+        ])
+        let result = try ImportValue.$region.withValue(Locale(identifier: "en_GB")) {
+            try CardStatementImporter.structuredPreview(pages: [page], expectedPageCount: 1, source: .visionDocument,
+                convention: .chargesPositive, statementEnd: nil, accountKind: nil)
+        }
+        #expect(result.notices.isEmpty)
+        #expect(result.rows.first?.date == ImportValue.day("2024-02-01"))
+        #expect(result.reconcilesPrintedBalances)
+    }
+
+    @Test func stackedPostingColumnsCarryAcrossSectionsAndNewYear() async throws {
+        let header = headings("www.bankofamerica.com", "Previous Balance $30.00", "New Balance Total $24.00",
+                              "Total Credit Line $500.00", "Statement Closing Date 01/12/2024",
+                              "Payments must be in U.S. dollars", "Example ! Account # XXXX XXXX XXXX 4321 ! December 13 - January 12, 2024",
+                              "Transactions", "Transaction Posting Reference Account",
+                              "Date Date Description Number Number Amount Total")
+        let activity = headings("Payments and Other Credits", "01/02 01/04 PAYMENT FROM CHK 1001 4321 -25.00",
+                                "TOTAL PAYMENTS AND OTHER CREDITS FOR THIS PERIOD -$25.00",
+                                "Purchases and Adjustments", "12/11 12/13 Market 00AB 4321 8.00",
+                                "12/12 12/14 Cafe 1050 4321 3.00", "12/31 01/02 Books 1234 4321 6.00",
+                                "Interest Charged", "01/12 01/12 INTEREST CHARGED ON PURCHASES 2.00",
+                                "01/12 01/12 INTEREST CHARGED ON DIR DEP 0.00")
+        let data = try printed(header + activity)
+        let preview = try await CardStatementImporter.preview(data: data, filename: "stacked.pdf", convention: .chargesPositive)
+        #expect(preview.issues == [])
+        #expect(preview.reconcilesPrintedBalances)
+        #expect(preview.detectedInstitution == "Bank of America")
+        #expect(preview.detectedAccountKind == .credit)
+        #expect(preview.detectedCurrency == "USD")
+        #expect(preview.detectedAccountSuffix == "4321")
+        #expect(preview.detectedStatementStart == ImportValue.day("2023-12-13"))
+        #expect(preview.rows.map(\.amount) == [25, -8, -3, -6, -2])
+        #expect(preview.rows.map(\.merchant) == ["PAYMENT FROM CHK", "Market", "Cafe", "Books", "INTEREST CHARGED ON PURCHASES"])
+        #expect(preview.rows.map { ImportValue.dayString($0.date) } == ["2024-01-04","2023-12-13","2023-12-14","2024-01-02","2024-01-12"])
+        #expect(preview.rows.last?.category == "Interest Charges")
+        let evidence = try await AutomaticStatement.read(data: data, filename: "stacked.pdf")
+        #expect(evidence.snapshot.accounts.first?.balance == -24)
+        #expect(evidence.snapshot.transactions.count == 5)
+        let outside = try printed(header + headings("Purchases", "12/10 12/12 Store 1200 4321 1.00"))
+        let rejected = try await CardStatementImporter.preview(data: outside, filename: "outside.pdf")
+        #expect(rejected.issues.contains { $0.contains("outside") })
+    }
+}

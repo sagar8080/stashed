@@ -4,12 +4,13 @@ import Foundation
 public struct OFXImportProvider: StatementProvider {
     public let id = "ofx"
     public let snapshot: LedgerSnapshot
+    public private(set) var intervals: [StatementInterval] = []
 
     public init(data: Data) throws {
         try self.init(data: data, elementLimit: StatementLimits.xmlElements)
     }
 
-    init(data: Data, elementLimit: Int) throws {
+    init(data: Data, elementLimit: Int, forReview: Bool = false) throws {
         let document = try OFXDocument.parse(data, elementLimit: elementLimit)
         let signon = document.descendants("SONRS").first
         let organization = signon?.child("FI")?.value("ORG")
@@ -27,6 +28,9 @@ public struct OFXImportProvider: StatementProvider {
                   let asOf = ledger.value("DTASOF").flatMap(Self.timestamp) else {
                 throw ProviderError.invalidStatement("The OFX statement is missing its account, currency or dated ledger balance.")
             }
+            guard forReview || CurrencyPrecision.isExact(amount, currency: currency) else {
+                throw ProviderError.invalidStatement(CardStatementPreview.precisionIssue)
+            }
             let transactionList = statement.child("BANKTRANLIST")
             for scope in [statement, ledger, transactionList].compactMap({ $0 }) {
                 try Self.checkCurrency(of: scope, home: currency)
@@ -43,6 +47,10 @@ public struct OFXImportProvider: StatementProvider {
             let account = FinancialAccount(id: accountID, name: "\(kind.rawValue.capitalized) • \(number.suffix(4))",
                                           institution: institution, kind: kind, currency: currency,
                                           balance: amount, asOf: asOf)
+            if let first = transactionList?.value("DTSTART").flatMap(Self.timestamp),
+               let last = transactionList?.value("DTEND").flatMap(Self.timestamp), first <= last, first <= asOf {
+                intervals.append(.init(accountID: accountID, firstDay: first, lastDay: min(last, asOf)))
+            }
             accounts.append(account)
             balances.append(AccountBalance(accountID: accountID, date: asOf, amount: amount))
             for row in transactionList?.children.filter({ $0.name == "STMTTRN" }) ?? [] {
@@ -53,6 +61,9 @@ public struct OFXImportProvider: StatementProvider {
                 guard let fitID = row.value("FITID"), let amount = row.value("TRNAMT").flatMap(ImportValue.decimal),
                       let date = row.value("DTPOSTED").flatMap(Self.timestamp) else {
                     throw ProviderError.invalidStatement("An OFX transaction is missing its id, amount or posting date.")
+                }
+                guard forReview || CurrencyPrecision.isExact(amount, currency: currency) else {
+                    throw ProviderError.invalidStatement(CardStatementPreview.precisionIssue)
                 }
                 let merchant = row.value("NAME") ?? row.value("MEMO") ?? row.value("TRNTYPE") ?? "Transaction"
                 let type = row.value("TRNTYPE")?.uppercased() ?? ""
@@ -65,7 +76,9 @@ public struct OFXImportProvider: StatementProvider {
                                                       date: date, merchant: merchant, amount: amount, category: category))
             }
         }
-        snapshot = LedgerSnapshot(accounts: accounts, transactions: transactions, balances: balances)
+        var result = LedgerSnapshot(accounts: accounts, transactions: transactions, balances: balances)
+        result.statementIntervals = intervals.isEmpty ? nil : intervals
+        snapshot = result
     }
 
     /// CURRENCY denotes an unconverted amount and applies within its aggregate.
@@ -101,8 +114,11 @@ public struct OFXImportProvider: StatementProvider {
             day: field(3).flatMap(Int.init), hour: field(4).flatMap(Int.init) ?? 0, minute: field(5).flatMap(Int.init) ?? 0,
             second: min(second, 59))
         guard components.isValidDate(in: calendar), let instant = calendar.date(from: components) else { return nil }
-        let fraction = field(7).flatMap { Double("0." + $0) } ?? 0
-        return instant.addingTimeInterval(fraction + (second == 60 ? 1 : 0))
+        _ = instant
+        // A posting date is a day, not an instant. Read as an instant in the bank's zone it can land on the
+        // day before in yours, and so in the month before. The day as written is kept, at local noon like
+        // every other statement row.
+        return ImportValue.day(year: components.year ?? 0, month: components.month ?? 0, day: components.day ?? 0)
     }
 }
 

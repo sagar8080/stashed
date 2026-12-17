@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+import FinanceCore
 
 public enum ProviderError: Error, LocalizedError, Sendable {
     case invalidStatement(String)
@@ -11,6 +12,7 @@ public enum ProviderError: Error, LocalizedError, Sendable {
     case network
     case badResponse
     case invalidWindow
+    case plaidNotReady
     case providerMessage(String)
 
     public var errorDescription: String? {
@@ -24,6 +26,7 @@ public enum ProviderError: Error, LocalizedError, Sendable {
         case .network: "Stashed could not reach SimpleFIN. Check your connection and try again."
         case .badResponse: "SimpleFIN returned an unrecognized response."
         case .invalidWindow: "Choose a SimpleFIN date range of up to 90 days."
+        case .plaidNotReady: "Plaid is still collecting transactions. Check again in a few minutes."
         }
     }
 }
@@ -124,6 +127,16 @@ enum ImportValue {
               value.filter(\.isNumber).count <= 38,
               let result = Decimal(string: value, locale: locale), !result.isNaN else { return nil }
         return result
+    }
+
+    /// A bank page is committed as a unit. Never round an invalid posting
+    /// or advance the cursor past it. Other assets can use different scales.
+    static func checkBankAmount(_ amount: Decimal, currency: String, kind: AccountKind) throws {
+        guard kind == .checking || kind == .savings || kind == .credit,
+              CurrencyPrecision.isValid(currency) else { return }
+        guard CurrencyPrecision.isExact(amount, currency: currency) else {
+            throw ProviderError.providerMessage("A bank amount doesn’t fit the account currency’s precision or supported range. No amounts were rounded. Check the statement and retry the update.")
+        }
     }
 
     /// What one unsigned printed number proves about its decimal mark. With both marks, or with

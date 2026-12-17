@@ -1,0 +1,17 @@
+{
+  "added":[
+    {"account_id":"checking","transaction_id":"deposit","date":"2024-01-05","amount":-400.08,
+     "name":"Earnings","iso_currency_code":"USD","pending":false,"personal_finance_category":{"primary":"INCOME"}},
+    {"account_id":"card","transaction_id":"purchase","pending_transaction_id":"hold","date":"2026-04-02","amount":20.13,
+     "name":"Café North","merchant_name":"Cafe","iso_currency_code":"USD","pending":false},
+    {"account_id":"card","transaction_id":"unsettled","date":"2026-04-02","amount":12.00,
+     "name":"Bookshop","iso_currency_code":"USD","pending":true},
+    {"account_id":"checking","transaction_id":"cancelled","date":"2026-04-01","amount":10.00,
+     "name":"Hardware","iso_currency_code":"USD","pending":false}
+  ],
+  "modified":[],
+  "removed":[],
+  "next_cursor":"next+2/=",
+  "has_more":true,
+  "transactions_update_status":"INITIAL_UPDATE_COMPLETE"
+}

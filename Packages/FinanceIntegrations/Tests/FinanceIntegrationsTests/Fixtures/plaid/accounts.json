@@ -1,0 +1,9 @@
+{
+  "item": {"item_id":"bank-one","institution_id":"institution-one","institution_name":"Example Bank"},
+  "accounts": [
+    {"account_id":"checking","mask":"0001","name":"Everyday","type":"depository","subtype":"checking",
+     "balances":{"current":123.40,"iso_currency_code":"USD"}},
+    {"account_id":"card","mask":"1234","name":"Rewards","type":"credit","subtype":"credit card",
+     "balances":{"current":42.15,"iso_currency_code":"USD"}}
+  ]
+}

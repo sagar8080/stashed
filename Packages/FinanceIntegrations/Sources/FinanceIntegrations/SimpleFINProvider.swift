@@ -80,9 +80,15 @@ public struct SimpleFINProvider: FinancialDataProvider, CustomStringConvertible,
                 accounts[account.id] = account
             }
             for item in page.transactions where item.date >= from && item.date < to {
+                if let prior = transactions[item.id], prior.amount != item.amount || prior.date != item.date {
+                    throw ProviderError.badResponse
+                }
                 transactions[item.id] = item
             }
             for balance in page.balances {
+                if let prior = balances[balance.accountID]?[balance.date], prior.amount != balance.amount {
+                    throw ProviderError.badResponse
+                }
                 balances[balance.accountID, default: [:]][balance.date] = balance
             }
             start = windowEnd
@@ -113,6 +119,16 @@ public struct SimpleFINProvider: FinancialDataProvider, CustomStringConvertible,
         do { response = try JSONDecoder().decode(AccountSet.self, from: data) }
         catch { throw ProviderError.badResponse }
         return try response.snapshot(server: base.absoluteString)
+    }
+
+    /// The posting day, at local noon. Bridges send the day as a time in UTC, often midnight, which read
+    /// as an instant falls on the evening before anywhere west of Greenwich.
+    static func postingDay(_ epoch: TimeInterval) -> Date {
+        let instant = Date(timeIntervalSince1970: epoch)
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(secondsFromGMT: 0)!
+        let parts = utc.dateComponents([.year, .month, .day], from: instant)
+        return ImportValue.day(year: parts.year ?? 1970, month: parts.month ?? 1, day: parts.day ?? 1) ?? instant
     }
 
     private static func httpsParts(_ input: String) -> URLComponents? {
@@ -248,12 +264,13 @@ private struct AccountSet: Decodable {
                 ?? account.org?.name ?? account.org?.domain ?? "SimpleFIN"
             let asOf = Date(timeIntervalSince1970: account.balanceDate)
             let name = account.name.lowercased()
-            let kind: AccountKind = if name.contains("saving") { .savings }
+            let kind: AccountKind = if name.contains("saving") || name.split(whereSeparator: { !$0.isLetter }).contains("hysa") { .savings }
                 else if name.contains("checking") { .checking }
                 else if name.contains("credit card") { .credit }
                 else if name.contains("loan") || name.contains("mortgage") { .loan }
                 else if name.contains("investment") || name.contains("brokerage") { .investment }
                 else { .other }
+            try ImportValue.checkBankAmount(amount, currency: account.currency, kind: kind)
             result.accounts.append(FinancialAccount(id: accountID, name: account.name, institution: institution, kind: kind,
                                                     currency: account.currency, balance: amount, asOf: asOf))
             result.balances.append(AccountBalance(accountID: accountID, date: asOf, amount: amount))
@@ -261,8 +278,9 @@ private struct AccountSet: Decodable {
             for item in account.transactions ?? [] where item.pending != true {
                 guard item.posted > 0, !item.id.isEmpty, transactionIDs.insert(item.id).inserted,
                       let value = ImportValue.decimal(item.amount) else { throw ProviderError.badResponse }
+                try ImportValue.checkBankAmount(value, currency: account.currency, kind: kind)
                 result.transactions.append(LedgerTransaction(id: ImportValue.id("simplefin-tx", accountID, item.id), accountID: accountID,
-                    date: Date(timeIntervalSince1970: item.posted), merchant: item.description, amount: value,
+                    date: SimpleFINProvider.postingDay(item.posted), merchant: item.description, amount: value,
                     category: MerchantCategorizer.category(merchant: item.description, amount: value)))
             }
         }

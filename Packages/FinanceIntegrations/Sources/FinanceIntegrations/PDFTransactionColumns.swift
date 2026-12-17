@@ -1,19 +1,47 @@
 import Foundation
 
 extension CardPDF {
+    /// The sale date can be outside the billing cycle. Track the posting column
+    /// independently of money columns, even when OCR groups the header in one box.
+    struct PostingDates {
+        private var useSecond = false
+        private(set) var referenceAndAccount = false
+        private static let saleThenPosted = try! NSRegularExpression(
+            pattern: #"\b(?:(?:trans(?:action)?|purchase|sale) date|date of (?:transaction|purchase))\b.*\b(?:(?:post(?:ing|ed)?|effective) date|date posted)\b"#)
+
+        mutating func readHeader(_ key: String, previous: String?) {
+            // Stacked labels are read by baseline in the native text layer.
+            // "Transaction  Posting  Reference  Account" sits above two "Date" cells.
+            let stacked = key.hasPrefix("date date description ") && previous?.hasPrefix("transaction posting") == true
+            useSecond = stacked || CardPDF.groups(Self.saleThenPosted, in: key) != nil
+            referenceAndAccount = (stacked && previous?.hasSuffix("reference account") == true &&
+                                   key.contains("number number amount")) ||
+                                   key.contains("description reference number account number amount")
+        }
+
+        func description(_ value: String) -> String {
+            guard referenceAndAccount,
+                  let suffix = value.range(of: #"\s+[A-Za-z0-9]{4}\s+[0-9]{4}$"#, options: .regularExpression),
+                  suffix.lowerBound != value.startIndex else { return value }
+            return String(value[..<suffix.lowerBound])
+        }
+
+        func stamp(_ fields: [String]) -> String {
+            useSecond && !fields[2].isEmpty ? fields[2] : fields[1]
+        }
+    }
+
     /// Match printed amounts to the column above them. Two-column exports often omit the
     /// empty debit/credit cell entirely in the PDF text stream.
     struct Columns {
         enum Role: Hashable { case debit, credit, amount, balance }
         struct Column { let role: Role; let center: CGFloat }
         let columns: [Column]
-        let usesSecondDate: Bool
 
         init?(_ line: Line) {
             let key = CardValues.key(line.text)
             guard CardPDF.mentions(key, english: ["date"], other: CardPDF.headingDates),
                   CardPDF.mentions(key, english: ["description", "merchant", "details", "transaction", "particulars"], other: CardPDF.headingNames) else { return nil }
-            usesSecondDate = key.range(of: #"(?:trans(?:action)?|purchase) date.*(?:post(?:ing|ed)?|effective) date"#, options: .regularExpression) != nil
             var found: [Column] = []
             let f = line.fragments
             for (i, fragment) in f.enumerated() {
@@ -158,7 +186,8 @@ extension CardPDF {
         }
         for (i, amount) in changes {
             let row = rows[i]
-            let category = CardValues.category(merchant: row.merchant, type: "", supplied: "", amount: amount)
+            let category = CardValues.category(merchant: row.merchant, type: "", supplied: "", amount: amount,
+                                               accountKind: result.detectedAccountKind)
             result.rows[i] = CardStatementRow(id: row.id, date: row.date, merchant: row.merchant, amount: amount,
                 evidence: row.evidence, category: category, sourceID: row.sourceID)
         }

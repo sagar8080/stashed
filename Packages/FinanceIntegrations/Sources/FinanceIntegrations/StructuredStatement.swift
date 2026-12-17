@@ -166,12 +166,15 @@ extension StructuredStatement {
         }
     }
 
-    /// Cells of a table's date columns, so a whole document can settle one day/month order.
-    static func dateCells(_ table: [[String]]) -> [String] {
-        guard let first = table.firstIndex(where: { CardTable.isHeader($0.map(header)) }) else { return [] }
+    /// Purchase and value dates inform date order. Only the booking date is
+    /// constrained by the billing cycle, just as in the native text reader.
+    static func dateCells(_ table: [[String]]) -> (postings: [String], other: [String]) {
+        guard let first = table.firstIndex(where: { CardTable.isHeader($0.map(header)) }) else { return ([], []) }
         let keys = table[first].map(header)
-        let columns = keys.indices.filter { CardTable.dates.contains(keys[$0]) || keys[$0] == "value date" }
-        return table.dropFirst(first + 1).flatMap { row in columns.map { row[$0] } }
+        let posted = keys.firstIndex(where: CardTable.postedDates.contains) ?? keys.firstIndex(where: CardTable.dates.contains)
+        let others = keys.indices.filter { $0 != posted && (CardTable.dates.contains(keys[$0]) || keys[$0] == "value date") }
+        let rows = table.dropFirst(first + 1)
+        return (posted.map { column in rows.map { $0[column] } } ?? [], rows.flatMap { row in others.map { row[$0] } })
     }
 
     /// A printed date, or a merchant with a populated money cell, identifies a data
@@ -218,8 +221,7 @@ extension StructuredStatement {
         let labels = table[first].map(header)
         let record = RecordFields(labels)
         var keys = labels
-        let posting = ["posting date", "posted date", "post date", "posted"]
-        if keys.contains(where: posting.contains) {
+        if keys.contains(where: CardTable.postedDates.contains) {
             for i in keys.indices where ["transaction date", "trans date", "date"].contains(keys[i]) { keys[i] = "purchase date" }
         }
         let references = ["id","transaction id","reference number","reference id","fitid","reference","check number","check no","purchase date","value date"]

@@ -41,8 +41,9 @@ import Testing
     #expect(xml.balances.first?.amount == Decimal(string: "-105.30"))
     #expect(xml.transactions.first?.merchant == "Cafe & Bakery")
     #expect(xml.transactions.first?.category == "Dining")
-    #expect(xml.balances.first?.date == ISO8601DateFormatter().date(from: "2026-11-30T00:00:00Z"))
-    #expect(xml.transactions.first?.date == ISO8601DateFormatter().date(from: "2026-11-01T19:00:00Z"))
+    // A posting date is the day as written, at local noon, whatever zone the file names.
+    #expect(xml.balances.first?.date == ImportValue.day(year: 2026, month: 11, day: 30))
+    #expect(xml.transactions.first?.date == ImportValue.day(year: 2026, month: 11, day: 1))
 }
 
 @Test func ofxPreservesConvertedAmountsAndRejectsUnconvertedBalanceScopes() throws {
@@ -99,6 +100,14 @@ private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
                 status = 400
                 body = ""
             }
+        case "/precision/accounts", "/subcent/accounts", "/balance-scale/accounts":
+            status = 200
+            let amount = url.path == "/subcent/accounts" ? "-0.005" : "-90071992547409.93"
+            let balance = url.path == "/balance-scale/accounts" ? "0.005" : "-0.01"
+            body = """
+                {"accounts":[{"id":"fixture","name":"Credit card","currency":"USD","balance":"\(balance)","balance-date":200000,
+                  "transactions":[{"id":"debit","posted":150000,"amount":"\(amount)","description":"Shop"}]}]}
+                """
         case "/partial/accounts":
             status = 200
             body = #"{"accounts":[],"errlist":[{"code":"con.auth","msg":"Reconnect. Sample private service note."}]}"#
@@ -142,6 +151,18 @@ private func stubSession() -> URLSession {
     #expect(snapshot.accounts.first?.asOf == snapshot.balances.last?.date)
 }
 
+@Test func simpleFINPreservesLedgerSignsAndExactCentsAndRejectsSubcentCash() async throws {
+    func read(_ path: String) async throws -> LedgerSnapshot {
+        let provider = try SimpleFINProvider(accessURL: "https://name:pass@simplefin.example/" + path, session: stubSession())
+        return try await provider.fetchSnapshot(from: Date(timeIntervalSince1970: 0), to: Date(timeIntervalSince1970: 300_000))
+    }
+    let exact = try await read("precision")
+    #expect(exact.accounts.first?.balance == Decimal(string: "-0.01"))
+    #expect(exact.transactions.first?.amount == Decimal(string: "-90071992547409.93"))
+    await #expect(throws: ProviderError.self) { try await read("subcent") }
+    await #expect(throws: ProviderError.self) { try await read("balance-scale") }
+}
+
 @Test func simpleFINErrorsAreVisibleAndRedacted() async throws {
     let provider = try SimpleFINProvider(accessURL: "https://u:p@simplefin.example/partial", session: stubSession())
     do {
@@ -151,27 +172,6 @@ private func stubSession() -> URLSession {
         #expect(error.localizedDescription == "A bank connection needs attention. Check your connections with your SimpleFIN provider.")
     }
     #expect(throws: ProviderError.self) { try SimpleFINProvider(accessURL: "http://u:p@example.org") }
-}
-
-private actor TestPlaidTransport: PlaidReadTransport {
-    private(set) var offsets: [Int] = []
-    func accounts() async throws -> Data { try await transactions(startDate: "", endDate: "", offset: 0, count: 500) }
-    func transactions(startDate: String, endDate: String, offset: Int, count: Int) async throws -> Data {
-        offsets.append(offset)
-        return Data("""
-        {"item":{"item_id":"item1","institution_id":"Bank"},"accounts":[{"account_id":"a","name":"Card","type":"credit",
-        "balances":{"current":42.15,"iso_currency_code":"USD"}}],"total_transactions":2,"transactions":[
-        {"account_id":"a","transaction_id":"t\(offset)","date":"2026-11-10","amount":20.13,"name":"Cafe","pending":false,"iso_currency_code":"USD"}]}
-        """.utf8)
-    }
-}
-
-@Test func plaidUsesAllPagesAndNormalizesDebitsAndLiabilities() async throws {
-    let source = TestPlaidTransport()
-    let result = try await PlaidProvider(transport: source).fetchSnapshot(from: #require(ImportValue.day("2026-11-01")), to: #require(ImportValue.day("2026-12-01")))
-    #expect(await source.offsets == [0, 1])
-    #expect(result.accounts.first?.balance == Decimal(string: "-42.15"))
-    #expect(result.transactions.map(\.amount) == [Decimal(string: "-20.13")!, Decimal(string: "-20.13")!])
 }
 
 @Test func simpleFINRequestsStayOnTheAuthorizedEndpoint() throws {

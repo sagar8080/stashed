@@ -34,27 +34,124 @@ public struct CardStatementPreview: Sendable {
     public internal(set) var detectedOpeningBalance: Decimal?
     /// Signed from the account holder's perspective, including card debt and overdrafts.
     public internal(set) var detectedBalance: Decimal?
+    public internal(set) var detectedStatementStart: Date?
+    public internal(set) var detectedInstitution: String?
     public internal(set) var detectedStatementEnd: Date?
     public internal(set) var detectedAccountKind: AccountKind?
     /// Last four digits only, when the PDF explicitly labels or masks the account number.
     public internal(set) var detectedAccountSuffix: String?
     /// A yearless posting needs either a printed period or a user-confirmed closing date.
     public internal(set) var requiresStatementEnd = false
-    internal var matchedPrintedBalances = false
+    /// Signed ledger balance computed from the opening balance and the rows actually read.
+    public internal(set) var calculatedClosingBalance: Decimal?
+    internal var verifiedAlternative: CardAmountConvention?
     internal var explicitNoActivity = false
     /// A printed closing date and both signed balances support the result.
-    public var reconcilesPrintedBalances: Bool { matchedPrintedBalances && issues.isEmpty && !requiresStatementEnd }
+    public var reconcilesPrintedBalances: Bool {
+        guard let calculatedClosingBalance, calculatedClosingBalance == detectedBalance else { return false }
+        return detectedStatementEnd != nil && issues.isEmpty && !requiresStatementEnd
+    }
+
+    static let balanceIssue = "The transactions do not reconcile the opening balance with the printed ending balance."
+    static let precisionIssue = "Check the amounts against the account currency. Some entries have extra decimal places or exceed the supported range."
+
+    func hasExactAmounts(in currency: String) -> Bool {
+        [detectedOpeningBalance, detectedBalance].compactMap { $0 }.allSatisfy {
+            CurrencyPrecision.isExact($0, currency: currency)
+        } && rows.allSatisfy { CurrencyPrecision.isExact($0.amount, currency: currency) }
+    }
+
+    mutating func checkPrintedBalances() {
+        guard let opening = detectedOpeningBalance, let closing = detectedBalance, !rows.isEmpty || explicitNoActivity else { return }
+        let calculated = rows.reduce(opening) { $0 + $1.amount }
+        calculatedClosingBalance = calculated
+        if calculated != closing {
+            issues.append(Self.balanceIssue)
+        }
+    }
     public internal(set) var detectedCurrency: String?
     public internal(set) var usedOCR = false
+    /// A PDF's comparison with a second reader, when one was run.
+    public internal(set) var secondReading: StatementAgreement?
     public var charges: Decimal { rows.reduce(0) { $0 - min(0, $1.amount) } }
     /// All positive postings, including merchant credits and payments.
     public var payments: Decimal { rows.reduce(0) { $0 + max(0, $1.amount) } }
     public var canImport: Bool { issues.isEmpty && (!rows.isEmpty || (explicitNoActivity && reconcilesPrintedBalances)) }
 
+    /// Try the other card convention on the same extracted rows. Negating their sum
+    /// would also flip entries fixed by a section, transaction type or CR/DR mark.
+    static func reviewingSigns(_ convention: CardAmountConvention, kind: AccountKind?,
+                               read: (CardAmountConvention) throws -> Self) throws -> Self {
+        var first = try read(convention)
+        guard (first.detectedAccountKind ?? kind) == .credit,
+              first.calculatedClosingBalance != nil,
+              first.detectedStatementEnd != nil, !first.rows.isEmpty else { return first }
+        try Task.checkCancellation()
+        let other: CardAmountConvention = convention == .signedLedger ? .chargesPositive : .signedLedger
+        let alternate = try read(other)
+        guard alternate.reconcilesPrintedBalances, first.hasSameSignEvidence(as: alternate) else { return first }
+        if !first.reconcilesPrintedBalances {
+            first.verifiedAlternative = other
+            return first
+        }
+        // If purchases and payments cancel, both conventions can balance.
+        // Only a clearly labelled payment on a row that actually changes sign
+        // distinguishes the two readings. Fixed columns do not vote.
+        var different = false
+        var paymentSigns = Set<Bool>()
+        for (a, b) in zip(first.rows, alternate.rows) where a.amount != b.amount {
+            different = true
+            if CardValues.isCardPayment(CardValues.key(a.merchant)) { paymentSigns.insert(a.amount > 0) }
+        }
+        guard different else { return first }
+        if paymentSigns == [false] {
+            first.verifiedAlternative = other
+            first.notices.append("The payment is shown as a charge. Check the purchase sign.")
+        } else if paymentSigns != [true] {
+            first.notices.append("Both purchase signs give the printed balance. Check which rows are purchases and which are credits.")
+        }
+        return first
+    }
+
+    /// When a sign correction requires a new OCR pass, reject a different reading
+    /// of the account, period, balances or transactions even if its total also matches.
+    func hasSameSignEvidence(as other: Self) -> Bool {
+        guard detectedAccountKind == other.detectedAccountKind, detectedInstitution == other.detectedInstitution,
+              detectedAccountSuffix == other.detectedAccountSuffix, detectedCurrency == other.detectedCurrency,
+              detectedStatementStart == other.detectedStatementStart, detectedStatementEnd == other.detectedStatementEnd,
+              detectedOpeningBalance == other.detectedOpeningBalance, detectedBalance == other.detectedBalance,
+              rows.count == other.rows.count else { return false }
+        return zip(rows, other.rows).allSatisfy { lhs, rhs in
+            lhs.date == rhs.date && lhs.sourceID == rhs.sourceID && lhs.merchant == rhs.merchant &&
+                abs(lhs.amount) == abs(rhs.amount)
+        }
+    }
+
+    /// Printed balances take precedence over payment wording and the ratio of purchases to credits.
+    /// With both balances present, only a successful re-read can justify switching signs.
+    public func suggestedConvention(for kind: AccountKind, reading: CardAmountConvention) -> CardAmountConvention? {
+        guard kind == .credit else { return nil }
+        if detectedOpeningBalance != nil && detectedBalance != nil {
+            return verifiedAlternative == reading ? nil : verifiedAlternative
+        }
+        guard rows.count >= 2 else { return nil }
+        let other: CardAmountConvention = reading == .signedLedger ? .chargesPositive : .signedLedger
+        let payments = rows.filter { row in
+            let words = Set(CardValues.key(row.merchant).split(separator: " "))
+            return words.contains("payment") && (words.contains("thank") || words.contains("autopay") || words.contains("online") ||
+                                                 words.contains("received") || words.contains("mobile"))
+        }
+        if !payments.isEmpty { return payments.allSatisfy { $0.amount < 0 } ? other : nil }
+        return rows.filter { $0.amount > 0 }.count * 4 > rows.count * 3 ? other : nil
+    }
+
     public func snapshot(account: FinancialAccount, closingBalance: Decimal, balanceDate: Date) throws -> LedgerSnapshot {
         guard canImport else { throw ProviderError.invalidStatement(issues.first ?? "No transactions to import.") }
         guard !account.id.isEmpty, !account.name.isEmpty, !account.currency.isEmpty, !closingBalance.isNaN else {
             throw ProviderError.invalidStatement("Choose an account, currency and statement closing balance.")
+        }
+        guard CurrencyPrecision.isExact(closingBalance, currency: account.currency), hasExactAmounts(in: account.currency) else {
+            throw ProviderError.invalidStatement(Self.precisionIssue)
         }
         let calendar = Calendar(identifier: .gregorian)
         if let latest = rows.map(\.date).max(), calendar.startOfDay(for: balanceDate) < calendar.startOfDay(for: latest) {
@@ -108,10 +205,10 @@ public enum CardStatementImporter {
         case "pdf":
             result = try CardPDF.read(data, convention: convention, end: statementEnd, accountKind: accountKind)
         case "xlsx":
-            result = try CardWorkbook.read(data, convention: convention, end: statementEnd)
+            result = try CardWorkbook.read(data, convention: convention, end: statementEnd, accountKind: accountKind)
         case "csv":
             let rows = try CSVImportProvider.rows(ImportValue.statementText(data))
-            result = try CardTable.read(rows, source: "CSV", convention: convention, end: statementEnd)
+            result = try CardTable.review(rows, source: "CSV", convention: convention, end: statementEnd, accountKind: accountKind)
         case "xls":
             throw ProviderError.invalidStatement("Open the legacy .xls file in Numbers or Excel and export an Excel Workbook (.xlsx) or CSV.")
         default:
@@ -126,6 +223,10 @@ public enum CardStatementImporter {
             checked.issues.insert("Choose the statement closing date to determine the year of its postings.", at: 0)
         }
         if !checked.canImport && checked.rows.isEmpty && checked.issues.isEmpty { checked.issues.append("No recognizable transactions were found.") }
+        if let currency = checked.detectedCurrency, CurrencyPrecision.isValid(currency),
+           !checked.hasExactAmounts(in: currency), !checked.issues.contains(CardStatementPreview.precisionIssue) {
+            checked.issues.append(CardStatementPreview.precisionIssue)
+        }
         var sourceIDs = Set<String>()
         for row in checked.rows {
             if let id = row.sourceID, !sourceIDs.insert(id).inserted {
@@ -329,11 +430,22 @@ enum CardValues {
         return convention == .chargesPositive ? -value : value
     }
 
-    static func category(merchant: String, type: String, supplied: String, amount: Decimal) -> String {
+    static func isCardPayment(_ label: String) -> Bool {
+        let words = Set(label.split(separator: " "))
+        guard words.isDisjoint(with: ["reversal", "returned", "reversed", "return", "fee", "failed", "adjustment"]) else { return false }
+        return ["payment received", "payment thank you", "automatic payment", "autopay payment", "online payment",
+                "payment payment", "payment from", "mobile payment", "payment received thank you"].contains {
+            label == $0 || label.hasPrefix($0 + " ")
+        }
+    }
+
+    static func category(merchant: String, type: String, supplied: String, amount: Decimal, accountKind: AccountKind? = nil) -> String {
         let label = key(merchant)
         let type = key(type)
-        if ["payment", "payments", "card payment", "payment received"].contains(type) ||
-            (amount > 0 && ["payment received", "payment thank you", "automatic payment", "autopay payment", "online payment", "payment payment", "payment from", "payment received thank you"].contains(where: { label == $0 || label.hasPrefix($0 + " ") })) {
+        if supplied.isEmpty && amount < 0 && label.hasPrefix("interest charged on ") { return "Interest Charges" }
+        if accountKind != .checking && accountKind != .savings &&
+            (["payment", "payments", "card payment", "payment received"].contains(type) ||
+             (amount > 0 && isCardPayment(label))) {
             return "Credit Card Payment"
         }
         let refund = type.contains("refund") || type == "return" || label.contains("refund") || label.contains("merchandise return")
@@ -345,7 +457,8 @@ enum CardValues {
 }
 
 enum CardTable {
-    static let dates = ["transaction date", "trans date", "date", "posting date", "posted date", "post date", "posted"]
+    static let postedDates = ["posting date", "posted date", "post date", "posted"]
+    static let dates = ["transaction date", "trans date", "date"] + postedDates
     static let merchants = ["merchant", "description", "transaction description", "payee", "name", "memo", "details"]
     static let amounts = ["amount", "transaction amount", "net amount", "amount usd"]
     static let debits = ["debit", "debits", "charge", "charges", "withdrawal", "withdrawals", "purchase", "purchases", "debit amount"]
@@ -419,24 +532,35 @@ enum CardTable {
 
     static func location(source: String, rowIndex: Int) -> String { "\(source) row \(rowIndex + 1)" }
 
+    /// The printed opening and closing balances are a separate logical
+    /// column. They can resolve a transaction's ambiguous mark and vice versa.
+    private static let balanceColumn = -1
+
     /// One decimal mark per money column. A value such as 1.234,56 or 12,5 proves the mark. A column
     /// that only has values like 1.234 borrows the mark from other columns, then `fallback`, then this Mac's region.
     static func decimalMarks(_ rows: ArraySlice<[String]>, columns: [Int: String], source: String,
-                             fallback: Character?, issues: inout [String], notices: inout [String]) -> [Int: Character] {
+                             fallback: Character?, issues: inout [String], notices: inout [String],
+                             balances: [String] = []) -> [Int: Character] {
         var proven: [Int: Set<Character>] = [:], unclear: [Int: String] = [:]
-        for column in columns.keys {
-            for row in rows where row.indices.contains(column) {
-                switch CardValues.evidence(row[column]) {
-                case .mark(let mark): proven[column, default: []].insert(mark)
-                case .ambiguous: unclear[column] = unclear[column] ?? row[column].trimmingCharacters(in: .whitespaces)
-                case .none: break
-                }
+        func observe(_ value: String, column: Int) {
+            switch CardValues.evidence(value) {
+            case .mark(let mark): proven[column, default: []].insert(mark)
+            case .ambiguous: unclear[column] = unclear[column] ?? value.trimmingCharacters(in: .whitespaces)
+            case .none: break
             }
+        }
+        for column in columns.keys {
+            for row in rows where row.indices.contains(column) { observe(row[column], column: column) }
+        }
+        var labels = columns
+        if !balances.isEmpty {
+            labels[balanceColumn] = "balance"
+            for value in balances { observe(value, column: balanceColumn) }
         }
         let shared = Set(proven.values.joined())
         let borrowed = (shared.count == 1 ? shared.first : nil) ?? fallback
         var marks: [Int: Character] = [:]
-        for (column, name) in columns.sorted(by: { $0.key < $1.key }) {
+        for (column, name) in labels.sorted(by: { $0.key < $1.key }) {
             let found = proven[column] ?? []
             if found.count == 1 { marks[column] = found.first; continue }
             if found.isEmpty, let borrowed { marks[column] = borrowed; continue }
@@ -451,18 +575,43 @@ enum CardTable {
         return marks
     }
 
+    static func review(_ table: [[String]], source: String, convention: CardAmountConvention, end: Date?,
+                       accountKind: AccountKind?, excelEpoch: Date? = nil) throws -> CardStatementPreview {
+        try CardStatementPreview.reviewingSigns(convention, kind: accountKind) { sign in
+            try read(table, source: source, convention: sign, end: end, excelEpoch: excelEpoch, accountKind: accountKind)
+        }
+    }
+
     /// `dateOrder` and `decimal` come from a whole document when the table is one part of it.
     static func read(_ table: [[String]], source: String, convention: CardAmountConvention, end: Date?,
                      excelEpoch: Date? = nil, section: String? = nil, accountKind: AccountKind? = nil,
-                     dateOrder: DateOrder? = nil, decimal: Character? = nil) throws -> CardStatementPreview {
+                     dateOrder: DateOrder? = nil, decimal: Character? = nil, headerless: Bool = false) throws -> CardStatementPreview {
         var result = CardStatementPreview()
         guard let header = table.firstIndex(where: isHeader) else {
-            result.issues.append("\(source): expected date, merchant or description, and amount or debit/credit columns.")
-            return result
+            guard !headerless, let labelled = unlabelled(table, end: end ?? Date()) else {
+                result.issues.append("\(source): expected date, merchant or description, and amount or debit/credit columns. If the file has no column headers, add a first row that names them.")
+                return result
+            }
+            var read = try read([labelled.header] + table, source: source, convention: convention, end: end, excelEpoch: excelEpoch,
+                                section: section, accountKind: accountKind, dateOrder: dateOrder, decimal: decimal, headerless: true)
+            read.notices.insert("\(source): the file has no column headers. Stashed took column \(labelled.date + 1) as the date, column \(labelled.amount + 1) as the amount and column \(labelled.description + 1) as the description; check the rows.", at: 0)
+            return read
         }
         let keys = table[header].map(column)
         func index(_ names: [String]) -> Int? { names.compactMap { keys.firstIndex(of: $0) }.first }
-        let dateIndex = index(dates)!, merchantIndexes = merchants.compactMap { keys.firstIndex(of: $0) }
+        let preamble = table[..<header]
+        let headerLines = preamble.map { $0.filter { !$0.isEmpty }.joined(separator: " ") }
+        for line in headerLines { result.readIdentity(line) }
+        let statementKind = result.detectedAccountKind ?? accountKind
+        let depositAccount = statementKind == .checking || statementKind == .savings
+        let periods = headerLines.compactMap(CardPDF.Format.periodText)
+        let posted = index(postedDates)
+        // Preserve the existing purchase-date semantics for a plain transaction download.
+        // A statement window applies to posting dates, including at year boundaries.
+        let usePosted = !periods.isEmpty || preamble.contains { row in
+            row.first.map { balanceLine($0) != nil } ?? false
+        }
+        let dateIndex = (usePosted ? posted : nil) ?? index(dates)!, merchantIndexes = merchants.compactMap { keys.firstIndex(of: $0) }
         let debitIndex = index(debits), creditIndex = index(credits), amountIndex = index(amounts)
         let category = index(["category", "transaction category"]), id = index(["id", "transaction id", "reference number", "reference id", "fitid"])
         let type = index(["type", "transaction type", "debit credit", "credit debit"]), currency = index(["currency", "currency code"])
@@ -478,10 +627,16 @@ enum CardTable {
         if let dateOrder { order = dateOrder } else {
             let columns = keys.indices.filter { dates.contains(keys[$0]) || keys[$0] == "value date" }
             let values = body.flatMap { row in columns.compactMap { row.indices.contains($0) ? row[$0].trimmingCharacters(in: .whitespaces) : nil } }
-            let decision = DateOrder.decide(values, source: source) { candidate in
-                guard let end else { return true }
-                let last = ImportValue.dayString(end)
-                return values.allSatisfy { CardValues.date($0, end: end, order: candidate).map { ImportValue.dayString($0) <= last } ?? true }
+            let labels = periods.flatMap { [$0.start, $0.end].compactMap { $0 } }
+            let decision = DateOrder.decide(values + labels, source: source) { candidate in
+                let windows = headerLines.compactMap { CardPDF.Format.periodDays($0, anchor: anchor, order: candidate) }
+                guard let last = windows.first?.end ?? end else { return true }
+                let start = windows.compactMap(\.start).first
+                return body.allSatisfy { row in
+                    guard row.indices.contains(dateIndex),
+                          let day = CardValues.date(row[dateIndex], end: last, order: candidate) else { return true }
+                    return day <= last && start.map { day >= $0 } != false
+                }
             }
             order = decision.order
             if let issue = decision.issue { result.issues.append(issue) }
@@ -489,26 +644,53 @@ enum CardTable {
         }
         var money: [Int: String] = [:]
         for column in [amountIndex, debitIndex, creditIndex].compactMap({ $0 }) { money[column] = table[header][column].trimmingCharacters(in: .whitespaces) }
+        let balances = preamble.compactMap { row -> String? in
+            let cells = row.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            guard cells.count >= 2, balanceLine(cells[0]) != nil else { return nil }
+            return cells.last
+        }
         let marks = decimalMarks(body, columns: money, source: source, fallback: decimal,
-                                 issues: &result.issues, notices: &result.notices)
+                                 issues: &result.issues, notices: &result.notices, balances: balances)
         // Pre-header titles and account metadata are common. Potential unlabelled postings must be reviewed.
         for i in 0..<header where table[i].contains(where: { (CardValues.date($0, end: anchor) ?? CardValues.date($0, end: anchor, order: .dayFirst)) != nil }) &&
             table[i].contains(where: { CardValues.amount($0, convention: convention) != nil }) {
             result.issues.append("\(source) row \(i+1): possible transaction before the column headers.")
+        }
+        summary(preamble, kind: statementKind, order: order, anchor: anchor, decimal: marks[balanceColumn], into: &result)
+        for line in headerLines {
+            if let period = CardPDF.Format.periodDays(line, anchor: anchor, order: order) {
+                if let end = result.detectedStatementEnd, end != period.end {
+                    result.issues.append("Conflicting statement dates.")
+                } else {
+                    result.detectedStatementEnd = period.end
+                    if let start = period.start {
+                        if start > period.end || result.detectedStatementStart.map({ $0 != start }) == true {
+                            result.issues.append("Conflicting statement periods.")
+                        } else { result.detectedStatementStart = start }
+                    }
+                }
+            }
         }
         for i in table.indices where i > header {
             if i.isMultiple(of: 128) { try Task.checkCancellation() }
             let row = table[i].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             func field(_ index: Int?) -> String { guard let index, row.indices.contains(index) else { return "" }; return row[index] }
             if row.allSatisfy(\.isEmpty) || row.map(column) == keys { continue }
-            let location = location(source: source, rowIndex: i)
-            if end == nil && CardValues.yearless(field(dateIndex)) {
+            let location = location(source: source, rowIndex: headerless ? i - 1 : i)
+            // A bank's own balance line inside the table is not a posting.
+            if field(amountIndex).isEmpty, field(debitIndex).isEmpty, field(creditIndex).isEmpty,
+               balanceLine(merchantIndexes.lazy.map({ field($0) }).first { !$0.isEmpty } ?? "") != nil { continue }
+            if result.detectedStatementEnd == nil && end == nil && CardValues.yearless(field(dateIndex)) {
                 result.requiresStatementEnd = true
                 continue
             }
-            var day = CardValues.date(field(dateIndex), end: anchor, order: order)
+            var day = CardValues.date(field(dateIndex), end: result.detectedStatementEnd ?? anchor, order: order)
             if day == nil, let excelEpoch, let serial = Double(field(dateIndex)), serial.isFinite, serial >= 61, serial < 200_000 {
                 day = Calendar(identifier: .gregorian).date(byAdding: .day, value: Int(serial.rounded(.down)), to: excelEpoch)
+            }
+            if let day, let last = result.detectedStatementEnd, day > last || result.detectedStatementStart.map({ day < $0 }) == true {
+                result.issues.append("\(location): the posting date falls outside the printed statement period.")
+                continue
             }
             // Banks leave the payee blank on fees and interest; the next description column then names the posting.
             let description = merchantIndexes.lazy.map { field($0) }.first { !$0.isEmpty } ?? ""
@@ -523,8 +705,11 @@ enum CardTable {
                 let raw = field(amountIndex).uppercased()
                 let debitType = ["debit", "dr", "d", "purchase", "sale", "charge", "fee", "interest charge",
                                  "s", "soll", "af", "debito", "cargo", "addebito", "dare", "debet"].contains(hint)
-                let creditType = ["credit", "cr", "c", "payment", "refund", "return", "payment received",
-                                  "h", "haben", "bij", "credito", "abono", "accredito", "avere"].contains(hint)
+                // “Payment” is a credit on a card export but can describe an
+                // outgoing bill on checking. Preserve its signed bank amount.
+                let creditType = (!depositAccount && hint == "payment") ||
+                    ["credit", "cr", "c", "refund", "return", "payment received",
+                     "h", "haben", "bij", "credito", "abono", "accredito", "avere"].contains(hint)
                 if raw.hasSuffix("CR") || raw.hasSuffix("DR") {
                     if (value > 0 && debitType) || (value < 0 && creditType) {
                         result.issues.append("\(location): the transaction type conflicts with the printed CR/DR amount.")
@@ -555,13 +740,76 @@ enum CardTable {
                 }
             }
             if kind.isEmpty { kind = section ?? "" }
-            if (accountKind == .checking || accountKind == .savings), kind == "credit" { kind = "deposit" }
+            if depositAccount, kind == "credit" { kind = "deposit" }
             let originalAmount = [debit, credit, field(amountIndex)].filter { !$0.isEmpty }.joined(separator: " / ")
             result.rows.append(CardStatementRow(id: location, date: day, merchant: description, amount: amount,
                 evidence: "\(location) · \(field(dateIndex)) · \(originalAmount)",
-                category: CardValues.category(merchant: description, type: kind, supplied: field(category), amount: amount),
+                category: CardValues.category(merchant: description, type: kind, supplied: field(category),
+                                               amount: amount, accountKind: statementKind),
                 sourceID: field(id).isEmpty ? nil : field(id)))
         }
+        result.checkPrintedBalances()
         return result
+    }
+
+    /// "Beginning balance as of 11/01/2026" is an opening line and "Ending balance" a closing one.
+    static func balanceLine(_ text: String) -> (closing: Bool, date: String?)? {
+        let key = CardValues.key(text)
+        let closing: Bool
+        if ["beginning balance", "opening balance", "previous balance"].contains(where: key.hasPrefix) { closing = false }
+        else if ["ending balance", "closing balance", "new balance", "statement balance"].contains(where: key.hasPrefix) { closing = true }
+        else { return nil }
+        let date = text.range(of: #"\d{1,4}[/.-]\d{1,2}[/.-]\d{2,4}"#, options: .regularExpression).map { String(text[$0]) }
+        return (closing, date)
+    }
+
+    /// A card's unsigned balance is the amount owed. Explicit ledger signs and
+    /// CR/DR marks take precedence, independently of the purchase convention.
+    private static func summary(_ rows: ArraySlice<[String]>, kind: AccountKind?, order: DateOrder, anchor: Date,
+                                decimal: Character?, into result: inout CardStatementPreview) {
+        var opening = Set<Decimal>(), closing = Set<Decimal>(), dates = Set<Date>()
+        for row in rows {
+            let cells = row.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            guard cells.count >= 2, let line = balanceLine(cells[0]), let raw = cells.last else { continue }
+            let unsignedDebt = (kind == .credit || kind == .loan) && !CardPDF.explicitSign(raw)
+            guard let value = CardValues.amount(raw, convention: unsignedDebt ? .chargesPositive : .signedLedger, decimal: decimal) else {
+                result.issues.append("Check the printed balance amount.")
+                continue
+            }
+            if line.closing {
+                closing.insert(value)
+                if let date = line.date, let day = CardValues.date(date, end: anchor, order: order) { dates.insert(day) }
+            } else { opening.insert(value) }
+        }
+        if opening.count > 1 || closing.count > 1 || dates.count > 1 {
+            result.issues.append("Conflicting statement balances or closing dates.")
+        }
+        if opening.count == 1 { result.detectedOpeningBalance = opening.first }
+        if closing.count == 1 { result.detectedBalance = closing.first }
+        if dates.count == 1 { result.detectedStatementEnd = dates.first }
+    }
+
+    /// Column roles for a file with no header row: one column of full dates, one of amounts with cents, and the longest text column.
+    /// Two candidate date or amount columns, such as an amount beside a running balance, are not guessed.
+    private static func unlabelled(_ table: [[String]], end: Date) -> (header: [String], date: Int, amount: Int, description: Int)? {
+        let rows = table.map { $0.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } }.filter { !$0.allSatisfy(\.isEmpty) }
+        guard let width = rows.map(\.count).max(), width >= 3 else { return nil }
+        func cells(_ column: Int) -> [String] { rows.map { $0.indices.contains(column) ? $0[column] : "" } }
+        let dates = (0..<width).filter { column in
+            cells(column).allSatisfy { !CardValues.yearless($0) && (CardValues.date($0, end: end) ?? CardValues.date($0, end: end, order: .dayFirst)) != nil }
+        }
+        let money = (0..<width).filter { column in
+            !dates.contains(column) && cells(column).allSatisfy {
+                $0.range(of: #"^[-+(]?\s*\p{Sc}?\s*[-+]?\d[\d.,' ]*[.,]\d{2}\)?$"#, options: .regularExpression) != nil
+            }
+        }
+        guard dates.count == 1, money.count == 1 else { return nil }
+        let text = (0..<width).filter { $0 != dates[0] && $0 != money[0] }.map { column in
+            (column, cells(column).filter { $0.contains(where: \.isLetter) }.reduce(0) { $0 + $1.count })
+        }
+        guard let description = text.max(by: { $0.1 < $1.1 }), description.1 > 0 else { return nil }
+        var header = Array(repeating: "", count: width)
+        header[dates[0]] = "date"; header[money[0]] = "amount"; header[description.0] = "description"
+        return (header, dates[0], money[0], description.0)
     }
 }
