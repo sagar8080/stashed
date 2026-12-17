@@ -1,58 +1,168 @@
 # Stashed guide
 
-How to build, use and verify Stashed. For what the product is and where it's headed, see the [README](../README.md).
+How to build, use and verify Stashed. For a product overview, see the [README](../README.md).
 
-Stashed is a native, local-first personal finance app for macOS 27 and later. It opens with a fictional November 2026 workspace. Its separate personal workspace stores accounts, posted transactions, balance history, category edits, budgets, goals, and reward rules in a SQLCipher-encrypted database.
+Stashed is a native, local-first personal finance app for macOS 27 and later. Release builds start locked. Debug builds include a fictional workspace. The personal workspace stores accounts, posted transactions, balance history, category edits, budgets, goals, and reward rules in a SQLCipher-encrypted database.
 
 ## Run
 
-Open **Stashed.xcodeproj**, select **Stashed** and **My Mac**, then press **⌘R**. Use Xcode 27 with the macOS 27 SDK or newer. Stashed runs on macOS 27 and later, on Apple silicon. The first build downloads the pinned packages, including MLX for the model helper, which also needs Xcode's Metal Toolchain: run `xcodebuild -downloadComponent MetalToolchain` once. The Run configuration signs the app and its Safari extension locally. The Release configuration uses automatic Apple signing. Select your development team for the app and extension before archiving a hardened build.
+Open **Stashed.xcodeproj**, select **Stashed** and **My Mac**, then press **⌘R**. Use Xcode 27 with the macOS 27 SDK or newer. Stashed runs on macOS 27 and later, on Apple silicon. The first build downloads the pinned packages, including MLX for the model helper, which also needs Xcode's Metal Toolchain: run `xcodebuild -downloadComponent MetalToolchain` once. The Run configuration signs the app and its Safari extension locally. Use the [release runbook](release.md) for the unsigned rehearsal, signing, notarization and draft distribution.
 
-To build a local app for Apple silicon and Intel Macs from the command line, run the following command.
+To build a local development app for Apple silicon from the command line, run the following command.
 
 ```sh
 xcodebuild -project Stashed.xcodeproj -scheme Stashed -configuration Debug \
   -destination 'generic/platform=macOS' -derivedDataPath build/DerivedData \
-  ONLY_ACTIVE_ARCH=NO build
+  ARCHS=arm64 build
 ```
 
-The resulting bundle is `build/DerivedData/Build/Products/Debug/Stashed.app`.
+The resulting bundle is `build/DerivedData/Build/Products/Debug/Stashed.app`. It contains the development workspace and must stay local.
 
-For a hardened Release on your Mac, set `STASHED_TEAM_ID` to the team of your Apple Development certificate and build the app and its embedded components together.
-
-```sh
-xcodebuild -project Stashed.xcodeproj -scheme Stashed -configuration Release \
-  -destination 'generic/platform=macOS' -derivedDataPath build/DerivedData \
-  DEVELOPMENT_TEAM="$STASHED_TEAM_ID" CODE_SIGN_STYLE=Manual \
-  CODE_SIGN_IDENTITY="Apple Development" ONLY_ACTIVE_ARCH=NO build
-```
-
-The hardened app and its embedded components use the same signing identity. After copying the finished bundle, verify its signature and test it from a logged-in macOS desktop.
-
-```sh
-xcrun swift Scripts/verify-release.swift build/Stashed.app
-xcrun swift Scripts/verify-launch.swift build/Stashed.app
-```
-
-The release check validates the signature, Hardened Runtime and allowed entitlements on both architectures for the app, SQLCipher and the Safari extension. The launch test opens a separate instance with sample data, checks for a visible workspace window, and verifies that the instance responds to Quit.
+The default Debug build uses ad hoc signing. A rebuild changes its code identity, so macOS may ask for Keychain access again. For regular use, [configure local Developer ID signing](release.md#personal-installation) and use `Scripts/sign-local.py build` for each update. Keep Keychain access controls in place. See [Apple’s code signing guide](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/).
 
 ## Bring in your data
 
-Choose **Add data** in the workspace toolbar, or drop your statement files into the window.
+Choose **Add data → Plaid** to link checking, savings and credit card accounts. Connect each institution so Stashed can match payments between accounts and show the purchases behind a card bill. Expand the Plaid status in **Overview** to check how far back each account goes and inspect any unmatched transfers.
 
-- **SimpleFIN** opens the Bridge setup page and accepts a single-use token. The app saves the resulting access URL in Keychain. The first synchronization requests up to 89 days of posted history, subject to each institution's availability. Subsequent requests overlap the previous sync by five days to pick up late postings. Long gaps backfill in batches. Settings includes manual sync and disconnect controls. [SimpleFIN protocol](https://www.simplefin.org/protocol.html)
+Statements are optional. They can extend your history, cover an unlinked account or supply another reported balance to check a change. Drop files into the unlocked personal workspace or choose **Add data** and select your statements. Stashed reads the files locally and opens All Time Overview when records are added. You can mix accounts and file formats.
+
+If an account belongs to someone else, expand it in **Accounts** and choose **This account isn’t mine**. Restore it with **Include in my finances**. This keeps the original records. In transaction details, **Purpose** corrects the accounting treatment of an unlinked entry. Choose **Use statement evidence** to remove that correction.
+
+**The import receipt** shows how many files were added, unchanged or left out. Valid documents can finish even when another file is unreadable. Choose **Inspect files** to check an exception, or **Undo import** to remove the newly added batch. A later statement can supply the missing side of a transfer. Stashed then recalculates the affected totals automatically.
+
+- **SimpleFIN** opens the Bridge setup page and accepts a single-use token. The app saves the resulting access URL inside the encrypted ledger, so it can be read only while the workspace is unlocked. The first synchronization requests up to 89 days of posted history, subject to each institution's availability. Subsequent requests overlap the previous sync by five days to pick up late postings. Long gaps backfill in batches. Settings includes manual sync and disconnect controls. [SimpleFIN protocol](https://www.simplefin.org/protocol.html)
+- **Plaid** uses a bank helper bundled with Stashed. You supply your own [client ID and secret](https://dashboard.plaid.com/developers/keys). The helper requests Transactions only. Stashed can read US account information, cached balances and posted activity. It has no operation for sending money or changing a bank account. See the [security review](plaid-security.md) for limits on local deployments.
+  - **Set up.** Unlock Personal, open **Add Data → Plaid**, then select the environment before entering your keys in the two masked fields. Stashed manages encryption and the connection to Plaid. Bank login takes place in your browser. Keep developer credentials out of imports, shell commands, chat and screenshots.
+  - **Sandbox.** Enter the Sandbox secret, choose **Open Sandbox Link** and use a [fictional institution and test credentials](https://plaid.com/docs/sandbox/test-credentials/). Return to Stashed and choose **I’ve finished**. Test data stays in a separate memory-only preview. Choose **End test** to remove the link before leaving. Locking clears the local preview and closes the helper session. It cannot revoke the remote test connection.
+  - **Personal (Production).** Use the Production or Trial secret. Choose **Continue to Plaid**, authenticate on your Mac, approve the accounts in your browser and return to **I’ve finished**. The first sync runs on approval. Choose **Link another institution** to reuse the saved credentials. Each bank has an independent cursor and history status. Pending authorizations stay out of totals. Stashed requests up to 730 days of history, subject to availability. Earlier statements can fill gaps.
+  - **Matching.** Stashed looks for matching institution, type, currency and account suffix supported by posted activity or balance evidence. If it asks for a destination, select the existing account that holds those statements. Choose **Create a new account** only for a separate account. Repeated reports of one posting share a ledger row. Ambiguous postings or contradictions with a verified interval pause that bank’s update. Compare the original statement and review the account or import before retrying. Other banks can continue.
+  - **Pending imports.** Under **Settings → Plaid updates while unlocked**, the default **Finish pending imports** checks an approved link up to four times for unfinished history or category updates. A lock cancels the timer. Unlock resumes any remaining checks. If you previously turned off automatic reads, **Manual only** stays selected. Choose **Finish imports and refresh periodically** to also update completed links. For a bank that needs attention, open **Manage Plaid connections** and choose **Sync** to retry or resolve the account match.
+  - **Missing deposit.** Press **⌘R** to check the existing feed. Under **Add data → Plaid**, compare the last bank check with the last Stashed sync. Use **Find a missing deposit** to look up the account and posting date. An optional amount narrows the search. Verification can recover a uniquely identified posting.
+  - **Request bank refresh** is separate. Only confirm the free Trial if the connected team is currently on that plan. Other plans can incur a charge. With automatic checks enabled, Stashed checks the feed again after 30 seconds for delayed entries. It never automatically repeats the refresh request.
+  - **Managing links.** Open **Settings → Manage Plaid connections** to sync, rotate a secret with **Update credentials**, or disconnect. The replacement secret must match the original client ID. Disconnect before erasing the workspace, replacing it with a backup or moving to a new Mac. Stashed keeps imported history. Removing a link does not restore a [Plaid Trial slot](https://support.plaid.com/hc/en-us/articles/39994173227159-What-is-the-Plaid-Trial-plan).
+  - **Upgrading from direct Plaid.** Earlier direct links remain inactive. Revoke each old link through your Plaid account before selecting **Remove old credentials** and connecting through the built-in helper. Review prior Sandbox imports before trusting totals. Earlier builds did not reliably distinguish Sandbox from Personal records, so Stashed leaves existing entries intact. Old backup files may still contain the previous credentials.
 - **Statement** accepts PDF, CSV, Excel workbooks (`.xlsx`), OFX and OFX-based QFX up to 64 MiB per file. Stashed asks you to unlock your personal workspace before reading a statement. PDF tables are read locally, with on-device OCR for scanned pages. Workbook expansion, PDF rendering and import rows have additional limits. For an older Excel `.xls` file, export a copy as `.xlsx` or CSV. Excel imports expect a single populated transaction sheet. Imports read day-first and month-first dates, written month names, comma or point decimals, currency symbols and column headers in English, German, French, Spanish, Italian, Dutch and Portuguese. When a file leaves the date order or decimal mark ambiguous, Stashed follows your Mac's region and says so in the review.
-- **Review and post** shows the transactions and their signed amounts. Use the purchase-sign control for exports with a single amount column. Separate debit/credit columns carry their own direction. Confirm the destination account, closing date and signed balance. Credit card debt is negative. PDF imports can prefill these from the statement. The importer flags unreadable postings and conflicting printed totals for review. Reuse the same account for later statements.
+- **Review first** is optional. Select it before choosing files to inspect a statement manually. The preview shows the transactions and their signed amounts. Use the purchase-sign control for exports with a single amount column. Separate debit/credit columns carry their own direction. Confirm the destination account, closing date and signed balance. Credit card debt is negative. PDF imports can prefill these from the statement. The importer flags unreadable postings and conflicting printed totals for review. Reuse the same account for later statements.
 - **Manual** records an asset or liability with its observed balance. Enter debt as a negative amount.
+
+### What to include for a complete picture
+
+Pick a reporting period and cover the same dates for every account. Include the closing statement immediately before the period where available, so the first month has a starting balance. Use one Stashed account per real account across imports.
+
+| What you want to understand | Records to include |
+| --- | --- |
+| Spending and refunds | Every checking account and credit card, including closed cards used during the period. Card purchases explain what you bought. The checking payment and card credit settle the balance. |
+| Savings | All savings accounts, including high-yield savings accounts, and linked cash accounts. Include interest credits and fees as separate postings. |
+| Other cash movements | Payment apps that hold a balance, cash you track separately, and transfers to or from brokerage accounts. Check whether a wallet simply mirrors a purchase already shown on a card. |
+| Net worth | Dated balances for checking, savings, investments, retirement accounts and any other assets you track, plus outstanding balances for credit cards, mortgages and other loans. Use negative balances for debt. Compare assets and liabilities on the same date in each currency. |
+
+Open **Overview** and choose **Review transfers** to look for missing sides of payments. Under **Balance check**, choose **Show accounts** to compare coverage dates and unexplained changes. Matching both sides of a transfer prevents double counting. A zero difference verifies the recorded change for the accounts shown. It cannot establish whether an entire account is missing. Investment values can also change between statements without a cash transaction.
+
+### How Stashed identifies an account
+
+OFX and QFX use the institution and account identifiers supplied by the bank. For PDFs and spreadsheets, automatic posting requires a recognizable institution, account type, last four digits, currency, closing date and reconciled opening and closing amounts. A subsequent masked statement also needs evidence such as a matching balance on a shared date. A matching filename or four digits alone is insufficient.
+
+If a document lacks this information, select **Inspect files**. You can also use **Review first** before choosing the file.
+
+In review, choose an existing account or create one with its name, bank, type and last four digits. Stashed blocks a PDF if its printed account ending differs from the one recorded for that account.
+
+### When the balances differ
+
+Stashed adds the signed transactions to the opening balance and compares the result with the printed closing balance. For cards, debt is negative and a credit in your favour is positive. When both balances and the closing date are present, Stashed can try the opposite purchase sign. It switches only if the rows reconcile exactly. Separate debit and credit columns and explicit CR or DR marks keep their direction. A sign you choose manually stays in effect.
+
+When a readable statement has a balance difference, automatic import saves it under **Needs review** and continues with the other files. In **Review first**, choose **Import for review**. For a PDF, **Try table layout** can also read the page images on this Mac. A file with unreadable pages, conflicting account identities or incomplete rows still needs a corrected source.
+
+Open **Needs review** in the sidebar or choose **Resolve** on the import receipt. The signed amount under **Still needed** is the printed closing balance minus the calculated balance. A positive difference means the recorded activity is too low. Check for omitted deposits, repeated purchases and reversed signs. A negative difference means the activity is too high. Check for fees, missing purchases and repeated credits.
+
+Choose the destination account. Edit incorrect entries, remove duplicates or add a missing transaction from the original statement. **Save row edits** keeps unfinished changes across locks. **Post to ledger** checks the dates, account and available balances again. Stashed never inserts a balancing transaction. Drafts stay outside reports and net worth until posted. **Discard draft** removes only the pending import.
+
+The encrypted workspace stores structured draft rows and account details without retaining the original document or its path. Keep the original statement for comparison.
+
+### Overlapping statements
+
+In manual review, the preview says how many of the file's transactions are already in the ledger and how many are new, and only the new ones are added. A matching posted identifier counts as already recorded. For rows with different identifiers, manual review checks the account, amount, merchant description and dates up to three days apart. Each posted entry can match only one incoming row. A pending authorization cannot hide a posted purchase. Automatic matching across statement formats also checks the reported balances and repeated purchases before reusing identifiers.
+
+Money arriving in a credit card or loan account is treated as a payment or a card credit, never as income. Money in that nothing explains stays uncategorized until you say what it is.
+
+### Categories
+
+Stashed uses [Plaid’s personal finance categories](https://plaid.com/docs/transactions/pfc-migration/) for bank activity. Detailed codes take precedence over guesses based on merchant names. Your edits, splits and rules take priority. When a linked posting already has a category on an independent statement, Stashed preserves it. The next sync refreshes available history for older links without importing the same charges again.
+
+An **Unclassified purchase** counts as spending even when its exact purpose is unknown. If a local model is available, Stashed asks it about eligible expenses using a cleaned merchant name and an amount range. The model can choose an ordinary expense category. It cannot change amounts, turn spending into income or declare a transfer. Stashed applies high-confidence estimates when the evidence agrees and identifies the model in transaction detail. You can correct these estimates or disable future estimates under **Settings → Categorize unclassified Plaid purchases on this Mac**. Ambiguous entries stay available for review.
+
+**Other** represents entries carrying that category. **N more** combines smaller named categories for display. Choose **Show all** to see them individually. **Others – Personal** is a merchant privacy label and has no effect on spending categories.
+
+### Private merchant names
+
+Open a transaction and enable **Private merchant**, or enter its billing name under **Settings → Privacy** before importing. Stashed masks matching past and future names and notes. To show a name again, open a matching transaction, turn off **Private merchant** and confirm. Different billing descriptors may need separate selections. When a charge appears under a shared processor, the setting can cover several purchases billed under that same name.
+
+The original stays in the encrypted ledger for reconciliation. This setting cannot change the bank statement, earlier exports or information already shared. Check free-form notes and saved questions for nicknames before sharing your screen.
+
+**Activity ▸ Categories** lists every category under its group, such as Coffee and Groceries under Food. Add a category and choose or name its group, rename one, merge two by renaming one to the other's name, move one to another group, or delete one of your own that nothing uses. A budget named for a group covers every category in it. **Plan ▸ Budgets** lists this month's spending that no budget covers, by category, and a budget on one category offers **Cover all of** its group, which also absorbs any narrower budgets inside that group so nothing is counted twice.
+
+### Bring older transactions up to the current categories
+
+Transactions keep the category they were imported with. When the merchant list has grown since, **Activity ▸ Categories** shows how many stored transactions it would now read more specifically, with each move and its count, such as 214 from Dining to Coffee. **Update** applies them. Only categories an earlier version of the list assigned are touched: a category your bank's file supplied, one you set yourself, and your rules stay as they are. Money in that was labelled income only because nothing explained it becomes uncategorized.
+
+**Hide from pickers** in a category's menu puts it away without changing any transaction that uses it. Hidden categories sit in their own section at the bottom, each with **Show**.
+
+### Merge two accounts that are one
+
+If an import and a bank connection remain separate after matching, check for duplicate accounts. **Today ▸ Accounts** lists pairs that look like one under **Possibly the same account**: same type and currency, and the same last four digits, the same balance on the same day, or the same name. **Merge** shows what would move and what the two already share before anything changes; **Not the same** stops the suggestion. Any account's detail also offers **Merge with another account**.
+
+The connected account is always the one kept, since the bank would report it again otherwise. Transactions only the other account had move across with their edits and splits; transactions both had are kept once. Recorded balances, rules and import history move too. A merge cannot be undone.
+
+After a merge, statements for that account are imported into the kept account, and a bank sync leaves out any new transaction a statement already supplied.
+
+### Charts
+
+Start on **Pulse** for net worth, spending, cash flow and upcoming payments. Open **Spending** to inspect a category or **Cash flow** to trace the branches of the Sankey diagram. Use the four tabs at the top of **Insights** to answer different questions.
+
+- **Momentum** compares monthly figures with a rolling average. The gauge shows budget use and the treemap shows the spending mix.
+- **Drivers** explains a change using a waterfall and merchant comparisons. Each bubble represents a category. Its position shows how often you bought something and the average cost. Area represents gross purchases, excluding housing.
+- **Timing** shows individual purchases and daily totals. Select a day or test how changing daily spending would affect the forecast.
+- **Scenarios** compares hypothetical growth paths. Change the time horizon and monthly contribution to see how much comes from deposits and how much depends on the assumed return.
+
+**Opportunities** previews possible monthly spending cuts. **Goals** shows how extra contributions change a target date. **Investments** uses hypothetical rates to illustrate long-term outcomes. These controls do not place trades or move money.
+
+The following screens are under **More tools**. The section name comes first.
+
+- **Overview** starts with All Time. **Income & spending** shows earnings and categories after refunds. The difference only covers classified entries. **Money movement** shows how much moved from each account on the left to each destination on the right. Select an account to filter the list, then select a transfer to inspect its postings. Each linked route counts once on its departure date. A transfer in transit appears separately from reported balances.
+- **Transactions** lets you correct the financial purpose separately from the category of an unpaired entry. Choose **Use statement evidence** to remove a purpose override. Unresolved amounts affect their account balance check while remaining separate from earnings and expenses.
+
+- **Today** shows the month under the forecast: spending pace against the month before, a calendar shaded by each day's spending, income stepping down through its categories to what is left, each category against its usual month, six months of income and spending, the bills and pay due in the next 30 days, and the findings worth acting on.
+- **Today ▸ Overview ▸ Monthly** draws the pace, calendar, category and six-month charts for the selected month. Select a calendar day to see its purchases and refunds. A return arrow marks days when refunds exceed purchases. Days after the end of the records are unavailable.
+- In **Activity ▸ Transactions**, open **Spending breakdown** to compare spending day by day and see the category shares. Choose a category to see its transactions. Choose **Everything else** to expand the remaining categories. The headline includes excess refunds, which are shown separately from the shares.
+- **Plan ▸ Insights** shows each category over six months beside its own usual level, the merchants that took the most, and the days of the week money goes out on.
+- **Plan ▸ Budgets** draws each budget's spending against its limit and last month, and ranks the spending no budget covers.
+- **Today ▸ Accounts** splits what you own by account and draws each account's balance over six months.
+- **Recurring** shows how much of the month's income the expected payments take, split by category.
+
+### What the totals rest on
+
+Today and Overview show a panel when the ledger has something it cannot vouch for: a period between two recorded balances whose transactions do not add up to the change, pairs that look like one transaction imported twice, likely transfers waiting for a yes or no, transactions with no category, and months with no transactions between months that have them. **Show detail** lists them by account, and a likely duplicate can be hidden from there, or all of them at once with **Hide all**. Hidden transactions leave every total but stay in the ledger.
+
+### Start over
+
+**Settings ▸ Recovery and backup ▸ Erase Personal Workspace** deletes the ledger and its keys from this Mac after a confirmation. It cannot be undone. Backups you exported are separate files and still open with their recovery key. Opening the personal workspace afterwards starts an empty one and shows a new recovery key.
+
+### Remove an import
+
+**Today ▸ Accounts** lists every statement import and bank sync under **Imports**. **Remove** takes out the transactions only that import brought in, with any edits to them; transactions another import also reported stay. Import the file again to bring them back.
 
 ### Import several years of PDF statements
 
-1. Unlock your personal workspace and press **⌘I**. Choose the monthly PDFs or drag them into Stashed together. Each PDF should contain one statement for one account.
-2. Review the first file’s transactions, destination account, closing date and signed balance. For files from the same account, select **Use this account for the remaining files**. **Import and continue** posts the current file.
-3. For eligible files, **Import matching PDFs** lets you confirm the destination for the batch. Stashed checks each PDF’s printed account suffix, account type, currency and closing date, and reconciles the postings against the printed opening and closing balances. A scan, a mismatch or missing evidence pauses automatic import for review. You can skip a file and return to it from the summary.
-4. Choose **View history** to explore the posted records. Reimporting the same statement into the same account reconciles existing postings. The file list is cleared when you close the sheet or lock the workspace; posted transactions stay in the encrypted ledger.
+1. Unlock your personal workspace and press **⌘I**. Choose the monthly PDFs or drag them into Stashed together. Include one statement for one account per PDF.
+2. Watch the file count while the readers work. Open **History** after the batch finishes. A repeated file with unchanged content adds no new postings.
+3. If you prefer to check each destination, enable **Review first** before choosing files. The manual workflow also offers **Import matching PDFs** for a group of reconciled native PDFs belonging to one confirmed account.
 
 Stashed reads common bank and card layouts, including supported debit, credit and running-balance columns. PDF section headings and on-device text recognition still expect English. An unreadable or ambiguous PDF may require the bank’s CSV or Excel export. For a password-protected PDF, unlock and export a readable copy locally before importing it.
+
+### Two readings of every PDF
+
+When the default reader produces rows it can import, Stashed reads the same PDF a second time on this Mac from the page images, with Apple Vision's table recognition, and compares the two. A posting counts as confirmed when both readings give it the same day and amount. The review says when the readings agree, or lists each row where they differ: a different amount, a different day, or a posting only one of them found. The second reading never changes the rows; they always come from the default reader.
+
+Automatic intake sets aside a document when the two readings disagree. In manual review you can inspect and resolve the difference. Image recognition can drop a minus sign or misread a digit, so when the rows reconcile to the printed balances the difference is usually in the image reading. A difference in a posting's day or the closing date is one the balances cannot settle, so it pauses **Import matching PDFs** for that file. When the page images cannot be read with confidence, the review says a second reading was not possible. CSV, Excel, OFX and QFX files are not read twice.
 
 ### Read a difficult PDF
 
@@ -62,7 +172,7 @@ For a second reading, use **PDF reader → Show Docling converter and guide in F
 
 Check money in, money out, the account and the closing balance before posting. When the PDF includes opening and closing balances, the review tells you whether the extracted amounts reconcile. Both table readers require individual review. Posted transactions appear in the ledger and History, including statements from earlier years.
 
-A CSV can contain the following columns, separated by commas, semicolons or tabs. Dates can be YYYY-MM-DD, M/D/YYYY, D/M/YYYY or written out, such as 3 Nov 2026. The parser accepts **description** as an alternative to **merchant**.
+A CSV can contain the following columns, separated by commas, semicolons or tabs. Dates can be YYYY-MM-DD, M/D/YYYY, D/M/YYYY or written out, such as 3 Nov 2026. The parser accepts **description** as an alternative to **merchant**. A file with no header row is read when exactly one column holds full dates and exactly one holds amounts with cents; the review says which columns Stashed chose. When a download prints its beginning and ending balances above the table, Stashed prefills them and stops the import if the transactions do not add up to the ending balance.
 
 ```csv
 date,merchant,amount,category,id
@@ -70,32 +180,61 @@ date,merchant,amount,category,id
 2026-11-03,Example Market,-54.27,Groceries,tx-1103
 ```
 
-Import each real account through one source to keep the ledger consistent. Account and transaction identifiers are scoped to their source. Use the workspace switcher at the top of the sidebar to return to the fictional ledger. Changes there last for the current app session.
+Import each real account through one source to keep the ledger consistent. Account and transaction identifiers are scoped to their source. In Debug builds, use the workspace switcher to return to the fictional ledger. Changes there last for the current app session.
 
 ## Use the ledger
 
-- **Overview** traces income into spending and savings. Select a ribbon or its label to inspect a category, then choose **See transactions** to open its ledger entries. Savings and drawdown open the underlying cash-flow entries. Refund credits and income reversals have distinct flows when they affect the period.
-- **Balance movement** compares six months of opening and closing net worth with the range of reported daily closes. Select a month, then choose a date or scrub its daily chart to inspect the activity. Personal balances come from dated account reports. Missing observations and carried-forward values are identified in the daily detail.
-- Use the month title or arrows to browse history. The currency picker keeps amounts in their original currency. The **Overview sections** menu jumps to cash flow, balance movement or the ledger.
-- **History** plots one, three or five years ending at the latest observed record. Use **Through** to explore an older archive. **Cash flow** compares income with spending, **Spending** shows monthly costs after categorized refunds, and **Balances** shows reported amounts. Choose a month for its dollar amounts, largest spending changes and underlying ledger entries. The coverage grid distinguishes posted transactions, balance-only months and months with no records.
+**Pulse** opens first. Use the sidebar to switch between **Insights**, **Spending**, **Cash flow**, **Investments**, **Goals**, **Opportunities** and **Ask Stashed**. Press **⌘K** to ask a question. The eye button hides the dashboard figures for screen sharing. Lock the workspace when you leave the Mac.
+
+**More tools** groups the detailed screens under Today, Activity, Plan and Recurring. For example, choose **Overview** in the Today section to explore all recorded activity or **Transactions** in Activity to inspect individual entries. The Navigate menu also opens these tools.
+
+- **Today** shows what one cash account can spend before its next pay. It subtracts bills due before payday, goal contributions and your cushion from the balance. Editing a cushion affects the selected account only. Existing shared cushions remain the default until you change them for that account. A deposit expected today appears in the forecast and becomes spendable when posted. Each goal reserves a share of its monthly contribution for the days before payday, using the actual number of days in each month. Beside it, a chart follows the balance for the last two weeks and the next 30, 60 or 90 days, with the range implied by usual spending. Select a date or use the previous and next day buttons to inspect the estimated closing range and expected payments. **Lowest** returns to the lowest end of that range. **Try a change** shows where the balance would go after a purchase today without changing the ledger. When an account's records end before today, as after importing a statement, Today carries the balance forward for up to 45 days: it applies the pay and bills expected since and the higher end of usual spending, marks the figures with a tilde and says which day the records end. Bills that fell on days without records are not reported as late. The budgets using the largest share of their limits appear first. Choose one to open its monthly details. Review items and payments due before payday come next. Every figure is worked out on the Mac.
+- **Overview** opens in **All Time**. The date range covers the first and last visible posted entries in the selected currency. Net worth uses the latest known balances. When only one account is tracked in the selected currency, Overview shows **Account balance**. Select **Monthly** to narrow the statement and ledger to one month. Select a headline to see the balances or posted transactions behind it. Income includes pay corrections. Spending includes refunds even when a category has more refunds than purchases. The ribbons rank categories by net cost. When more than seven have spending, the first six appear individually and a counted branch holds the rest. Choose **Show all** to expand them. **Other** and **Uncategorized** reflect actual ledger categories. Select a category for its largest merchants, then choose a merchant or the transaction count to open the relevant entries. Net credits show the excess when credits outweigh purchases within a category. Subtract them from **Spent** to reconcile with net spending. Category comparisons include net credits in both months.
+  - **Net savings** is income less spending for a covered period. **Known difference** uses classified entries when evidence is incomplete. **Balance check** also includes transfers and other posted activity. **Net sent** means transfers and card payments out exceeded those in. **Net received** means more came in.
+  - **Review transfers** shows the total sent and received. Linked payments between your accounts have zero net effect when both sides appear in the same currency and period. Select a route to see both postings. Entries without a matching side in this view are grouped by account, direction, category and payment description. Select a group to check the original entries. The other side may be in another period or on an account you haven’t imported.
+  - **Balance check** compares the change in reported balances with posted activity. Choose **Show accounts** to see the dates, amounts and any unexplained differences. Each balance includes postings through its report date. Entries through the first report or after the last are listed separately. If the previous statement closed before the month began, **Balance check** shows earlier postings as a separate amount. They explain the change since that statement and stay out of the current month’s Sankey. A single balance establishes an account’s value but cannot verify a change. Hidden and pending entries stay out of the calculation. Stashed treats HYSA and high-yield savings categories as savings transfers. **To savings** and **From savings** show movements where only one side appears. When both accounts are present, matched transfers have zero net effect. Categorize interest as interest and fees as expenses.
+- **Monthly trends** in All Time compares income with spending for up to twelve months. Switch to **Balances** for the balance trend. **Spending mix** shows the selected currency’s all-time category totals as a donut or pie. Select a category to inspect its entries.
+- **Monthly** includes a six-month balance chart. Select a month, then choose a date on the daily chart to inspect its activity. The **Overview sections** menu jumps to cash flow, balance movement or the ledger.
+- **Net Worth** opens on the latest available balance in the selected range. Switch between assets and liabilities to explore the account mix. Expand **Balance details** for individual amounts.
+- **History** plots one, three or five years. Use **Through** to explore an older period. Choose **Cash flow** or **Spending** to see monthly bars and a three-month rolling average. Compare income with spending under **Months** or switch to **Categories** for a bubble chart. Months with only transfers remain available in the ledger and appear as gaps in cash flow and spending.
+- **Balances** and **Net Worth** distinguish reported amounts from estimates. After a bank finishes supplying its history, Stashed can estimate earlier month-end balances for checking, savings and credit cards by reversing later posted transactions. This includes transfers and hidden postings that affected the bank balance. Estimates stop at the first posted month for each link. Gaps remain when a selected account lacks a usable balance or when the postings between two reports fail to reconcile. Estimates never change the ledger or the balance check.
 - **Review** collects what Stashed isn't sure about: merchants with uncategorized transactions, grouped under a cleaned name, and likely transfers between your accounts. Each merchant shows a suggestion learned on this Mac from how you've categorized before, with the reason ("You put Blue Bottle Coffee in Coffee 3 times") and the bank's own text for each transaction. Accept it, choose another category or leave the merchant uncategorized. **Accept likely** takes every confident suggestion at once, and **Undo** or **⌘Z** reverses the last decision. Accepting a merchant saves a rule when one can be written that changes nothing else, so later imports follow it. The rules Stashed follows are listed at the bottom, with how many transactions each one matches. The learned suggestions are rebuilt in memory each time the ledger opens and are never saved. When history can't place a merchant, the **Ask** button above the list asks a model; see Intelligence below.
 - **Transactions** provides search, filters, sorting and a category inspector. Category edits survive subsequent imports. After you change a transaction's category, Stashed offers to do the same for every transaction from that merchant ("Always put Blue Bottle Coffee in Coffee? 2 other transactions change too") and saves the rule only if you accept. Transfers and credit card payments are excluded from cash flow. Explicitly categorized refunds offset category spending.
-- **Accounts** groups balances by institution and opens each account’s history, recent transactions and next statement import. **Net Worth** charts dated balance reports. Select a month to inspect its balance sheet and jump into the ledger. **Recurring** builds a calendar of expected payments and shows the past charges supporting each estimate.
-- **Budgets** compares monthly limits with posted spending after refunds. Open a category to see the transactions behind the total. **Savings** records contributions, tracks funded amounts and projects goal dates from fixed monthly contributions.
+- **Accounts** groups balances by institution and opens each account’s history, recent transactions and next statement import. **Net Worth** charts dated balance reports. Select a month to inspect its balance sheet and jump into the ledger.
+- **Recurring** opens on the month of the next expected payment. Browse the forecast without changing the month selected in the ledger. Select a payment to see the past charges supporting its estimate.
+- **Budgets** compares monthly limits with posted spending after refunds. **Ledger** opens the matching entries, including every covered category for a group. **Move limits** previews both new limits before saving. It applies to every month and preserves the combined total. The source must keep a positive limit that covers its spending for the selected month. Only separate top-level budgets in the same currency qualify. This changes your plan without moving cash. **Savings** records contributions, tracks progress and projects goal dates from fixed monthly contributions. Once you pass halfway, the headline shows what remains to save.
 - **Credit Cards** records the cashback terms of cards you own. Link a reward program to a ledger account to include it in card insights. **Shopping** compares the cashback on a purchase and checks its category budget.
-- **Insights** evaluates deterministic rules locally. The Safari companion passes a purchase amount, category and merchant hostname to the app after a click. [Safari setup](../Extensions/SafariWebExtension/README.md)
+- **Insights** checks spending against three prior months. The first month of records counts only when a posted transaction other than a transfer appears in its first three days. Generic Apple billing descriptions can cover several services, so they do not trigger price increase alerts. The Safari companion passes a purchase amount, category and merchant hostname to the app after a click. [Safari setup](../Extensions/SafariWebExtension/README.md)
 
-**⌘1–⌘8** opens the finance sections. **⌘2** opens Review and **⌘8** opens History. **⌘I** imports statements, **⌘N** opens Add data and **⌘R** syncs a connected account. **⌘,** opens Settings.
+**⌘1** opens Today, **⌘2** Activity, **⌘3** Plan, **⌘4** Recurring and **⌘5** Ask Stashed. In Transactions, **⌘F** focuses search. **⌘I** imports statements, **⌘N** opens Add data and **⌘R** syncs a connected account. **⌘,** opens Settings.
 
 ## Intelligence
 
-Review can ask a model about merchants your history can't place. Its answers are suggestions labelled with the model's name; nothing changes until you accept one. Each merchant is asked about once, and the answers are kept in the encrypted ledger. **Settings › Intelligence** shows which model this Mac uses.
+Stashed always calculates money on the Mac. An assistant cannot post a transaction, change a balance, move money or classify a payment as a transfer. The sample workspace stays offline for model requests.
 
-- **Apple's on-device model** is used when Apple Intelligence is on. Nothing leaves the Mac.
-- **Macs with 24 GB of memory or more** can run an open model. In **Model on this Mac**, download one of the tested models, or choose **Other Model…** for an MLX model from Hugging Face or a folder. Until you choose one, Stashed uses Apple's on-device model.
-- **Macs with less memory** can turn on **Cloud help** with Apple Private Cloud Compute or Claude. It's off by default, and turning it on shows what is and isn't sent.
+**Settings → Intelligence** shows the current routes for suggestions and questions. On every Mac, Stashed starts with your edits, the bank’s specific categories, rules and consistent merchant history. For eligible unclassified Plaid purchases it can use a selected downloaded model, then Apple Intelligence for unanswered merchants when available. Automatic labeling stays local. A high-confidence label is reversible. Other purchases stay in Review.
 
-Before each cloud request, Stashed shows the cleaned merchant names and amount bands it will send, the merchants it keeps on the Mac and why, and the exact request. Uncheck a merchant to keep it on the Mac; it joins the **Never send** list. Money coming in, payments to people, checks, transfers, income, card and loan payments, and names that look like a person's never leave. **Sent to the Cloud…** lists every request as it left.
+- **This Mac** can answer common income and spending questions without AI hardware or a subscription. Apple’s on-device model can help when available and enabled.
+- **Downloaded models** are available with at least 24 GB of memory. Select an installed model or add compatible weights. Stashed checks the model’s memory requirements separately.
+- **ChatGPT** works inside Stashed without a downloaded model. [OpenAI supports eligible Plus and Pro accounts for personal projects running locally](https://developers.openai.com/cookbook/articles/sign-in-with-chatgpt). A connection does not grant Stashed access to your ChatGPT conversations.
+- **Claude** and **Apple Private Cloud Compute** appear only in supported, provisioned builds. The locally signed app has neither capability.
+
+### Connect ChatGPT
+
+1. Unlock your personal workspace. Choose **Change model** in **Ask** or open **Settings → Intelligence**, then choose **Continue with ChatGPT**. Approve plan access in the browser and return to Stashed. Connecting shares no ledger data.
+2. Stashed retrieves the models offered to that account. Choose a model or keep the first option. Select **ChatGPT** for **Ask Stashed**, **Merchant suggestions**, or both. Each has its own consent screen. Both start off.
+3. Ask a question in **Ask**. Review the message in the sharing dialog, then choose **Send** or press **⌘ Return**. **Answer on This Mac** keeps the question local. **Cancel** closes the dialog without sending anything.
+4. **Manage usage** opens [ChatGPT settings](https://chatgpt.com/settings/usage). Requests can use plan allowances or available credits. If a model is unavailable, choose **Refresh models** and check plan access. If you declined the plan permission, choose **Enable plan access**.
+
+**Test a connection.** Under **Ask Stashed → Change model** or **Settings → Intelligence**, choose **Test connection**. Review the example before selecting **Run test**. This uses your selected model and plan to answer one question about an invented grocery purchase. The check has its own records and uses the same response checks as Ask. It logs the example locally and creates no workbook entry.
+
+**If a question fails**, Stashed identifies whether it received an incomplete reply, could not interpret a step, rejected the requested lookup or could not verify the final explanation. If the calculation succeeded, use **Show calculation** to inspect it. **Ask Again** prepares a fresh preview. **Answer on This Mac** starts a local conversation with the question and uses no plan allowance.
+
+**Account privacy.** Stashed opens the system browser and accepts the authorization result on a temporary return address on this Mac. The encrypted workspace keeps your registration, email when provided, model list and a random reference. The login Keychain holds your sign-in tokens. Requests go directly from the Mac to OpenAI. Switching accounts ends the active conversation and resets both ChatGPT permissions. A backup restored on a different Mac needs its own connection.
+
+**Sign out** stops requests, removes local tokens and attempts to end the renewable session. Stashed retains the registration so you can reconnect. If remote sign-out cannot be confirmed, disconnect Stashed in ChatGPT settings. Earlier versions’ developer credentials stay unused. **Remove old credentials** deletes those old Keychain entries.
+
+For **Review**, you can inspect cleaned merchant names, rough amount bands, built-in spending categories and randomized IDs before a request. Uncheck any merchant to add it to **Never send**. Transfers, checks, incoming money and private merchants stay out of the request. Review suggestions have no effect until you apply them. Cloud requests are recorded in **Sent to the Cloud** before dispatch, including attempts that fail. The log retains the latest 200 entries.
 
 Open models run in a sealed helper inside Stashed that has no network access and can't reach your ledger. Stashed downloads only safetensors weights and JSON, Jinja and text configuration files, pinned to one commit; the helper checks every file's SHA-256 before each load and stops when Stashed locks. A model whose weights take more than half your Mac's memory is refused.
 
@@ -112,32 +251,22 @@ Each says why and shows its transactions. **Not a problem** sets it aside.
 
 **New recurring charges** wait in Review until you choose **Confirm** or **Not recurring**. A charge that isn't recurring leaves Recurring, reminders and the payday forecast; Recurring says how many you set aside and can show them again.
 
-**Until payday**, on the current month's Overview, estimates how low each checking or savings account that receives pay may get before the next payday. It takes today's balance, subtracts the bills due first and a normal week's spending from the last 13 weeks, and shows the result as a range. Click a row to see how it was worked out.
+**Until payday**, in All Time and the current month’s Overview, estimates how low each checking or savings account that receives pay may get before the next payday. It takes today's balance, subtracts the bills due first and a normal week's spending from the last 13 weeks, and shows the result as a range. Click a row to see how it was worked out.
 
-**Workbook** is where you ask about your money, in questions such as "How much did I spend on coffee since September?". Open it from the sidebar, press **⌘K** or click **Ask** in the toolbar. The question field sits at the foot of the page.
+### Ask a question
 
-- Each question is kept on its page with its answer and the working behind it: how it was read, a table of the exact figures, bars for a month-by-month breakdown, and the transactions behind it. Pages are saved in your encrypted ledger.
-- **New Page** starts another page, like a sheet in a workbook. Rename or delete a page from the **…** menu beside it, or by right-clicking its tab. Each answer's **…** menu copies or deletes it.
-- An empty page suggests questions built from your own ledger.
-- The model for this Mac only reads the question into a search. The search shows as chips you can change or remove, and the answer follows at once.
-- Stashed runs the search and writes the answer from your ledger, so it stays current as your ledger changes. The model never sees a transaction.
-- With Cloud help, names, email and web addresses and long numbers are removed from the question, and accounts go as aliases. You see the request before it leaves, and it's logged with the rest.
-- Without a model, Ask searches for the words you type.
+Open **Ask Stashed** or press **⌘K**. Ask “Why did my spending change last month?” Then ask “What if we exclude rent?” on the same page. Stashed can also break down income and spending by month, compare merchants or accounts, and identify large or recurring charges. It will ask for clarification or explain a limitation if the records or available tools cannot support the question.
 
-**Answer questions with Claude**, in **Settings › Intelligence**, makes each workbook page a conversation with Claude on any Mac. Claude can compare months, give averages and explain what changed, and you can ask follow-up questions on the same page.
+- Switch between **Change** and the period total, then select a category for recent matching entries. **Sources** shows which accounts and dates support the answer. **View calculation** reveals the underlying figures. Stashed inserts exact amounts from its ledger calculations. Interpretations can be wrong, so check the period, exclusions and evidence.
+- Search saved conversations in **History**. **New chat** starts a separate conversation. Answers are saved in the encrypted workbook. **Ask Again** recalculates from the current records. Locking, changing providers or changing the ledger clears the conversation context. Previous answers remain snapshots.
+- With a cloud provider, review your question before sending it. The opening request also includes today’s date, available months, currency, category labels and account aliases. Remove any identifying details in your text. **Answer on This Mac** starts a local conversation instead.
+- The model can ask for read-only calculations. Tool results include rounded figures, counts, changes, and aliases for merchants, accounts and custom categories. Exact figures, transaction rows and bank credentials stay local. Recent approved questions and lookup results can accompany follow-ups. ChatGPT can receive up to three prior approved turns in active context and request up to four local lookups per question. A single question can use the plan several times.
+- Stashed sets `store` to `false` on [ChatGPT plan requests](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference). Provider terms and account settings still apply. Clearing local history cannot recall requests already sent.
 
-- Claude looks figures up with tools that run on your Mac. They send rounded totals by month, merchants as ids such as "M4 (Dining)" and accounts as "A2 (credit card)". Claude never sees a merchant's name, a date, an exact amount, a balance or an account's name.
-- Stashed writes the exact figures and names into Claude's answer, and shows each lookup underneath as a table of exact figures. A sentence with a figure Stashed didn't supply is left out.
-- Claude's answer keeps the figures from when it answered. **Ask Again**, in the answer's **…** menu, asks it again with your ledger as it is now.
-- You see each question before it's sent, unless you turn that off. **What was sent to Claude**, under each answer, lists every message exactly as it left, and everything is in **Sent to the Cloud…**.
-- It needs the Claude setup below.
+### Optional managed providers for development
 
-### Set up the cloud providers
-
-Both providers need setup before they work in a signed build. Without it, Settings shows them as unavailable. Claude's setup also turns on **Answer questions with Claude**.
-
-- **Apple Private Cloud Compute.** Request the entitlement at [developer.apple.com/private-cloud-compute](https://developer.apple.com/private-cloud-compute), then add it to `Config/Stashed.entitlements` and the provisioning profile.
-- **Claude.** Stashed uses Anthropic's `ClaudeForFoundationModels` with App Attest, so the app holds no API key and needs no server.
+- **Apple Private Cloud Compute.** Request the [managed entitlement](https://developer.apple.com/private-cloud-compute/), then add it to the app and provisioning profile.
+- **Claude.** Stashed uses Anthropic’s [App Attest integration](https://platform.claude.com/docs/en/manage-claude/app-attest) through `ClaudeForFoundationModels`. Usage is billed to the registered developer workspace. [Anthropic restricts Claude.ai subscriptions to its own login flows](https://code.claude.com/docs/en/legal-and-compliance).
   1. Create an app integration in the Claude Console and copy its client ID, which starts with `clid_`.
   2. Build with `STASHED_CLAUDE_CLIENT_ID=clid_…`. The build places it in the app's Info.plist; it identifies the app, not a person, and isn't secret.
   3. Use an explicit App ID with App Attest, and add `com.apple.developer.devicecheck.appattest-environment` to the entitlements and profile.
@@ -146,9 +275,13 @@ Locally signed debug builds can't use either provider, because both entitlements
 
 ## Local storage and background activity
 
-Your personal workspace opens locked. Click **Unlock workspace** and authenticate with macOS. Press **⌘⇧L** to lock immediately. Closing the workspace window, locking the screen, display or system sleep, switching away from the Mac user session, and five minutes without input in Stashed also lock the ledger. Locking clears the displayed accounts, statement preview, selections and purchase details.
+Your personal workspace opens locked. Click **Unlock with Touch ID**. If biometrics are unavailable, choose **Use recovery key** to open an existing workspace with its saved recovery key. Press **⌘⇧L** to lock immediately. Closing the window, locking the screen, display or system sleep, and switching Mac users also lock the ledger. Under **Settings → Privacy**, choose whether to lock after 5, 15 or 30 minutes without input in Stashed. The default is 5 minutes. Locking clears the displayed accounts, statement preview, selections and purchase details.
 
-The sandboxed app stores `Stashed/ledger.sqlite` in its Application Support directory. Its ledger directory and database files are accessible only to the owning user through their Unix permissions. Stashed verifies that SQLCipher encryption and database memory sanitization are active when opening the ledger. Its random 256-bit database key never rests in plain form. A keyring beside the ledger seals one copy for this Mac's Secure Enclave, which asks for Touch ID or your login password, and one for a recovery key you keep away from the Mac. Macs without a Secure Enclave, such as virtual machines, use a wrapping key in the login Keychain instead. The recovery key opens the ledger on a replacement Mac. An encrypted `.stashedbackup` carries only the recovery copy, so restoring one needs the recovery key. The optional SimpleFIN access URL, which carries the bank connection's credentials, is stored inside the encrypted ledger, so it can be read only while the workspace is unlocked; an earlier release's Keychain copy moves in on the next unlock and is deleted. Locking overwrites the ledger key in memory with zeros, and a copied recovery key is cleared from the clipboard after a minute or on lock.
+During an unlocked session, ChatGPT requests can reuse a valid access token for the same sign-in. The renewable session stays in Keychain. Sharing a question still requires your approval. The bank helper can reuse a verified key for read-only updates to the same unchanged vault. Locking the workspace clears the ChatGPT authorization and ends the helper connection. Bank changes use the unlocked session. Recovery key replacement uses the same noninteractive Touch ID context and requires confirmation. A session opened by recovery key alone cannot rotate the recovery key.
+
+If Keychain access fails during a Plaid sync, Stashed pauses automatic checks for the linked banks sharing that vault. Choose **Resume sync** or **Synchronize Accounts** (⌘R) to retry. The first check may open a macOS Keychain password prompt for StashedBankHelper. Enter your Mac password only in the system dialog. Cancelling ends the attempt for all linked banks. A successful retry resumes eligible updates. Your previous automatic sync setting stays in effect.
+
+The sandboxed app stores `Stashed/ledger.sqlite` in its Application Support directory. Its ledger directory and database files are accessible only to the owning user through their Unix permissions. Stashed verifies that SQLCipher encryption and database memory sanitization are active when opening the ledger. Its random 256-bit database key never rests in plain form. A keyring beside the ledger seals one copy for this Mac's Secure Enclave, which uses the authenticated unlock context, and one for a recovery key you keep away from the Mac. Macs without a Secure Enclave, such as virtual machines, use a wrapping key in the login Keychain instead. The recovery key opens the ledger on a replacement Mac. An encrypted `.stashedbackup` carries only the recovery copy, so restoring one needs the recovery key. The encrypted ledger stores the optional SimpleFIN access URL. For Plaid it stores opaque local references, synchronization state and financial records. Developer secrets and bank tokens stay in the bank helper’s encrypted vault, outside exported workspaces. Existing private relay profiles retain their original address and store the relay password separately in Keychain. New backups exclude the legacy direct Plaid credential setting. Locking overwrites the ledger key in memory with zeros, and a copied recovery key is cleared from the clipboard after a minute or on lock.
 
 Net worth is hidden in the menu bar by default. Enable it in Settings while your personal workspace is unlocked. Optional payment reminders show a due day and generic text. Multiple payments due the same day share one reminder. Turning reminders off clears Stashed’s pending and delivered payment notifications.
 
@@ -156,25 +289,29 @@ Automatic sync checks on launch, activation and while the process is running, wi
 
 ## Project
 
+[ADR 0001](adr/0001-economic-ledger.md) describes how FinanceCore distinguishes earnings, spending, transfers and changes in wealth. The [implementation plan](adr/0001-rollout.md) lists the migration steps and release checks.
+
 | Local Swift package | Responsibility |
 | --- | --- |
 | FinanceCore | Ledger models, Decimal calculations, recurring dates, budgeting and goal projections |
 | FinanceStorage | GRDB migrations, transactional reconciliation, encrypted settings and balance history |
-| FinanceIntegrations | SimpleFIN, reviewed CSV/XLSX/PDF statements, OFX/QFX, manual accounts and an optional Plaid transport adapter |
-| FinanceIntelligence | Local insight rules, card rewards, purchase comparisons, the personal categorizer, the privacy gate, model categorizing, possible problems, the payday forecast, reading questions, and the tools Claude answers with and the tables they keep on the Mac |
-| FinanceCloud | The Private Cloud Compute and Claude engines, including Claude for questions |
+| FinanceIntegrations | SimpleFIN, reviewed CSV/XLSX/PDF statements, OFX/QFX, manual accounts and an optional Plaid connection that uses the person's own keys |
+| FinanceIntelligence | Local insight rules, card rewards, purchase comparisons, the personal categorizer, the privacy gate, model categorizing, possible problems, the payday forecast, reading questions, and read-only tools for conversational answers |
+| FinanceCloud | Cloud adapters for GPT, Claude and Private Cloud Compute, including read-only conversation tools |
 | FinanceLocalModels | The pinned model catalog, the rules for model files and the model helper's interface |
 | FinanceServices | Keychain services and serialized synchronization |
 
 The `ModelHelper` target builds `StashedModelHelper.xpc`, the sealed helper that runs open models with MLX. Only it links MLX.
 
-The app owns its macOS scenes, navigation, permissions and native integration. The packages also declare iOS compatibility. Plaid needs a separately supplied trusted transport. Cashback offer feeds are a future integration. FinanceCloud downloads Anthropic's pinned `ClaudeForFoundationModels` package on its first build.
+The app owns its macOS scenes, navigation, permissions and native integration. The packages also declare iOS compatibility. The optional Plaid integration runs as a sandboxed, on-demand Mac service. Cashback offer feeds are a future integration. FinanceCloud downloads Anthropic's pinned `ClaudeForFoundationModels` package on its first build.
 
 The pinned GRDB and SQLCipher distributions include their license notices in the app bundle. [SQLCipher GRDB fork](https://github.com/sqlcipher/GRDB.swift) · [SQLCipher Swift package](https://github.com/sqlcipher/SQLCipher.swift)
 
 ## Verify
 
-`Scripts/check.sh` runs every package suite, the app tests and the workspace lock checks, the same as CI. Add `--ui` to include the interface tests. To run them by hand with full Xcode selected:
+For navigation timing on a logged-in Mac, run `Scripts/benchmark-navigation.sh <DerivedData-directory>` against a test-enabled Debug build. The probe uses a synthetic ledger with 12,110 entries and no bank client. It samples the main thread at 12 ms intervals and reports the longest gap per screen visit, plus the median and maximum across 21 visits. Compare runs on the same Mac with other builds stopped. These timings include layout and scheduling delays.
+
+`Scripts/check.sh` runs every package suite, the app tests and the workspace lock checks, the same as CI. It uses temporary build directories and removes them on exit, leaving a running development app untouched. Add `--ui` to include the interface tests. To run them by hand with full Xcode selected:
 
 ```sh
 xcodebuild -project Stashed.xcodeproj -scheme Stashed -destination 'platform=macOS' test

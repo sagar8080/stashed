@@ -1,71 +1,98 @@
+![Stashed — Personal finance for Mac. A fictional Pulse dashboard shows net worth, spending and cash flow.](docs/images/stashed.svg)
+
 # Stashed
 
-**Every dollar you have, tracked on your Mac and nowhere else.**
+**Stashed is an open source personal finance app for Mac.** Follow a change in spending back to the purchases that caused it. Then see what changing one habit could mean for your next payday, your savings goals or a long-term investment.
 
-Stashed is a native, local-first personal finance app for macOS, inspired by Rocket Money and built entirely in Swift. Your accounts and transactions live in an encrypted database on your Mac, not on someone's server. The goal: track every dollar, cut unnecessary spending, get the most out of your rewards, and build wealth faster.
+Built with SwiftUI and Swift Charts. Your ledger lives in an encrypted database on your Mac. Bank connections and cloud models are optional.
 
-> **Early development.** Stashed isn't released. The MVP list below is what the first version is meant to do, not a list of finished features.
+**Apple silicon** · **macOS 27+** · **Swift 6** · **[MIT license](LICENSE)**
 
-## What works today
+[Get started](#get-started) · [Explore the charts](#explore-the-charts) · [Privacy](#privacy-and-recovery) · [Build from source](#build-from-source) · [Contribute](CONTRIBUTING.md)
 
-- **An encrypted ledger that stays local.** SQLCipher, with the key sealed by your Mac's Secure Enclave and by a recovery key only you hold.
-- **Your data, your way in.** Read-only bank sync through SimpleFIN, or statements as PDF, CSV, Excel or OFX/QFX. Statements are read on-device, scanned pages included, with non-US dates, decimals and headers.
-- **Imports you can check.** PDF statements reconcile against their printed balances, and importing the same statement twice never duplicates it.
-- **The picture.** Cash flow, spending, net worth and five years of history; budgets, savings goals and a calendar of recurring payments; card rewards, local insights and net worth in the menu bar.
-- **Review, which learns from you.** One place for uncategorized merchants, likely transfers, new recurring charges and possible problems such as a duplicate charge or a trial that turned paid, with suggestions learned on your Mac from your own choices. A model can suggest the rest: an open model you choose, run in a sealed helper on Macs with 24 GB or more; Apple's on-device model; or on smaller Macs an optional cloud model that receives only cleaned merchant names, after you see each request. [How it stays private](docs/intelligence.md)
-- **A workbook for questions, and Until payday.** Ask about your money in your own words, and each answer is kept on a page with the working behind it: a model reads the question into a search you can see and change, and Stashed works out the answer and its tables from your ledger. Turn on Claude and each page becomes a conversation that can compare months and explain changes, working from rounded totals Stashed adds up on your Mac; it never sees a merchant's name, a date or an exact amount. Overview estimates how low each account may get before your next pay.
-- **A ledger engine ahead of its screens.** Rules, splits, transfer matching, undo for any import, search and CSV export are built and tested; their screens come next.
+## Why did spending go up by $60?
 
-## MVP scope
+Imagine you spent **$3,046** in the first 16 days of December, up from **$2,986** over the same days in November. Dining alone went up **$150**. Where did the other $90 go?
 
-- **Account aggregation:** bank accounts, credit cards and savings in one place
-- **Expense tracking:** automatic categorization and spending analysis
-- **Subscriptions:** detect recurring payments and price increases
-- **Budgeting:** monthly budgets with limits you can watch
-- **Net worth:** assets, liabilities and balance history together
-- **Savings:** goals, plus places to cut back
-- **Cash flow forecasting:** future balances, expenses and shortfalls
-- **Financial calendar:** upcoming bills, paychecks and due dates
-- **Insights:** unusual spending, with what to do about it
+![Illustrative waterfall. Dining rose $150. Groceries fell $45, shopping fell $30 and transport fell $15. The net increase was $60.](docs/images/drivers.svg)
 
-## Where it's headed
+1. **Find the change.** Open **Insights → Drivers**. Three categories fell by a combined $90, offsetting most of the increase in dining.
+2. **Check the receipts.** In **Spending**, open Dining. In this example, two extra meals cost $90 and $60. Press **⌘K** to ask “How did dining change?” and inspect the figures behind the answer.
+3. **Try a different plan.** In **Opportunities**, preview spending $150 less each month. With $2,400 left to save for a trip, increasing monthly savings from $250 to $400 brings the goal within six deposits instead of ten.
 
-Next up:
+All figures here are fictional. A preview leaves your ledger and bank accounts unchanged.
 
-1. **Finish the ledger screens:** rules, splits, transfer suggestions, import history and undo, search and export, with a full design pass and dark mode.
-2. **Scale and sync:** analytics in SQL, a background sync inbox, duplicate detection across bank sync and statements, on-device categorization.
-3. **Ship:** onboarding, accessibility, a privacy manifest, then TestFlight and the App Store.
-4. **iPhone:** the packages already target iOS; add encrypted CloudKit sync between devices.
+## Get started
 
-After the MVP:
+**Have a signed preview?** Unzip the app, move Stashed to Applications and open it. To try the app with fictional accounts, [run the Debug build](#build-from-source). Release builds open locked and omit the development workspace.
 
-- **Credit card optimization:** the best card you own for each purchase
-- **Cashback:** Rakuten, Capital One Shopping and merchant offers
-- **Shopping assistant:** prices, discounts, rewards and whether you can afford it
-- **Rewards tracking:** cashback, points, unused benefits and missed rewards
-- **Subscription cancellation:** help cancelling subscriptions and negotiating bills
-- **Credit monitoring:** score, utilization and outstanding debt
-- **Investments:** portfolio performance and asset allocation
-- **Simulation:** major purchases, income changes and long-term wealth
-- **Personal AI assistant:** answers to money questions and proactive recommendations
-- **Menu bar companion:** summaries, alerts and savings opportunities
+1. **Set up your personal workspace.** You need Touch ID to create it. Keep the recovery key somewhere safe, separate from your Mac and its backups.
+2. **Add your accounts** with **⌘N**. Choose Plaid, SimpleFIN, a manual balance or a statement. Press **⌘I** to import PDF, CSV, XLSX, OFX or QFX files. Statements are optional for connected accounts.
+3. **Check coverage.** Include the accounts on both sides of your transfers, especially checking, savings and credit cards. Open **More tools → Overview** for all recorded activity in one currency, or switch to **Monthly**. The import receipt flags drafts that need attention. They stay out of totals until posted.
 
-## Build and run
+[User guide](docs/guide.md) · [Account coverage](docs/guide.md#what-to-include-for-a-complete-picture) · [Resolve a balance difference](docs/guide.md#when-the-balances-differ)
 
-You need macOS 27 on Apple silicon and Xcode 27 or newer. Open `Stashed.xcodeproj`, choose the **Stashed** scheme and **My Mac**, and press **⌘R**. The app opens with a fictional workspace; your personal workspace is separate, locked and encrypted.
+## Explore the charts
+
+| Question | Where to look |
+| --- | --- |
+| How am I doing? | **Pulse** brings net worth history, monthly spending, cash flow and upcoming payments together. |
+| Is this a trend? | **Insights → Momentum** compares monthly bars with a rolling average. Check budget usage on the gauge and category shares in the treemap. |
+| What drove the change? | **Insights → Drivers** pairs a waterfall with merchant comparisons and a bubble chart of purchase frequency and size. |
+| When do I spend most? | **Insights → Timing** puts individual purchases on a scatter plot and daily totals on a calendar. Test a change against the balance forecast. |
+| Where did my paycheck go? | **Cash flow** traces income through a Sankey diagram. **Spending** takes you from a slice of the category donut to the underlying purchases. |
+| What if I saved more? | **Goals** compares timelines. **Investments** and **Insights → Scenarios** show how contributions, time and hypothetical returns affect the outcome. |
+| What can I spend before payday? | In **More tools**, open **Today** to preview a purchase, **Recurring** to check upcoming bills or **Budgets** to adjust limits. |
+
+**Ask Stashed** supports follow-up questions. Try “Why did my spending change last month?” and then “What if we exclude rent?” Check the calculation and account coverage before acting on the answer. [How Ask works](docs/guide.md#ask-a-question)
+
+## How the numbers work
+
+- **Spending** counts purchases once. Refunds reduce spending. Paying a card bill or moving money into your own savings account is a transfer. **Overview → Money movement** shows matched transfers, one-sided entries and money in transit.
+- **Cash flow** measures income less spending over a period. **Net worth** measures assets less liabilities at a point in time. A monthly surplus alone cannot tell you your net worth.
+- **Balance history** distinguishes bank reports from estimates reconstructed using posted transactions. **Balance check** reconciles each account against reported balances. A gap means the available records cannot establish a total.
+- **Categories** respect your edits and rules. Specific bank categories, merchant history and optional on-device suggestions help classify purchases. Review ambiguous entries or [hide a merchant name](docs/guide.md#private-merchant-names).
+
+<details>
+<summary><strong>Missing a deposit after a bank sync?</strong></summary>
+
+Press **⌘R**, then open **Add data → Plaid**. Check when Stashed last contacted Plaid and when Plaid last checked the bank. **Find a missing deposit** can search by account, date and optional amount. Pending credits and expected pay stay out of reported income.
+
+A normal sync checks the existing feed. **Request bank refresh** is separate and requires confirmation that the connected team is on the free Trial plan. Other plans may incur charges. [Synchronization design](docs/adr/0002-synchronization-reliability.md)
+
+</details>
+
+## Privacy and recovery
+
+**On your Mac.** SQLCipher encrypts the personal ledger. Stashed locks on sleep, user switching or inactivity. Protect original statements, converted files and plaintext exports separately. [Storage and recovery](docs/guide.md#local-storage-and-background-activity)
+
+**Bank access.** Each developer supplies their own Plaid credentials at runtime. The read-only integration runs through a helper on the same Mac. Sandbox previews stay separate from personal data. Manual bank sync can request macOS Keychain approval. [Review the security boundaries before using live keys](docs/plaid-security.md).
+
+**Intelligence.** Common questions work offline. Apple Intelligence and compatible downloaded models can help on supported Macs. Cloud assistance starts off. Eligible ChatGPT users can sign in and preview requests before sending them. Claude requires a separately provisioned build. Stashed calculates the figures locally. [Models and controls](docs/guide.md#intelligence)
+
+## Build from source
+
+Use Xcode 27 with the macOS 27 SDK on Apple silicon. The first build downloads the pinned dependencies. Install the Metal Toolchain once if needed.
 
 ```sh
-Scripts/check.sh
+xcodebuild -downloadComponent MetalToolchain
+open Stashed.xcodeproj
 ```
 
-That runs the design check, every package's tests, the app tests and the workspace lock checks, the same as CI. The [guide](docs/guide.md) covers importing data, using the ledger, storage and security, release signing and the full test suite. The interface follows [DESIGN.md](DESIGN.md); [the rationale](docs/design/rationale.md) explains each rule.
+Choose the **Stashed** scheme and **My Mac**, then press **⌘R**. Use the fictional workspace for development. You can run the accounting tests independently of the app.
 
-| Package | Responsibility |
-| --- | --- |
-| FinanceCore | Ledger models, Decimal math, categorization, transfers, search, budgets and goals |
-| FinanceStorage | Encrypted GRDB database, migrations, import history and edits |
-| FinanceIntegrations | SimpleFIN, statement readers (PDF, CSV, Excel, OFX/QFX) and manual accounts |
-| FinanceIntelligence | Local insights, card rewards, purchase comparisons, learned categories and the privacy gate |
-| FinanceCloud | Optional cloud models: Private Cloud Compute and Claude |
-| FinanceLocalModels | The pinned catalog of open models and the sealed helper's interface |
-| FinanceServices | Vault and keyring, Keychain and sync |
+```sh
+swift test --package-path Packages/FinanceCore
+```
+
+[Command-line build](docs/guide.md#run) · [Personal signing](docs/release.md#personal-installation) · [Verification](docs/hardening.md) · [Release runbook](docs/release.md)
+
+## Contributing
+
+A small example with an exact expected result is a great first contribution. Start with the [contributor guide](CONTRIBUTING.md) and the [package map](docs/guide.md#project). For changes to how money is counted, read the [ledger design](docs/adr/0001-economic-ledger.md). For interface changes, see the [design system](DESIGN.md).
+
+Use invented data in issues and pull requests. Keep statements, account details, credentials and private screenshots out of the repository. [Report a security issue privately](SECURITY.md).
+
+## License
+
+[MIT](LICENSE) © 2026 Stashed contributors. Third-party dependencies retain their own licenses. See the [bundled notices](Packages/FinanceStorage/Sources/FinanceStorage/Notices/).
