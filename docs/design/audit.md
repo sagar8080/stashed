@@ -1,63 +1,28 @@
-# Design audit: where the app still diverges
+# Stashed interface review
 
-The status of every screen against [DESIGN.md](../../DESIGN.md), as of December 2026. Fix an item, then delete
-its line. `Scripts/design-check.sh` already enforces the mechanical rules; these are the ones it cannot judge.
+Use [the design system](../../DESIGN.md) for every destination. Check new screens with fictional records. Keep captured windows, exported records, assistant messages and credentials out of the repository.
 
-## Done in this pass
+## What to verify
 
-- One token set (`App/DesignSystem/`) replaces the two competing style files (`Design.swift`, `OverviewStyle.swift`).
-- Palette in OKLCH, verified in four appearances. The app follows the system appearance (forced light mode removed).
-- One type scale: 45 ad-hoc font specs, some at 6–9 pt, became ten roles from 11 to 32 pt in two weights.
-- Native sidebar (`List` with `.sidebar` style), system sidebar toggle, user's accent colour via an `AccentColor` asset.
-- Gain and loss colour restored by meaning (`gain`, `loss`, `Color.change`), always with a sign, a triangle or a
-  shape: income green in every ledger, net worth's change as "▲ $2,650 (5.8%) this month", net cash flow coloured
-  by sign, green and red candles, green income and red deficit bands in History, red "more" and green "less" spending.
-- Each category has one colour and SF Symbol (`CategoryStyle`, `CategoryIcon`): ledger rows, Sankey ribbons and
-  labels, budget rows, the History comparison, the import preview.
-- Budgets lead with what is left, colour each meter by pace (green, amber, red) with a today marker, say the
-  status in words ("On track", "Trending $99 over", "Over by $30"), and give a per-day amount and a month-end estimate.
-- Overview cards and the cash-flow comparison measure a running month against the same days of the month before.
-- The sidebar lists accounts by type with balances and subtotals, and net worth at its foot; an account opens its transactions.
-- Overview opens with four cards: net worth (wider, with its change this month) and the month's income,
-  spending and net cash flow, each with its change against last month and a six-month sparkline.
-- Summaries preserve fractional amounts. Records use the currency’s precision, with a true minus sign for negative values.
-- Today puts the forecast, budgets, review and upcoming payments ahead of monthly analysis. The chart has a low estimate, a selectable date, and previous and next day controls.
-- Overview headlines open the corresponding detail. The spending calendar opens the day’s posted spending and identifies net refunds.
-- Budget moves preview both limits. A group budget opens all covered categories in Transactions. Savings goals show the amount remaining after halfway.
-- Recurring has its own month selection, independent of the ledger. History supports adjustable month selection and identifies months without posted income or spending.
-- Tracked capitals, middle-dot strings, arrows on links and decorative dots removed.
-- Reduce Motion respected through the motion tokens.
+| Area | Expected behavior |
+| --- | --- |
+| Pulse and Insights | All available net worth history opens by default. Missing balances break the line. Estimates remain labeled when an account is excluded. Transfer-only months without coverage leave gaps in the average. |
+| Spending and Cash flow | Categories use the same colors across views. Refunds affect net spending. Follow a branch to its transactions. |
+| Investments, Goals and Opportunities | Chart points agree with the projection at the selected horizon. Saving more is a hypothetical change. Switching currency clears the scenario. |
+| Ask Stashed | The answer precedes supporting figures. A cloud approval names the recipient and shows the reviewed wording, with local and cancel actions. Stop remains available during preparation and response. No internal messages appear in the conversation. |
+| Today, Overview and Recurring | Forecast dates stay independent of the month in the other tools. Overview opens across all time. Calendar and month controls agree. |
+| Accounts, Net Worth and History | Missing reports stay distinct from zero. Changing account or currency resets the relevant selection. |
+| Transactions, Review and Categories | The amount remains visible at compact width. Switching time periods clears a previous day selection. Merchant privacy changes invalidate pending approvals. |
+| Budgets, Savings, Credit Cards, Shopping and Patterns | Actions lead to editable plans or evidence. Changing currency dismisses an open plan editor. |
+| Settings, imports and recovery | Settings separates banking, general preferences, assistants, privacy and backups. Screen sharing hides Settings and the menu balance. Locking closes the personal workspace. |
 
-## Open, by screen
+## Repeatable checks
 
-### From the finance-app survey (proposed, not started)
-- Money type: cents set smaller in headline figures; a tilde on estimates.
-
-### Overview
-- **Section spacing** uses literals (22, 13 pt) rather than `Metrics.sectionGap`.
-- **Balance movement** still draws a whisker for each month's reported range. Consider a month-end net-worth
-  line with the range as a `dataContext` band: position on a common scale reads better than box ends (rationale § 4).
-- **Cash-flow diagram** encodes amounts as band widths. The figures beside it carry the exact values; test
-  whether aligned bars answer "where did it go" faster before keeping the Sankey as the Overview's main chart.
-- `BalanceMovementView` still has local opacity values for the daily trace and its selection chip.
-
-### Transactions
-- The search field uses a custom focus border (`TransactionsView.swift`). Use the native search field (`.searchable`) instead.
-- Scope tabs are hand-built buttons; a segmented `Picker` is the native control for five mutually exclusive scopes.
-
-### Accounts and Net Worth
-- 33 spacing literals and one bordered box in `AccountViews.swift`.
-
-### History
-- Check the adjustable month selection with VoiceOver on an archive containing transfer-only months and missing statements.
-
-### Credit cards, Shopping, Insights
-- Check each list against "tables before cards".
-
-### Shell and settings
-- Every toolbar item should also be a menu command (HIG). "Add data" is (File, ⌘N); the Overview section jumps are not, and the Navigate menu lists only the Finances destinations, not Planning.
-- About 260 literal spacing values remain across the feature views (largest: `AccountViews` 33, `CashFlowView` 26,
-  `BalanceMovementView` 22, `RecurringView` 22, `StatementImportView` 21). Migrate them screen by screen to `Space`.
+- Run `Scripts/design-check.sh` for the palette and source rules.
+- With an existing Debug build, run `Scripts/verify-workspace-lock.sh "$derived"` to exercise synthetic ledger, lock, assistant and calculation checks.
+- On a logged-in Mac run `Scripts/check-ask-layout.sh "$derived"` to check the starter and retry flows in four appearances. The test cancels each preview, then exercises Send and Stop using an offline assistant and disposable records.
+- Run `Scripts/benchmark-navigation.sh "$derived"` separately for a large fictional ledger. It checks every destination at the minimum window size and reports main-thread delays. Keep heavy builds idle while measuring.
+- For manual review, include VoiceOver, reduced motion, high contrast, very long account names, missing months and offline banks. A fit check cannot establish readability, real bank freshness or provider reliability.
 
 ## Comparison tasks
 

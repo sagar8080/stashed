@@ -16,7 +16,7 @@ Imagine you spent **$3,046** in the first 16 days of December, up from **$2,986*
 
 ![Illustrative waterfall. Dining rose $150. Groceries fell $45, shopping fell $30 and transport fell $15. The net increase was $60.](docs/images/drivers.svg)
 
-1. **Find the change.** Open **Insights → Drivers**. Three categories fell by a combined $90, offsetting most of the increase in dining.
+1. **Find the change.** Open **Insights → Changes**. Three categories fell by a combined $90, offsetting most of the increase in dining.
 2. **Check the receipts.** In **Spending**, open Dining. In this example, two extra meals cost $90 and $60. Press **⌘K** to ask “How did dining change?” and inspect the figures behind the answer.
 3. **Try a different plan.** In **Opportunities**, preview spending $150 less each month. With $2,400 left to save for a trip, increasing monthly savings from $250 to $400 brings the goal within six deposits instead of ten.
 
@@ -39,11 +39,11 @@ Unzip the signed and notarized app, move Stashed to Applications and open it. To
 | Question | Where to look |
 | --- | --- |
 | How am I doing? | **Pulse** brings net worth history, monthly spending, cash flow and upcoming payments together. |
-| Is this a trend? | **Insights → Momentum** compares monthly bars with a rolling average. Check budget usage on the gauge and category shares in the treemap. |
-| What drove the change? | **Insights → Drivers** pairs a waterfall with merchant comparisons and a bubble chart of purchase frequency and size. |
-| When do I spend most? | **Insights → Timing** puts individual purchases on a scatter plot and daily totals on a calendar. Test a change against the balance forecast. |
+| Is this a trend? | **Insights → Trends** compares monthly bars with a rolling average. Check budget usage on the gauge and category shares in the treemap. |
+| What drove the change? | **Insights → Changes** pairs a waterfall with merchant comparisons and a bubble chart of purchase frequency and size. |
+| When do I spend most? | **Insights → Calendar** puts individual purchases on a scatter plot and daily totals on a calendar. Test a change against the balance forecast. |
 | Where did my paycheck go? | **Cash flow** traces income through a Sankey diagram. **Spending** takes you from a slice of the category donut to the underlying purchases. |
-| What if I saved more? | **Goals** compares timelines. **Investments** and **Insights → Scenarios** show how contributions, time and hypothetical returns affect the outcome. |
+| What if I saved more? | **Goals** compares timelines. **Investments** and **Insights → What if** show how contributions, time and hypothetical returns affect the outcome. |
 | What can I spend before payday? | In **More tools**, open **Today** to preview a purchase, **Recurring** to check upcoming bills or **Budgets** to adjust limits. |
 
 **Ask Stashed** supports follow-up questions. Try “Why did my spending change last month?” and then “What if we exclude rent?” Check the calculation and account coverage before acting on the answer. [How Ask works](docs/guide.md#ask-a-question)
