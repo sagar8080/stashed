@@ -20,7 +20,11 @@ its line. `Scripts/design-check.sh` already enforces the mechanical rules; these
 - The sidebar lists accounts by type with balances and subtotals, and net worth at its foot; an account opens its transactions.
 - Overview opens with four cards: net worth (wider, with its change this month) and the month's income,
   spending and net cash flow, each with its change against last month and a six-month sparkline.
-- Summaries in whole units, records in cents, the true minus sign throughout.
+- Summaries preserve fractional amounts. Records use the currency’s precision, with a true minus sign for negative values.
+- Today puts the forecast, budgets, review and upcoming payments ahead of monthly analysis. The chart has a low estimate, a selectable date, and previous and next day controls.
+- Overview headlines open the corresponding detail. The spending calendar opens the day’s posted spending and identifies net refunds.
+- Budget moves preview both limits. A group budget opens all covered categories in Transactions. Savings goals show the amount remaining after halfway.
+- Recurring has its own month selection, independent of the ledger. History supports adjustable month selection and identifies months without posted income or spending.
 - Tracked capitals, middle-dot strings, arrows on links and decorative dots removed.
 - Reduce Motion respected through the motion tokens.
 
@@ -38,33 +42,35 @@ its line. `Scripts/design-check.sh` already enforces the mechanical rules; these
 - `BalanceMovementView` still has local opacity values for the daily trace and its selection chip.
 
 ### Transactions
-- The search field is hand-drawn with a 5 pt bordered box (`TransactionsView.swift`). Use the native search field (`.searchable`) instead.
-- Scope tabs are hand-built buttons; a segmented `Picker` is the native control for four mutually exclusive scopes.
+- The search field uses a custom focus border (`TransactionsView.swift`). Use the native search field (`.searchable`) instead.
+- Scope tabs are hand-built buttons; a segmented `Picker` is the native control for five mutually exclusive scopes.
 
 ### Accounts and Net Worth
 - 33 spacing literals and one bordered box in `AccountViews.swift`.
 
-### Recurring
-- The payment calendar uses fixed 43 pt rows with 5 and 8 pt padding; move them to `Space`.
-
 ### History
-- The selected-month panel (`HistoryCoverage.swift`) draws bordered coverage cells; the legend swatches use 0.7 pt strokes. Move to `rule` hairlines.
-- The chart is one VoiceOver element with a summary label. Expose months as focusable elements like the balance chart does.
-
-### Budgets
-- Overspending says "Over by $30". Offer "cover from…" as the next step instead of only reporting it (rationale § 6).
-
-### Savings goals
-- The lead figure is always the amount saved, with "Still needed" as a detail. Past the midpoint, lead with "$X to go" (rationale § 11).
+- Check the adjustable month selection with VoiceOver on an archive containing transfer-only months and missing statements.
 
 ### Credit cards, Shopping, Insights
-- `PurchaseWorkspace` and `GoalWorkspace` keep local opacity fills; replace them with `accentWash` or `well`.
 - Check each list against "tables before cards".
 
 ### Shell and settings
 - Every toolbar item should also be a menu command (HIG). "Add data" is (File, ⌘N); the Overview section jumps are not, and the Navigate menu lists only the Finances destinations, not Planning.
 - About 260 literal spacing values remain across the feature views (largest: `AccountViews` 33, `CashFlowView` 26,
   `BalanceMovementView` 22, `RecurringView` 22, `StatementImportView` 21). Migrate them screen by screen to `Space`.
+
+## Comparison tasks
+
+[Copilot’s dashboard](https://help.copilot.money/en/articles/6045480-dashboard-tab-overview) and [cash flow details](https://help.copilot.money/en/articles/9682232-cash-flow-tab-overview) informed the path from a headline to the entries behind it. [YNAB’s focused views](https://support.ynab.com/en_us/focused-views-a-guide-BksnNYqLh) informed the prioritization of budgets needing attention.
+
+For a comparative study, use the same synthetic ledger, date range and goal in each product. Rotate product order. Record first-attempt accuracy, time to the correct answer, assistance needed and accidental edits. Keep the participant’s confidence rating separate from accuracy. These tasks describe intended outcomes. A successful automated test alone cannot establish which product people prefer.
+
+| Task | Evidence to check in the Stashed sample |
+| --- | --- |
+| Identify the next payday and explain today’s allowance. | November 30 balance of $6,840.52 less $23.33 reserved gives $6,817.19 until December 1. |
+| Check November spending against the ledger. | The $3,850 headline opens posted spending in November, including refunds. |
+| Move $20 of the Dining limit to Groceries without changing the combined plan. | Preview $530 and $720, with the three budgets still totaling $1,650. The four Groceries purchases still total $620. |
+| Check December bills, then return to November’s plan. | Recurring shows December in both the picker and calendar. Plan stays in November. |
 
 ## How to check a screen
 

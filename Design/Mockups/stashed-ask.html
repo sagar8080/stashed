@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Stashed · Ask — offline design preview</title>
+<style>
+:root{color-scheme:light;--bg:#fcfcfe;--side:#f1f2f7;--fg:#1c1e24;--sub:#5d6069;--line:#dedfe4;--axis:#84868c;--accent:#4253a3;--wash:#e7ecfc;--up:#247448;--down:#b63c2e;--muted:#cfd1d6;--travel:#a7715e;--food:#bd6526;--market:#009490;--shop:#b75c92;--home:#2686cb;--warn:#985c00;--fill:#fff;--on:#fff}
+:root.dark{color-scheme:dark;--bg:#16171a;--side:#212327;--fg:#eaebef;--sub:#afb1b8;--line:#313337;--axis:#7e8086;--accent:#9caeee;--wash:#272d42;--up:#68cd8f;--down:#f38275;--muted:#454750;--travel:#dda68b;--food:#e9995c;--market:#51c4bd;--shop:#d889b7;--home:#52aef6;--warn:#e9b452;--fill:#282a30;--on:#171c2b}
+*{box-sizing:border-box}
+body,button,textarea{font:13px/1.45 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:var(--fg);font-variant-numeric:tabular-nums}
+body{margin:0;background:var(--bg)}
+button{background:none;border:0;cursor:pointer;padding:5px 8px;min-height:28px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap}
+button:hover{background:color-mix(in srgb,var(--fg) 6%,transparent)}
+button:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+svg{width:16px;height:16px;flex-shrink:0;vertical-align:middle}
+h1,h2,p,h3,ul{margin:0}h1{font-size:22px;line-height:1.24}h2{font-size:16px}h3{font-size:13px}h1,h2,h3,b,strong{font-weight:600}
+small,.note{font-size:12px;color:var(--sub)}
+.shell{height:100dvh;display:grid;grid-template-columns:227px minmax(0,1fr)}
+aside{background:var(--side);padding:22px 12px 14px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:8px;overflow:auto}
+.brand,.row,.group,header,.bar,.figure,.caption{display:flex;align-items:center;gap:8px}
+.brand{padding:0 10px 18px;font-size:16px;font-weight:600}
+.brand svg{height:28px;width:28px}
+aside button{justify-content:flex-start;gap:10px;min-height:36px;text-align:left}
+aside small{margin:20px 10px 0}aside button span{overflow:hidden;text-overflow:ellipsis}
+aside .current{background:var(--wash);color:var(--accent);font-weight:600}
+aside .current:hover{background:var(--wash)}
+main{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-width:0;overflow:hidden}
+header{padding:12px 24px;gap:12px;border-bottom:1px solid var(--line);min-width:0}
+header>strong{font-size:16px}
+.spacer{flex:1}.right{margin-left:auto}
+.link{color:var(--accent);font-weight:600;padding:4px 2px}
+.light{color:var(--sub)}.line{background:var(--line);height:1px;margin:10px 0;flex-shrink:0}
+.secondary{border:1px solid var(--line);background:var(--fill)}
+.main{background:var(--accent);color:var(--on);font-weight:600;padding:7px 14px}.main:hover{background:color-mix(in srgb,var(--accent),var(--fg) 12%)}
+.scope{color:var(--sub)}
+#scroll{overflow:auto;scrollbar-gutter:stable both-edges;min-width:0;min-height:0}
+article,footer>div{width:min(100% - 72px,1060px);margin-inline:auto}
+article{padding-block:clamp(22px,4vh,48px) 20px}
+.caption{font-size:12px;color:var(--sub);gap:6px;flex-wrap:wrap;margin-top:8px}
+.caption svg{width:14px}
+.hero{margin:24px 0 28px}
+.figure{align-items:baseline;gap:14px;flex-wrap:wrap;margin:0 0 4px}
+.figure strong{font-size:32px;line-height:1.25}
+.figure span{font-weight:600}
+.bad{color:var(--down)}.good{color:var(--up)}.warn{color:var(--warn)}
+.copy{font-size:15px;line-height:1.55;max-width:70ch}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(248px,31%);gap:28px;align-items:start}
+.bar{justify-content:space-between;min-height:32px;margin-bottom:12px;flex-wrap:wrap}
+.switch{display:flex;background:var(--side);border-radius:8px;padding:3px}
+.switch button{font-size:12px;padding:3px 12px;min-height:24px}
+.switch [aria-pressed=true]{font-weight:600;background:var(--fill);box-shadow:0 1px 3px #0002}
+.plotrow,.axis{display:grid;width:100%;gap:8px;grid-template-columns:109px minmax(0,1fr) 78px;align-items:center;text-align:left;padding:0 8px}
+.plotrow{height:44px;position:relative}
+.plotrow:hover,.plotrow[aria-pressed=true]{background:var(--side)}
+.plotrow[aria-pressed=true]::before{content:'';position:absolute;left:0;top:8px;bottom:8px;width:3px;background:var(--accent);border-radius:3px}
+.name{display:flex;align-items:center;gap:8px;font-weight:600}
+.name svg{color:var(--hue);width:17px;height:17px}
+.rail{height:100%;position:relative}
+.rail:before{content:'';height:100%;position:absolute;left:var(--zero);width:1px;background:var(--axis)}
+.mark{position:absolute;height:12px;border-radius:3px;top:calc(50% - 6px);background:var(--hue)}
+.marker{color:var(--sub);display:flex;justify-content:space-between;position:relative;font-size:11px}
+.marker span:nth-child(2){position:absolute;left:var(--zero);transform:translateX(-50%)}
+.axis{color:var(--sub);font-size:11px;margin-bottom:4px}
+.metric{text-align:right;font-weight:600}
+.detail{background:var(--side);border-radius:12px;padding:18px 20px}
+.detail .name{font-size:16px}.detail .name svg{height:19px;width:19px}
+.detail h3{margin:16px 0 4px}
+.detail .row,.item{justify-content:space-between;gap:12px;margin:9px 0}
+.detail .big{font-size:19px;font-weight:600}
+.detail .line{margin:14px 0}
+.detail small{display:block;font-size:11px}
+.detail .row>span:first-child{min-width:0;overflow-wrap:anywhere}
+.chartfoot{display:flex;align-items:center;flex-wrap:wrap;column-gap:16px;border-top:1px solid var(--line);padding:10px 0 0;margin-top:10px}
+footer{padding:12px 0 18px;position:relative;background:var(--bg)}
+footer>.group{gap:8px;flex-wrap:wrap;margin-bottom:10px}
+footer>.group button{font-size:12px;color:var(--accent);border:1px solid var(--line);padding:5px 12px;border-radius:20px}
+.composer{background:var(--fill);border:1px solid var(--axis);padding:12px 14px 10px;border-radius:12px}
+.composer:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+textarea{display:block;width:100%;border:none;resize:none;padding:0 1px 3px;min-height:28px;max-height:105px;background:transparent;font-size:14px;outline:none!important}
+textarea::placeholder{color:var(--sub)}.composer .row{gap:6px}
+.composer button:first-child{margin-left:-6px;color:var(--sub)}
+.composer .main{padding:7px 9px;min-width:32px}
+select{font:inherit;color:inherit;background:var(--side);border:none;padding:6px 8px;border-radius:6px}
+.status{text-align:left;width:100%;display:flex;align-items:center;gap:10px}
+.status>div{flex:1}.status small{display:block;font-size:11px}
+dialog{border:1px solid var(--line);border-radius:14px;color:var(--fg);background:var(--bg);padding:0;width:min(520px,94vw);max-height:90dvh;box-shadow:0 18px 68px #0003}
+dialog[open]{display:flex;flex-direction:column}
+dialog::backdrop{background:#0b101945}
+dialog .bar{margin:0;padding:16px 20px 12px}
+dialog .body{overflow:auto;padding:4px 22px 16px}
+dialog .body p{margin-bottom:14px}
+dialog .actions{border-top:1px solid var(--line);padding:12px 20px;justify-content:flex-end;flex-wrap:wrap}
+dialog .row{padding-block:10px;justify-content:space-between}
+dialog .row+.row{border-top:1px solid var(--line)}
+dialog .row small{display:block} dialog h3{margin:14px 0 4px}
+summary{cursor:pointer;color:var(--accent);padding:8px 0}
+.message{background:var(--side);padding:14px;border-radius:8px;margin-top:10px;white-space:pre-wrap;overflow-wrap:anywhere}
+.notice{padding:12px 16px;background:var(--side);border-left:3px solid var(--warn);margin:16px 0;border-radius:4px}
+.item{display:flex;align-items:center;text-align:left;width:100%;white-space:normal;padding:12px 6px;margin:0;border-radius:0;border-bottom:1px solid var(--line)}
+.mid{max-width:620px;margin:auto;padding:8vh 0 16px}
+.mid p{margin:12px 0 24px}
+.timeline{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));align-items:end;height:240px;gap:4px}.timeline button{min-width:0}.timeline b{font-weight:600}
+.timeline button{height:100%;flex-direction:column;justify-content:end;font-size:12px;gap:6px;padding:4px}
+.timeline i{width:60%;background:var(--accent);border-radius:4px 4px 0 0}
+.timeline [aria-pressed=true]{background:var(--wash)}
+.count{font-size:11px;line-height:1.4;padding:3px 8px;border-radius:5px;background:var(--side);color:var(--sub)}
+#locked{position:absolute;inset:0;display:grid;place-content:center;background:var(--bg);text-align:center;padding:24px;gap:14px}
+#locked svg{width:42px;height:42px;margin:auto;color:var(--accent)}
+[hidden]{display:none!important}
+@media(max-width:1130px){.shell{grid-template-columns:196px minmax(0,1fr)}article,footer>div{width:calc(100% - 48px)}.grid{gap:16px}.detail{padding:16px}.plotrow,.axis{grid-template-columns:100px minmax(0,1fr) 72px}.spare{display:none}}
+@media(max-width:1010px){.shell{display:block}.shell main{height:100%}aside{display:none}.narrow{display:inline-flex!important}header{padding:10px 16px;gap:6px}}
+@media(min-width:1011px){.narrow{display:none}}
+@media(max-width:775px){.grid{grid-template-columns:1fr}article,footer>div{width:calc(100% - 32px)} .detail{margin-top:4px}.count,.wide,.tip{display:none}.hero{margin:18px 0}.figure{gap:6px 12px}.plotrow,.axis{grid-template-columns:94px minmax(0,1fr) 70px;padding-inline:5px;gap:5px}header{gap:4px;padding-inline:9px}footer>.group{flex-wrap:nowrap;overflow:auto}}
+@media(max-height:680px){footer>.group{display:none}footer{padding:8px 0}.hero{margin:12px 0 16px}article{padding-block:16px}.plotrow{height:36px}.composer{padding:9px 12px}.detail{padding:10px 14px}.detail .line{margin:7px 0}.detail .row{margin:6px 0}.detail h3{margin-top:8px}.detail small{display:inline;margin-left:6px}.detail .row{gap:4px}.chartfoot{margin-top:5px;padding-top:3px}.plotrow{height:32px}.bar{margin-bottom:6px}.copy{font-size:13px}.hero{margin-bottom:10px}.axis{margin-bottom:0}.caption{margin-top:4px}.figure strong{font-size:28px}.timeline{height:190px}.detail .row{font-size:12px}}
+@media(max-width:1150px){.timeline{gap:0}.timeline b{font-size:11px}}
+@media(max-width:775px){.timeline{overflow:auto;grid-template-columns:repeat(6,minmax(68px,1fr))}}
+@media(max-width:500px){.banknote{display:none}}
+@media(max-height:680px) and (min-width:776px){.detail small{display:block;margin:0}.detail .row:has(small){margin:4px 0}.detail h3{margin-top:2px}.detail small{font-size:11px}.detail .line{margin:5px 0}.detail .row:has(small) span{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.detail .row:has(small) span small{line-height:1}.hero .figure{margin-bottom:1px}}
+
+@media(prefers-contrast:more){:root{--axis:var(--fg);--sub:var(--fg);--line:var(--fg)}}
+</style></head>
+<body><div id="app"></div><dialog id="dialog" aria-labelledby="modalname"></dialog>
+<script>
+'use strict'
+const icons={
+ flight:"M2 13l8-3 1-7q1-2 2 0l1 7 8 3v2l-8-1-1 5 3 2h-8l3-2-1-5-8 1z",
+ food:"M4 3v6q3 4 6 0V3 M7 3v18M19 3q-5 3-4 11h4m0-11v18",
+ basket:"M3 10h18l-2 10H5z M7 10l4-7m6 7-4-7m-3 11v2m4-2v2",
+ bag:"M4 8h16l1 13H3z M9 9V6a3 3 0 0 1 6 0v3",
+ home:"M3 11l9-8 9 8m-16-2v12h5v-7h4v7h5V9",
+ lock:"M6 10h12a1 1 0 0 1 1 1v9H5v-9a1 1 0 0 1 1-1z M8 10V7a4 4 0 0 1 8 0v3m-4 4v2",
+ new:"M5 12h14M12 5v14", chat:"M21 11a9 8 0 0 1-12 7L3 20l1-5a9 8 0 1 1 17-4z",
+ trend:"M3 20h18M5 16l5-6 4 3 6-9M16 4h4v4", chart:"M5 20v-6M12 20V4M19 20V9",
+ cloud:"M6 18a4.5 4.5 0 0 1 0-9 6.5 6.5 0 0 1 13 1 4.1 4.1 0 0 1-1 8z",
+ moon:"M21 14a9 9 0 1 1-11-11 9 9 0 0 0 11 11Z",
+ sun:"M12 7a5 5 0 1 1-.01 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2",
+ laptop:"M4 5h16v12H4zM2 20h20",
+ up:"M12 20V4m-7 7 7-7 7 7",right:"M9 6l6 6-6 6",close:"M6 6l12 12M18 6 6 18",down:"M6 9l6 6 6-6",
+ check:"M4 12l5 5L20 6",warn:"M12 3 2 21h20zM12 10v4m0 3v.1",
+ rows:"M8 6h13M8 12h13M8 18h13M3 6h.5M3 12h.5M3 18h.5",
+ calendar:"M3 6h18v15H3z M3 11h18M8 3v5M16 3v5",history:"M4 10a8 8 0 1 1 1 7M4 4v6h5m3-3v6l3 1",
+ data:"M3 19h18M5 19V9h14v10M9 9v10m6-10v10M2 9l10-6 10 6z",
+ tune:"M3 8h5m4 0h9M3 16h11m4 0h3M8 6h4v4H8zm6 8h4v4h-4z",
+ back:"M20 12H4m6-6-6 6 6 6",
+ document:"M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h6"
+}
+const icon=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[k]}"/></svg>`
+const $=s=>document.querySelector(s),money=v=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(v/100),signed=v=>(v<0?"−":v>0?"+":"")+money(Math.abs(v))
+const rows=[
+ ["Travel","travel","flight",10000,[["Rail tickets","Oct 04",17200],["Hotel deposit","Oct 12",9800],["Airport shuttle","Oct 14",4000]]],
+ ["Dining","food","food",26000,[["Wren Kitchen","Oct 07",10640],["Lake Café","Oct 16",5200],["Moss Bistro","Oct 21",19800]]],
+ ["Shopping","shop","bag",20000,[["Maple Books","Oct 10",4000],["Home Supply","Oct 17",9600]]],
+ ["Groceries","market","basket",39000,[["Hill Market","Oct 01",16325],["Green Grocer","Oct 12",13680],["Hill Market","Oct 26",13215]]],
+ ["Housing","home","home",150000,[["Rent","Oct 01",150000]]]
+].map(([name,hue,symbol,a,items])=>{const b=items.reduce((t,p)=>t+p[2],0);return {name,hue,symbol,a,b,items,d:b-a}})
+const months=['May','June','July','August','September','October'], totals=[210200,233660,220900,249880,245000,273460]
+const questions=['Why did I spend more in October?','What if I exclude travel?','How has my spending changed since May?','Where did my travel spending go?']
+const titles=['October spending','Excluding travel','Six-month trend','Travel breakdown']
+const fold=(set,k)=>set.reduce((t,r)=>t+r[k],0)
+const selectedRows=()=>rows.filter((r,i)=>view===1 ? i!==0 : view===3 ? !i :true)
+const btn=(action,text,cls="",tip="")=>`<button type="button" data-do="${action}" class="${cls}" ${tip?`title="${tip}" aria-label="${tip}"`:""}>${text}</button>`
+const label=r=>`<span class="name" style="--hue:var(--${r.hue})">${icon(r.symbol)}${r.name}</span>`
+const pair=(a,b)=>`<div class="row"><span>${a}</span><b>${b}</b></div>`
+const logo=`<svg viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="7" fill="var(--accent)"/><path fill="var(--on)" d="M9 6h13l-1.5 4h-13zm-1.5 6h13L19 16H6zM6 18h13l-1.5 4h-13z"/></svg>`
+let view=0,sel=0,month=5,totalsMode=false,paused=false,scenario='ready',cloud=false,locked=false,delay=5,draft="",answerCloud=false
+const sheet=$("#dialog")
+const links=()=>titles.map((n,i)=>btn("show"+i,icon(['chat','chat','trend','chat'][i])+`<span>${n}</span>`,view===i?"current":"")).join("")
+const appearance=()=>document.documentElement.classList.contains("dark")
+function show(n) {
+  if(sheet.open)sheet.close()
+  view=n;sel=n===1?1:0;month=5;totalsMode=false;answerCloud=false;draft=""
+  if(scenario==='failed')scenario='ready'
+  render(true)
+}
+function render(reset=false){
+ const pos=$("#scroll")?.scrollTop||0
+ if(locked) {
+  $("#app").innerHTML=`<div id="locked">${icon('lock')}<h1>Stashed is locked</h1><p class="light">Fictional preview · No authentication required</p>${btn('unlock','Simulate unlock','main')}</div>`
+  $("#locked button").focus()
+  return
+ }
+ const status=paused?"Bank sync paused":"Connections"
+ const conn=`${icon(paused?'warn':'data')}<div>${status}<small>${paused?'Review access':'Last sync · Nov 1'}</small></div>${icon('right')}`
+ const shortcuts=scenario==="partial"?[[3,"See recorded travel purchases"]]:view===0?[[1,"Exclude travel"],[3,"Show travel purchases"],[2,"See six months"]]:[[0,"Compare September and October"],[2,"See six months"],[3,"Travel purchases"]].filter(x=>x[0]!==view)
+ const ready=view!==4
+ $("#app").innerHTML=`<div class="shell">
+ <aside><div class="brand">${logo}Stashed</div>
+ ${btn("show4",icon("new")+"New question","secondary")}
+ <small>Recent conversations</small>${links()}
+ <div class="spacer"></div>${btn("access",conn,"status "+(paused?"warn":""))}
+ ${btn("settings",icon("tune")+"Privacy & access","light")}</aside>
+ <main>
+ <header>${btn("history",icon("history"),"narrow","Recent questions")}<strong>Ask</strong><span class="count">Fictional preview</span><div class="spacer"></div>
+ ${btn("demo",icon('tune')+"Preview states"+icon("down"),"light")}
+ ${btn('access',icon(paused?'warn':'data')+(paused?'<span class="banknote">Sync paused</span>':''),"narrow "+(paused?"warn":""),status)}
+ ${btn("theme",icon(appearance()?'sun':'moon'),"light wide","Switch appearance")}
+ ${btn("lock",icon("lock"),"light","Preview a locked workspace")}
+ ${btn("show4",icon("new"),"narrow secondary","New question")}</header>
+ <div id="scroll"><article>${ready?answer():starter()}</article></div>
+ <footer>${ready?`<div class="group">${shortcuts.map(([n,t])=>btn('ask'+n,t)).join('')}</div>`:""}
+ <div class="composer"><textarea id="prompt" aria-label="Question" placeholder="${ready?"Ask a follow-up…":"Ask about the fictional purchases…"}" rows="1" maxlength="1000"></textarea>
+ <div class="row">${btn("provider",icon(cloud?"cloud":"laptop")+(cloud?"ChatGPT":"This Mac")+icon("down"))}
+ <small class="tip">${cloud?"Review before sharing":"Calculated locally"}</small><div class="spacer"></div>
+ ${btn('submit',cloud?"Preview "+icon("right"):icon("up"),"main",cloud?"Preview question":"Ask question")}</div></div>
+ </footer></main></div>`
+ const input=$("#prompt"); input.value=draft
+ input.oninput=()=>{draft=input.value;input.style.height="auto";input.style.height=Math.min(105,input.scrollHeight)+"px"}
+ input.onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();submit()}}
+ if(draft) input.oninput()
+ $("#scroll").scrollTop=reset?0:pos
+}
+function starter(){
+ return `<div class="mid"><h1>What would you like to understand?</h1><p class="light">Explore six months of fictional spending in USD. Nothing leaves this preview.</p>${questions.map((q,i)=>btn("ask"+i,`<span>${q}</span>${icon("right")}`,"item")).join("")}</div>`
+}
+function answer(){
+ const list=selectedRows(),a=fold(list,'a'),b=fold(list,'b'),d=b-a,trend=view===2,partial=scenario==='partial'
+ const scope=partial?"October 2025":trend?"May – October 2025":"September vs October 2025"
+ const phrase=["Travel added $210.00, the biggest increase. Lower shopping costs offset $64.00 of the rise.","Dining rose $96.40. Lower shopping costs offset most of that increase.","October was the highest month. Spending rose $632.60 from May to October.","Rail tickets accounted for $172.00 of October’s $310.00 in travel costs."][view]
+ const diff=trend?totals[5]-totals[0]:d
+ return `<h1>${questions[view]}</h1><div class="caption">${icon("calendar")}${scope} &nbsp;·&nbsp; USD &nbsp;·&nbsp; ${partial?"Partial history":"Posted purchases, net of refunds"}${view===1?" &nbsp;·&nbsp; Travel excluded":""}</div>
+ ${partial?`<div class="notice"><b>September is missing one account.</b> Comparing the months could overstate the increase. ${btn("access","Review coverage","link")}</div>`:""}
+ <div class="hero">
+ <div class="note">${view===3?'October travel spending':view===1?'October spending without travel':'October spending'}</div>
+ <div class="figure"><strong>${money(b)}</strong>${partial?`<span>Recorded in October</span>`:`<span class="bad">▲ ${money(diff)} more (${(diff/(trend?totals[0]:a)*100).toFixed(1)}%) <span class="light">vs ${trend?"May":"September"}</span></span>`}</div>
+ <p class="copy">${partial?"Here’s the October breakdown. The comparison is paused until both periods have coverage.":scenario==="failed"?"Stashed calculated these figures locally. The ChatGPT explanation wasn’t available.":phrase}</p>
+ ${scenario==="failed"?btn('local','Explain on this Mac','link'):""}
+ </div>
+ <div class="grid"><div><div class="bar"><h2>${partial?"October spending":trend?"Monthly spending":view===3?"Travel by month":"Spending by category"}</h2>
+ ${trend||partial||view===3?'':`<div class="switch" aria-label="Chart view">${["Change","October"].map((s,i)=>`<button data-do="mode${i}" aria-pressed="${+totalsMode===i}">${s}</button>`).join('')}</div>`}</div>
+ ${trend&&!partial?trendPlot():view===3&&!partial?travelPlot():bars(list,partial||totalsMode)}
+ <div class="chartfoot">${btn('math',icon('document')+'View calculation','link')}${btn('sources',icon('rows')+'Sources','link')}</div>
+ </div><section class="detail" aria-live="polite">${trend&&!partial?monthDetail():detail(partial)}</section></div>`
+}
+function bars(list,absolute){
+ const max=Math.max(...list.map(r=>r.d)),min=Math.min(...list.map(r=>r.d),0)
+ const hi=absolute?Math.max(...list.map(r=>r.b)):Math.ceil(max/5000)*5000,lo=absolute?0:Math.floor(min/5000)*5000
+ const pct=x=>100*x/(hi-lo)+'%',start=pct(-lo)
+ const axis=x=>(x<0?"−":x>0&&!absolute?"+":"")+'$'+Math.abs(x/100).toLocaleString("en-US")
+ return `<div style="--zero:${start}"><div class="axis"><span>Category</span><span class="marker"><span>${axis(lo)}</span><span>${lo?"$0":""}</span><span>${axis(hi)}</span></span><span class="metric">${absolute?'October':'Change'}</span></div>`+
+ [...list].sort((a,b)=>absolute?b.b-a.b:Math.abs(b.d)-Math.abs(a.d)).map(r=>{
+ const i=rows.indexOf(r),x=absolute?r.b:r.d
+ return `<button class="plotrow" data-do="cat${i}" aria-pressed="${sel===i}" style="--hue:var(--${r.hue})">${label(r)}<span class="rail"><span class="mark" style="left:${pct(Math.min(0,x)-lo)};width:${pct(Math.abs(x))}"></span></span><span class="metric">${absolute?money(x):x===0?"$0.00":signed(x)}</span></button>`}).join("")+`</div>`
+}
+function detail(partial){
+ const r=rows[sel]
+ return `${label(r)}<div class="line"></div>${partial?'':pair("September",money(r.a))}${pair("October",money(r.b))}
+ ${partial?"":pair("Change",`<span class="${r.d<0?'good':r.d>0?'bad':''}">${signed(r.d)}</span>`)}
+ <div class="line"></div><h3>October purchases</h3>${r.items.map(([m,t,n])=>pair(m+`<small>${t}</small>`,money(n))).join('')}`
+}
+function travelPlot(){return `<div class="timeline" style="grid-template-columns:1fr 1fr">${[10000,31000].map((v,i)=>`<div style="text-align:center">${money(v)}<i style="display:block;background:${i?'var(--travel)':'var(--muted)'};height:${v/31000*170}px;margin:6px auto"></i>${months[4+i]}</div>`).join("")}</div>`}
+function trendPlot(){return `<div class="timeline">${totals.map((v,i)=>`<button aria-pressed="${month===i}" data-do="month${i}"><b>${money(v)}</b><i style="height:${v/273460*76}%"></i>${months[i].slice(0,3)}</button>`).join("")}</div>`}
+function monthDetail(){
+ return `<div class="bar"><h2>${months[month]} 2025</h2></div><div class="big">${money(totals[month])}</div><small>Net spending</small><div class="line"></div>${month?pair("Previous month",money(totals[month-1]))+pair("Change",signed(totals[month]-totals[month-1])):'May is the first month in this example.'}${month>1?pair("3-month average",money(Math.round(totals.slice(month-2,month+1).reduce((s,v)=>s+v,0)/3))):""}`
+}
+function modal(title,body,actions=btn('dismiss','Done','main')){
+ sheet.innerHTML=`<div class="bar"><h2 id="modalname">${title}</h2>${btn("dismiss",icon('close'),'light','Close')}</div><div class="body">${body}</div><div class="actions group">${actions}</div>`
+ if(!sheet.open)sheet.showModal()
+ sheet.querySelector(".body").scrollTop=0
+}
+function access(){
+ modal("Connections",`<p class="light">This is an offline preview. No passwords or accounts are needed.</p>
+ ${pair(`Bank updates<small>${paused?"Last successful sync · Nov 1":"Last sync · Nov 1"}</small>`,paused?'<span class="warn">Paused</span>':'Up to date')}
+ ${paused?`<div class="notice">Stashed couldn’t access the bank key. Your saved history is available. Automatic checks will wait for you to retry.</div>`:""}
+ ${scenario==="partial"?`<div class="notice">One card has October activity only. September is missing, even though the latest sync finished.</div>`:""}
+ ${pair('ChatGPT<small>Review each question before sending</small>',"Demo only")}
+ ${btn('settings','Privacy & access','link')}`,paused?btn("dismiss","Later")+btn('retry','Simulate one retry','main'):btn('dismiss','Done','main'))
+}
+const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+function ask(i){
+ if(!cloud){show(i);return}
+ modal("Share with ChatGPT?",`<p>Preview only. No message will be sent.</p><b>Question</b><div class="message">${esc(draft.trim()||questions[i])}</div>
+ <h3>Included context</h3><p>Month range, currency, category labels and account aliases. Follow-ups can include earlier questions, rounded results and counts.</p>
+ <p>Exact balances and transaction rows stay on this Mac.</p>`,btn("here"+i,"Answer on This Mac")+`<div class="spacer"></div>`+btn("dismiss","Cancel")+btn("mock"+i,"Simulate send","main"))
+}
+function submit(){
+ const s=draft.trim().toLowerCase()
+ if(!s){modal("Try a question",starter());return}
+ const i=questions.findIndex(q=>q.toLowerCase()===s)
+ if(i>=0){ask(i);return}
+ modal("Choose a demo question",`<p>This prototype only answers the examples below. Your draft stays on this screen until you choose an example.</p>`+questions.map((q,i)=>btn("example"+i,q+icon('right'),"item")).join(""))
+}
+function actions(key){
+ const id=+key.slice(-1)
+ if(key.startsWith("show"))return show(id)
+ if(key.startsWith("ask")||key.startsWith("example")){draft=questions[id];$("#prompt").value=draft;return ask(id)}
+ if(key.startsWith("here")||key.startsWith("mock")){show(id);answerCloud=key.startsWith('mock');render();return}
+ if(key.startsWith("cat")){sel=id;render();if(innerWidth<=775) $(".detail").scrollIntoView({block:"nearest"});return}
+ if(key.startsWith("month")){month=id;render();return}
+ if(key.startsWith("mode")){totalsMode=!!id;render();return}
+ const list=selectedRows(),a=fold(list,'a'),b=fold(list,'b')
+ switch(key){
+ case "submit":return submit()
+ case "history":return modal("Recent conversations",`<div style="display:grid">${links()}</div>`)
+ case "demo":return modal("Preview states",`<p>Try the spending comparison with fictional records. No bank or AI service is connected.</p>`+
+ [['ready','Complete comparison'],['partial','Missing history'],['failed','ChatGPT explanation unavailable'],['paused','Bank access declined'],['lock','Locked workspace'],['settings','Privacy & access'],['theme','Switch appearance']].map(([k,n])=>btn(k,n+icon("right"),"item")).join(""))
+ case "partial":case "failed":case "ready":case "paused":
+   draft="";view=0;sel=0;totalsMode=false;answerCloud=key==="failed";paused=key==="paused";scenario=paused?'ready':key;sheet.close();render(true);return
+ case "local":scenario="ready";answerCloud=false;break
+ case "provider":return modal("Answer with",`${btn("mac",'<span>This Mac<small> · Local calculations</small></span>'+(cloud?'':icon('check')),"item")}${btn("cloud",'<span>ChatGPT<small> · Simulated sharing preview</small></span>'+(cloud?icon('check'):''),"item")}`)
+ case "mac":case "cloud":cloud=key==="cloud";break
+ case "lock":locked=true;draft="";cloud=false;sheet.replaceChildren();break
+ case "unlock":locked=false;break
+ case "theme":document.documentElement.classList.toggle("dark");break
+ case "settings":return modal("Privacy & access",`<p>Preview settings reset when you reload. They won’t change Stashed.</p>
+ <div class="row"><label for="delay">Lock after inactivity</label><select id="delay">${[5,15,30].map(x=>`<option ${x===delay?'selected':''} value="${x}">${x} minutes</option>`).join("")}</select></div>
+ <p class="light">Closing the workspace, locking your Mac or putting the display to sleep always ends the session.</p>
+ ${btn("access",`Connections <b>${paused?"Review bank access":"No action needed"}</b>`,"item")}
+ ${btn("lock","Simulate lock"+icon("lock"),"item")}`,btn("dismiss","Cancel")+btn("save","Apply in preview","main"))
+ case "save":delay=+$("#delay").value;break
+ case "access":return access()
+ case "retry":paused=false;render();return access()
+ case "math":return modal("How this was calculated",`<p>Fictional records · USD · Posted spending after refunds. Internal transfers and card payments are excluded.</p>`+
+ (view===2&&scenario!=="partial"?totals.map((v,i)=>pair(months[i],money(v))).join("")+pair("October minus May",signed(totals[5]-totals[0])):
+ list.map(r=>pair(label(r),scenario==="partial"?money(r.b):`${money(r.a)} → ${money(r.b)}`)).join("")+
+ `<div class="line"></div>`+(scenario==="partial"?pair("Recorded in October",money(b)):pair("September → October",`${money(a)} → ${money(b)}`)+pair("Difference",signed(b-a)))) )
+ case "sources":return modal("Answer details",`${pair("Source","Fictional ledger")}${pair("Calculation","On this Mac")}${pair("Explanation",scenario==='failed'?"Unavailable":answerCloud?"ChatGPT preview":"This Mac")}${pair("History",scenario==='partial'?'Missing September activity':'Available for both periods')}<div class="line"></div><p>${paused?"Bank sync is paused. ":""}No information leaves this offline prototype.</p>${btn("access","Review connections","link")}`)
+ case "dismiss":sheet.close();return
+ }
+ if(sheet.open)sheet.close()
+ render()
+}
+document.addEventListener("click",event=>{
+ let button=event.target.closest("button")
+ if(!button)return
+ const key=button.dataset.do
+ actions(key)
+ if(!sheet.open){
+ const target=locked?$("#locked button"):key==="show4"||key==="mac"||key==="cloud"?$("#prompt"):document.querySelector(`[data-do="${key}"]`)
+ target?.focus({preventScroll:true})
+ }
+})
+render()
+</script></body></html>

@@ -1,0 +1,798 @@
+<!DOCTYPE html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>Stashed · Insights</title><style>
+*{box-sizing:border-box}body,button,input{font:15px/1.4 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;letter-spacing:-.22px}
+body{margin:0;background:#dadce4;color:#151723}button{border:0;background:none;color:inherit;padding:0;cursor:pointer;text-align:inherit}button:hover{filter:brightness(.95)}button:focus-visible{outline:3px solid #6586fe;outline-offset:3px}
+#app{--bg:#f4f5f9;--panel:#fff;--side:#fcfcfe;--text:#181a25;--sub:#686c7b;--rule:#ebecf1;--soft:#f4f5fa;--accent:#4c50de;--line:#5758eb;--tint:#ebebff;--mint:#13835b;--pale:#e2f7ee;--rest:#e9ebf3;--warm:#a45620;--orange:#f5a461;--shadow:0 2px 4px #171b3610,0 0 0 1px #171b3605;position:relative;width:1512px;height:982px;display:grid;grid-template-columns:218px 1fr;color:var(--text);background:var(--bg);transform-origin:0 0;overflow:hidden}
+#app.dark{--bg:#13151d;--panel:#1e212c;--side:#191b24;--text:#f7f7fb;--sub:#afb4c7;--rule:#323544;--soft:#282c39;--accent:#b1b3ff;--line:#9896ff;--tint:#303053;--mint:#65d9ac;--pale:#193f38;--rest:#393c4c;--warm:#ffbd8a;--shadow:0 0 0 1px #ffffff0d}
+#frame{margin:auto;overflow:hidden;border-radius:20px;box-shadow:0 18px 54px #18204624,0 1px 4px #151b301f}
+.row,.spread,.btn,.round,.nav,.ic,.mini,.balance,.lineitem,.period,.tip,.tag{display:flex;align-items:center}.spread{justify-content:space-between}.row{gap:10px}.col{display:flex;flex-direction:column}.grow{flex:1;min-width:0}.grid{display:grid;gap:20px}.quiet,small{color:var(--sub)}small{font-size:14px;line-height:1.45;display:block}b,strong,h1,h2,h3,p{margin:0}b,strong{font-weight:600}h1{font-size:34px;line-height:1.2;letter-spacing:-.85px;font-weight:635}h2{font-size:21px;letter-spacing:-.58px;line-height:1.3;font-weight:640}h3{font-size:16px;font-weight:600;line-height:1.4;letter-spacing:-.28px}svg{flex-shrink:0;display:block}button svg{pointer-events:none}.btn,.round,.ic,.mini{justify-content:center;flex-shrink:0}.btn,.round{background:var(--panel);box-shadow:var(--shadow);height:42px;border-radius:13px;gap:8px;font-size:15px;font-weight:550}.round{width:42px}.btn{padding:0 16px}.btn.solid{background:var(--text);color:var(--panel)}.btn.soft{background:var(--soft);box-shadow:none;font-size:14px;height:36px;padding:0 13px;border-radius:10px}.btn.accent{background:#5356df;color:#fff}.link{color:var(--accent);font-weight:550;font-size:14px;display:inline-flex;gap:5px;align-items:center}.link:hover{text-decoration:underline}
+
+#app{--bg:#f4f5fa;--side:#fdfdff;--text:#161827;--sub:#666a80;--soft:#f3f4f9;--rule:#e9eaf3;--rest:#e3e5f2;--line:#6658ed;--accent:#5849d3;--tint:#eeecff;--mint:#087958;--green:#1baf86;--pale:#e3f7f0;--warn:#a84c25;--peach:#fff1e7;--coral:#fb936d;--shadow:0 2px 3px #15193c05,0 0 0 1px #22225008}
+#app.dark{--side:#151722;--bg:#0f111d;--panel:#1c1f2e;--soft:#272a3d;--rest:#393e56;--rule:#31354a;--line:#a697ff;--accent:#b7adff;--green:#47cba3;--warn:#ffbc96;--peach:#412e30;--coral:#ffab88}
+p{line-height:1.5}h1{font-size:32px;letter-spacing:-1px}h2{font-size:20px}h3{font-size:16px}.sub{color:var(--sub)}.purple{color:var(--accent)}.positive{color:var(--mint)}.warm{color:var(--warn)}.dot{display:inline-block;border-radius:50%;width:9px;height:9px;flex-shrink:0}.num,.big,.fig,.giant{font-variant-numeric:tabular-nums;letter-spacing:-.45px;font-weight:600}.big,.fig,.giant{font-weight:620;letter-spacing:-1.15px;font-size:32px;line-height:1.18}.big{font-size:45px;letter-spacing:-1.6px}.giant{font-size:53px;letter-spacing:-2px}
+aside{display:flex;flex-direction:column;background:var(--side);border-right:1px solid var(--rule);padding:21px 14px}.traffic{gap:8px;padding:0 10px}.traffic i{width:12px;height:12px;border-radius:50%;box-shadow:inset 0 0 0 1px #0001}.brand{margin:33px 11px 35px;font-size:25px;font-weight:700;letter-spacing:-1px;gap:11px}.nav{padding:0 14px;height:46px;border-radius:13px;gap:13px;font-size:15.5px;font-weight:510;margin:2px 0;color:var(--sub)}.nav.active,.nav.active:hover{background:var(--tint);color:var(--accent);font-weight:630}.nav:hover,.hoverable:hover,.merchant:hover{background:var(--soft)}.nav svg{stroke-width:1.85}.nav kbd{font:12px -apple-system,sans-serif;margin-left:auto}.sidehead{border-top:1px solid var(--rule);margin:20px 12px 9px;padding-top:23px;font-weight:570;font-size:14px}.account{padding:9px 10px;gap:11px;border-radius:11px;font-size:14px}.account small{font-size:13px}.mini{height:33px;width:33px;border-radius:11px}.ic{width:43px;height:43px;border-radius:14px}.profile{border-top:1px solid var(--rule);margin:17px 7px 0;padding:20px 2px 0}.profile small{font-size:13px}
+main{padding:0 34px 30px;min-width:0}.top{height:106px}.top h1{line-height:1.2}.top small{margin-top:5px}.sync{font-size:14px;gap:8px;color:var(--sub);margin-right:14px}.spark{background:linear-gradient(110deg,#6a57ed,#5941d1);color:#fff;box-shadow:inset 0 1px 0 #ffffff40,0 2px 4px #4a31b326}.spark kbd{font:13px -apple-system,sans-serif;background:#ffffff24;padding:2px 5px;border-radius:6px;margin-left:5px}
+.round{width:40px;height:40px;border-radius:50%}.btn{border-radius:22px;padding:0 18px}.btn.soft{border-radius:18px}.card,.scene,.panel{border-radius:24px;background:var(--panel);box-shadow:var(--shadow);position:relative;overflow:hidden;min-width:0}.card,.panel{padding:26px 28px}.box{border-radius:18px;padding:18px 20px;background:var(--soft)}.head{height:32px}.stat{display:flex;flex-direction:column;padding:23px 24px}.stat:hover{box-shadow:0 4px 17px #38326010,0 0 0 1px var(--rest)}.stat h2{font-size:18px}.stat .fig{margin:16px 0 5px}.stat .head{height:26px}.tag{display:inline-flex;height:26px;gap:4px;font-size:14px;padding:0 8px;border-radius:8px;background:var(--pale);color:var(--mint);font-weight:600}.tag.rose{color:var(--warn);background:var(--peach)}.period{padding:3px;gap:1px;background:var(--soft);border-radius:11px}.period button{height:29px;border-radius:8px;min-width:46px;padding:0 10px;text-align:center;font-size:13px;color:var(--sub);font-weight:540}.period .on{color:var(--text);background:var(--panel);box-shadow:0 1px 4px #101b4420;font-weight:620}
+.worthChart{margin-top:2px}.chart text{fill:var(--sub);font-size:13px}.chart .marker{pointer-events:none;opacity:0}.chart .datum:hover .marker,.chart .datum:focus-visible .marker{opacity:1}.chart .marker text{fill:var(--panel);font-size:14px;font-weight:600}.chart .datum:focus{outline:none}.scene{background:#282655;color:#fff;isolation:isolate}.vista{position:absolute;inset:0;z-index:-1}.scene .round{color:white;background:#ffffff1f;border:1px solid #ffffff2e;width:30px;height:30px;box-shadow:none}.scene p{font-size:16px;line-height:1.45;color:#f6f2ff}.scene h2{font-size:32px;letter-spacing:-1.05px;line-height:1.12}.scene .btn{background:white;color:#282344;height:39px;font-size:14px;box-shadow:0 2px 7px #170a4630}.label{font-size:13px;font-weight:570}.eyebrow{font-weight:620;font-size:12px;letter-spacing:1.35px;text-transform:uppercase}.sep{width:1px;height:18px;background:var(--rule)}
+.grid{display:grid;gap:20px}.column{display:flex;flex-direction:column;min-width:0}.twin{grid-template-columns:1.65fr 1fr;height:846px}.twin>div{min-width:0}.lineitem{gap:13px;min-height:52px;width:100%}.lineitem+.lineitem{border-top:1px solid var(--rule)}.postcard{border-radius:18px;overflow:hidden}.postcard>svg{width:100%;height:100%}.legend{display:flex;align-items:center;font-size:14px;gap:9px;height:30px}.num{font-size:16px}.ring{position:relative}.ring .middle{position:absolute;inset:0;display:grid;place-content:center;text-align:center}.ic svg{stroke-width:1.85}.merchant{display:flex;align-items:center;gap:12px;width:100%;padding:10px 6px;border-radius:12px}.merchant .num{font-size:15px}.merchant small{font-size:13px}.track{width:100%;height:10px;background:var(--rest);overflow:hidden;border-radius:20px;display:flex}.track i{display:block;height:100%;border-radius:inherit}.explain{border-radius:17px;background:var(--tint);padding:18px 20px;gap:14px}.explain p{font-size:15px;margin-top:3px}.fine{color:var(--sub);font-size:13px;line-height:1.5}.note{margin:10px 0 0;color:var(--sub);font-size:15px}
+.tile{display:block;border-radius:16px;background:var(--soft);padding:14px 16px}.tile b{font-size:21px;letter-spacing:-.65px;display:block;margin-top:4px}.glass{position:absolute;inset:0;background:#1118324f;z-index:3;display:grid;place-content:center;backdrop-filter:blur(5px)}.modal{width:490px;border-radius:24px;box-shadow:0 24px 100px #0b0b2740;padding:27px 30px;max-height:850px;overflow:auto}.modal h2{font-size:23px}.modal .lineitem{min-height:47px}.modal p{color:var(--sub);font-size:16px;margin:13px 0}.modal .btn{margin-top:16px}
+input{color:var(--text);background:transparent}input[type=range]{align-self:center;max-width:calc(100% - 10px);-webkit-appearance:none;appearance:none;height:8px;border-radius:10px;margin:18px 0 10px;width:100%;cursor:pointer;accent-color:var(--line);background:linear-gradient(90deg,var(--line) var(--fill),var(--rest) var(--fill))}input[type=range]::-webkit-slider-thumb{appearance:none;width:20px;height:20px;background:var(--panel);box-shadow:0 0 0 3px var(--line),0 2px 6px #21165245;border-radius:50%}input[type=checkbox]{width:20px;height:20px;accent-color:#6658ed;cursor:pointer;margin:0}.choice{border:1.5px solid var(--rule);border-radius:17px;padding:15px 16px;flex:1}.choice.on{border-color:var(--line);background:var(--tint)}.choice b{display:block;margin-top:7px;font-size:17px}.choice small{font-size:13px;margin-top:3px}
+.composer{height:62px;gap:12px;background:var(--panel);border:1.5px solid var(--rest);border-radius:22px;padding:0 10px 0 20px;box-shadow:0 4px 12px #11152a06}.composer input{border:none;flex:1;min-width:0;font-size:16px;outline:none}.composer:focus-within{border-color:var(--line)}.composer .round{background:var(--line);color:var(--panel)}.bubble{color:var(--text);border-radius:21px 21px 5px 21px;padding:13px 19px;font-size:17px;line-height:1.4;background:var(--tint);max-width:88%;margin-left:auto;width:fit-content;overflow-wrap:anywhere}.answer{margin:16px 0 24px}.answer h2{font-size:25px;letter-spacing:-.65px}.answer p{font-size:16.5px;line-height:1.5;color:var(--sub);margin-top:8px}.answer .link{margin-top:13px}.follow{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}.follow button{font-size:14px;height:36px;box-shadow:none;border:1px solid var(--rest)}.follow button:hover{color:var(--accent);border-color:var(--accent)}.scroll{overflow:auto;scrollbar-width:thin;scrollbar-color:var(--rest) transparent}
+.private main>*:not(.top),.private .account,.private .modal,.private .top .btn,.private .top small{visibility:hidden}.cover{display:none}.private .cover{position:absolute;left:218px;right:0;top:280px;display:grid;justify-items:center;gap:18px}.private .sync,.private .profile,.private .sidehead{visibility:hidden}
+@media(prefers-reduced-motion:no-preference){button{transition:background-color .15s,box-shadow .15s,filter .15s}button:active{transform:scale(.985)}}
+.deck{height:846px;display:grid;gap:20px;grid-template-rows:457px 369px}.deck .card{padding:23px 25px}.twoUp{display:grid;gap:20px;grid-template-columns:1.73fr 1fr;min-height:0}.threeUp{display:grid;gap:20px;grid-template-columns:1fr 1fr 1fr;min-height:0}.deck .head{height:32px}.deck .hero{font-size:32px;letter-spacing:-1.1px;line-height:1.2;font-weight:640}.deck .caption{font-size:15px;line-height:1.45;color:var(--sub);margin-top:6px}.deck .caption b{color:var(--text)}.deck .key{font-size:13px;gap:7px;color:var(--sub)}.deck .key .dot:not(:first-child){margin-left:10px}.deck .key .dot{width:9px;height:9px}.deck .tail{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--rule);padding-top:14px}.deck .tail p{font-size:14px;line-height:1.42}.deck .period button{min-width:36px;font-size:13px}.viz text{font-size:13px;fill:var(--sub);font-variant-numeric:tabular-nums}.viz .em{fill:var(--text);font-size:14px;font-weight:590}.viz .highlight{fill:var(--accent);font-weight:650}.viz .point{cursor:pointer}.viz .point:hover .hl,.viz .point:focus .hl{opacity:1}.viz .point:focus-visible{outline:2px solid var(--accent);outline-offset:1px}.deck .bigText{font-size:26px;font-weight:640;letter-spacing:-.8px}.deck button.tilemap{position:absolute;padding:14px;border-radius:13px;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;font-weight:600;font-size:14px;line-height:1.1;letter-spacing:-.25px;overflow:hidden}.deck .tilemap b{font-size:17px;letter-spacing:-.35px}.deck button.tilemap:hover{filter:brightness(1.07)}.deck .tinted{background:linear-gradient(146deg,var(--panel) 10%,var(--tint) 140%)}.deck .night{background:linear-gradient(140deg,#272453,#393683 68%,#6154ae);color:#fff}.night .caption,.night small,.night .key,.night .viz text{color:#d8d7fc;fill:#dbdafc}.night .link{color:#fff}.night .tail{border-color:#ffffff30}.night .round{background:#ffffff1c;box-shadow:none}.night .head svg{color:white}.deck .matrix{display:grid;gap:5px;grid-template-columns:82px repeat(4,1fr);align-items:center}.matrix button,.matrix span{display:grid;place-items:center;height:38px;border-radius:9px;font-size:14px;font-weight:570;letter-spacing:-.35px}.matrix span{height:25px;color:var(--sub);font-size:13px}.deck .cell{font-size:14px;display:grid;place-items:center;border-radius:10px;font-weight:550}.deck .cell:hover{outline:2px solid var(--line)}.deck .picked{box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--line)}.deck .gap{height:10px}.deck .labelNum{letter-spacing:-.5px;font-weight:600;font-size:19px}.deck .merchant svg.viz{width:calc(100% - 74px)}.deck .mover{padding:9px 0}.deck .mover .row{gap:7px}.insSwitch{background:var(--rest);border-radius:18px;padding:4px}.insSwitch button{font-size:14px;min-width:90px;height:33px;border-radius:16px}.brand{margin:27px 11px 23px}.nav{height:43px;flex-shrink:0}.sidehead{margin-top:15px;padding-top:17px}.account{padding:8px 10px}.deck .clickText{font-size:14px;color:var(--accent);font-weight:570}.deck .clickText:hover{text-decoration:underline}.deck .inline{padding:9px 13px;gap:9px;font-size:14px;border-radius:12px}.deck .inline p{margin:0;font-size:14px}.deck .night .flat{background:#ffffff1e}.deck .flat{background:var(--soft);box-shadow:none;width:30px;height:30px}.deck .subtle{font-size:13px;color:var(--sub);font-weight:500}.deck svg text{letter-spacing:-.2px}
+</style>
+<div id="frame"><div id="app"></div></div><div id="review" hidden></div>
+
+<script>
+const app=document.querySelector('#app'),frame=document.querySelector('#frame'),review=document.querySelector('#review');
+const paths={
+home:'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z',
+activity:'M2 7h18m-5-5 5 5-5 5m7 5H4m5-5-5 5 5 5',
+spend:'M11 3a9 9 0 1 0 10 10H11z M15 2v7h7a8 8 0 0 0-7-7Z',
+plan:'M3 7h16a2 2 0 0 1 2 2v10a1 1 0 0 1-1 1H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h13v3 M21 11h-5a2.5 2.5 0 0 0 0 5H21',
+ask:'M10 3Q11.7 11 19 12 11.7 13 10 21 8.3 13 1 12 8.3 11 10 3Z M19 2v6m-3-3h6M20 17v4m-2-2h4',
+plus:'M12 5v14M5 12h14',right:'m9 6 6 6-6 6',down:'m6 9 6 6 6-6',up:'M5 19 19 5M6 5h13v13',forward:'M4 12h16m-6-6 6 6-6 6',back:'M20 12H4m6-6-6 6 6 6',
+eye:'M2 12Q12 -4 22 12 12 28 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0',hide:'M3 3l18 18M3 8q-1 2-1 4 6 10 15 6M8 5q8-3 14 7l-2 3',
+check:'M4 12l5 5L20 6',sync:'M21 11a9 9 0 0 0-16-5L3 8m0-5v5h5m-5 5a9 9 0 0 0 16 5l2-2m0 5v-5h-5',
+sun:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0',
+moon:'M21 14a9.5 9.5 0 0 1-11-11 9.4 9.4 0 1 0 11 11Z',
+gear:'M10 2h4l.6 2.6 2 .9L19 4.2 21.8 8l-1.9 2v3l2 2-2.7 4-2.6-1-2 .9L14 22h-4l-.6-3-2-.9-2.6 1L2 15l2-2v-3L2.2 8 5 4.2l2.4 1.3 2-.9ZM16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+bank:'M2 9 12 3l10 6ZM5 12v6m5-6v6m4-6v6m5-6v6M2 21h20',
+leaf:'M4 19C-1 7 14 7 20 3c3 16-9 20-16 16ZM3 22l12-11',
+card:'M2 6q0-2 2-2h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2ZM2 9h20M6 15h4',
+chart:'M3 19V5m0 14h18M6 15l5-6 3 3 6-8',
+coffee:'M3 8h14v5a7 7 0 0 1-14 0Zm14 1h2a3 3 0 0 1 0 6h-2M6 2l1 2m4-2 1 2',
+market:'M2 10h20l-3 10H5ZM6 10l4-7m8 7-4-7m-4 11v2m4-2v2',
+bag:'M4 7h16l1 14H3ZM8 10V6a4 4 0 0 1 8 0v4',
+pay:'M3 6h18v13H3ZM8 6V3h8v3M3 11q9 4 18 0M12 11v4',
+bolt:'m14 2-11 12h8l-1 8 11-13h-8Z',
+music:'M9 17V6l11-3v12m-11 2a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0m11-2a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0',
+wifi:'M2 8q10-8 20 0M5 12q7-6 14 0m-11 4q4-4 8 0m-4 4h.1',train:'M5 5q0-2 2-2h10q2 0 2 2v11q0 2-2 2H7q-2 0-2-2ZM5 11h14M8 14h.1m8 0h.1M8 18l-3 3m11-3 3 3',
+target:'M21 12a9 9 0 1 1-9-9m5 9a5 5 0 1 1-5-5m0 5 9-9m-4 4V3m0 4h4',
+close:'m6 6 12 12M18 6 6 18',send:'M12 20V4M5 11l7-7 7 7',lock:'M5 10h14v11H5ZM8 10V7a4 4 0 1 1 8 0v3m-4 5v2',
+clock:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3 2',search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6',
+food:'M4 3v5q0 6 6 2V3M7 3v18M19 3q-6 4-5 11h5m0-11v18',heart:'M12 21 3 12C-2 4 8 0 12 7c4-7 14-3 9 5Z'
+}
+
+
+const icon=(i,w=20,c='currentColor',s=1.75)=>`<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="${s}" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[i]}"/></svg>`
+const brand=`<svg width="35" height="35" viewBox="0 0 32 32"><rect width="32" height="32" rx="10" fill="#5656ea"/><path d="M11 7h15l-2 4H9zm-2 7h15l-2 4H7zm-2 7h15l-2 4H5z" fill="white"/></svg>`
+const smile=`<svg viewBox="0 0 40 40" width="39" height="39"><circle cx="20" cy="20" r="20" fill="#ffdda8"/><path fill="#28213c" d="M7 32Q2 17 11 9t18 0q7 4 4 24z"/><path fill="#ed946a" d="M15 25h10v12H15z"/><path fill="#ffb78d" d="M11 17q5-1 9-7 2 6 9 7v4q-1 10-9 10t-9-10"/><path fill="none" stroke="#582f2a" stroke-linecap="round" stroke-width="1.6" d="M16 19v1m8-1v1m-6 5q2 2 4 0"/><path fill="#6866c9" d="M7 35q0-4 8-5 4 6 10 0 7 1 8 5-13 10-26 0"/></svg>`
+const accts=[['bank','Checking',6240.50,'#456adc','#e4edff'],['leaf','Savings',20900,'#187e66','#d8f5e9'],['chart','Investments',17000,'#7852c4','#efe8ff'],['card','Credit card',-1460,'#b25b31','#ffead8']]
+const cats=[['home','Housing',1280,'#6364e8'],['market','Groceries',386.20,'#32af92'],['food','Dining',264.50,'#f29b58'],['train','Transport',153.80,'#6597ea'],['bag','Shopping',140,'#d685b7']]
+const bills=[['wifi','Internet',64,18,'#4968ce','#ebefff'],['music','Music subscription',12,20,'#c95b79','#ffecf1'],['bolt','Electricity',125,22,'#a66318','#fff0cc'],['train','Transit pass',90,28,'#257d6b','#dcf5e8']]
+let tx=[['coffee','Juniper Coffee','Dining','Today',-6.50,'#915336','#f9e8d9'],['market','Field Market','Groceries','Today',-84.20,'#187453','#def3de'],['pay','Paycheck','Income','Yesterday',2800,'#4964cd','#e5ebff'],['activity','To savings','Transfer','Yesterday',450,'#7153b2','#eee8ff'],['bag','Harbor Goods','Shopping','Dec 13',-56,'#b65689','#ffebf4'],['train','City Rail','Transport','Dec 12',-19.50,'#416fd1','#e2edff'],['food','Pine & Olive','Dining','Dec 12',-64,'#9f5029','#ffebdb'],['home','Rent','Housing','Dec 1',-1280,'#5353c9','#e9eaff']]
+const moreTx=[['Corner Deli','Dining',11,28],['Riverside Market','Groceries',10,97],['City Bikes','Transport',10,24.30],['North Books','Shopping',9,48],['Terra Pizza','Dining',7,76],['Orchard Market','Groceries',6,92],['Transit pass','Transport',5,90],['Maple Kitchen','Dining',4,90],['Paper Theory','Shopping',4,36],['Green Basket','Groceries',3,113],['Airport shuttle','Transport',2,20]]
+for(const [name,cat,day,cost] of moreTx){let [i,,,,,fg,bg]=tx.find(row=>row[2]===cat);tx.push([i,name,cat,'Dec '+day,-cost,fg,bg])}
+const dayFor=t=>t[3]==='Today'?16:t[3]==='Yesterday'?15:+t[3].slice(4)
+tx.sort((a,b)=>dayFor(b)-dayFor(a))
+const daily=Array(16).fill(0)
+for(const t of tx)if(t[4]<0)daily[dayFor(t)-1]-=t[4]
+const money=(v,d=2)=>`${v<0?'−':''}$${Math.abs(v).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d})}`
+const cash=(v,d=2)=>`<span class="money">${money(v,d)}</span>`
+const ico=(name,c,b,mini=false)=>`<span class="${mini?'mini':'ic'}" style="background:${b};color:${c}">${icon(name,mini?18:22)}</span>`
+const link=(label,action)=>`<button class="link" onclick="${action}">${label}${icon('right',15)}</button>`
+const dot=c=>`<i class="dot" style="background:${c}"></i>`
+function landscape(wide=false){
+let n=3;const rnd=()=>((n=(n*16807)%2147483647)/2147483647)
+let W=wide?1040:440, night=mode==="dark"
+const ridges=(base,amp,color)=>{let d=`M-5 255`;for(let i=-5;i<450;i+=3)d+=` L${i} ${base+amp*(Math.sin(i/40)+Math.cos(i/33+base)+Math.sin(i/21)/2)+rnd()*3}`;return `<path d="${d}V255Z" fill="${color}"/>`}
+function pine(x,y,h,c){return `<g transform="translate(${x} ${y}) scale(${h/55})" fill="${c}"><path d="M0-55L-5-41l3-2-7 13 5-2-9 14 6-2-9 14 14-4v12h4v-12l14 4-9-14 6 2-9-14 5 2-7-13 3 2Z"/></g>`}
+const tower=Array.from({length:4},(_,i)=>`<path fill="#303258" d="M${-17-i*2} ${16*i}h${34+i*4}v14h-${34+i*4}Z"/><path fill="#f28c75" d="M${-16-i*2} ${16*i+3}h${31+i*4}v4H${-16-i*2}Z"/><path fill="#25254f" d="M${-32-i*3} ${16*i+2}q17 -1 ${32+i*3} -16q15 15 ${32+i*3} 16l-4 4H${-28-i*3}Z"/>`).join('')
+let birds=[[-1,5],[9,-4],[17,1]].map(([x,y])=>`<path transform="translate(${x} ${y})" d="M0 0q3-1 5 2 2-4 6-4" fill="none" stroke="#645279" stroke-width="1.25"/>`).join('')
+let horizon=Array.from({length:60},()=>`<rect x="${rnd()*435}" y="${170+rnd()*54}" width="${3+rnd()*46}" height="${.4+rnd()}" fill="${rnd()>.5?'#ffe4bd':'#767dc0'}" opacity=".68"/>`).join('')
+let trees=Array.from({length:53},(_,i)=>pine(i*9,228,20+Math.pow(Math.abs(i-25)/25,3)*(40+rnd()*67)+rnd()*22,'#272851')).join('')
+let scenic=`<svg viewBox="0 0 ${W} ${wide?290:205}" preserveAspectRatio="xMidYMid slice"><defs>
+<linearGradient id="dawn" x2="0" y2="1"><stop stop-color="#9898e4"/><stop offset=".52" stop-color="#ffd0bd"/><stop offset=".72" stop-color="#ffdeb5"/><stop offset="1" stop-color="#8485c6"/></linearGradient>
+<linearGradient id="rock" x2=".25" y2="1"><stop stop-color="#55529f"/><stop offset="1" stop-color="#aba1d6"/></linearGradient>
+<linearGradient id="mist"><stop stop-color="#edeaff"/><stop offset=".30" stop-color="#edeaff"/><stop offset=".40" stop-color="#edeaff" stop-opacity=".94"/><stop offset=".59" stop-color="#edeaff" stop-opacity="0"/></linearGradient>
+<linearGradient id="water" x2="0" y2="1"><stop stop-color="#fec7af"/><stop offset=".55" stop-color="#a2a0dc"/><stop offset="1" stop-color="#5c69ae"/></linearGradient>
+</defs>
+<rect width="100%" height="100%" fill="url(#dawn)"/>
+<g transform="${wide?'translate(405 -16) scale(1.48)':'translate(0 -5)'}">
+${night?Array.from({length:56},()=>`<circle cx="${rnd()*430}" cy="${rnd()*80}" r="${rnd()*.9+.22}" fill="#fbf7ef" opacity=".8"/>`).join(""):""}
+<circle cx="315" cy="74" r="43" fill="#ff795f"/><circle cx="315" cy="74" r="36" fill="#ff8664"/>
+<path d="M-10 63h115q21-1 4-4H61l23-3H25l-15 3H-10M236 84h127l25-3h-58l-8-3h-44zm25-55h124l18-3h-68l-5-3h-27Z" fill="#ffe0ca" opacity=".76"/>
+<g transform="translate(111 36)">${birds}</g>
+<path d="M0 154Q111 138 184 66l12-13 20-1 22 21q57 51 174 83" fill="url(#rock)"/>
+<path d="M52 148Q159 106 195 54l11 1-32 48 6-15-31 32-8-2-15 14Z" fill="#8783c6"/>
+<path d="M196 53l19-1 22 20 27 20-29-12 7 12-21-20 4 12-15-19-1 8-7-8-23 28 11-20-28 20 6-10-27 15 38-27Z" fill="#fff5dd"/>
+<path d="M214 58l53 59-19-15 40 31-64-37 11 3Z" fill="#464d96" opacity=".63"/>
+${ridges(140,8,'#7977b2')}${ridges(153,11,'#505c99')}
+<rect y="163" width="445" height="87" fill="url(#water)"/>${horizon}
+<path d="M-4 119q30-3 73 25t99 29H-4Z M440 115q-62 9-72 28t-118 31h190Z" fill="#444782"/>
+<g transform="translate(${wide?92:66} 110) scale(.94)"><path d="M-2 -6 0-47 2-6Z" fill="#22244b"/><path d="M-4-20h8m-7-5h6m-6-5h6m-5-5h4" stroke="#22244b" stroke-width="2"/>${tower}</g>
+<path d="M0 169q100-21 194 48H0ZM450 152q-97 15-161 71h160Z" fill="#353966"/>
+${trees}
+<path fill="#242448" d="M0 182q63-8 142 19l89 10q84-18 110-20l100-16v90H0Z"/>
+<path fill="none" stroke="#242448" stroke-width="6" d="M447 16q-9 35-56 48t-50 53M389 64l20-43"/>
+${Array.from({length:59},()=>{let x=rnd()*116;return `<ellipse cx="${450-x}" cy="${rnd()*51+x*.57-8}" rx="${3+rnd()*16}" ry="${3+rnd()*7}" fill="${['#e97c88','#ffa48f','#f99890','#ffc2a3'][Math.floor(rnd()*4)]}"/>`}).join('')}
+</g>${wide?'<rect width="100%" height="100%" fill="url(#mist)"/>':''}</svg>`
+if(night)for(const [old,newColor] of Object.entries({'#edeaff':'#262747','#9898e4':'#202458','#ffd0bd':'#6767b0','#ffdeb5':'#d88ca4','#8485c6':'#384687','#ff795f':'#fff1c8','#ff8664':'#fff4cf','#ffe0ca':'#938ace','#fec7af':'#d8a6d1','#a2a0dc':'#777fc1','#ffdea5':'#7684ce','#ffe4bd':'#a6b2e2','#ffa48f':'#c9789a','#f99890':'#d587aa','#ffc2a3':'#f198b0'}))scenic=scenic.replaceAll(old,newColor)
+return scenic
+}
+
+// All examples are fictional. Accounting is in integer cents. Only the scenario chart uses a compound rate.
+const params=new URLSearchParams(location.search)
+let page=params.get('view')||'insights',mode=params.get('theme')||'light',masked=false,range=3,slide=0,category='Dining',horizon=10,rate=5,choice=params.get('view')==='split'?2:0
+if(page==='split')page='plan'
+const lenses=['Momentum','Drivers','Timing','Scenarios']
+let lens=Math.max(0,lenses.findIndex(n=>n.toLowerCase()===page))
+if(lens||page==='momentum')page='insights'
+function explore(index=0){lens=index;go('insights')}
+const nav=[['pulse','Pulse','pulse'],['insights','Insights','insights'],['spend','Spending','spend'],['flow','Cash flow','waves'],['invest','Investments','trend'],['goals','Goals','target'],['plan','Opportunities','bulb'],['ask','Ask Stashed','ask']]
+Object.assign(paths,{
+insights:'M3 19h3v-6H3zM10.5 19h3V8h-3zM18 19h3V4h-3z',
+pulse:'M2 13h5l4-10 3 17 3-9 2 2h3',
+waves:'M2 7q4-4 10 0t10 0M2 12q4-4 10 0t10 0M2 17q4-4 10 0t10 0',
+trend:'m3 17 7-7 4 4 8-9m-7 0h7v7M3 21h18',
+bulb:'M9 18c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9zM10 21h4M12 17v-6m-2-2 2 2 2-2',
+left:'m15 6-6 6 6 6',calendar:'M3 6q0-2 2-2h14q2 0 2 2v13q0 2-2 2H5q-2 0-2-2ZM7 2v5m10-5v5M3 10h18M8 14h2m4 0h2M8 17h2',
+layers:'m2 7 10-5 10 5-10 5ZM2 12l10 5 10-5M2 17l10 5 10-5',
+plane:'m2 11 20-8-7 19-4-8Zm9 3L22 3',
+pie:'M21 13a9 9 0 1 1-10-10v10ZM15 3a7 7 0 0 1 6 6h-6Z',
+info:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 11v5m0-9v.2',
+shield:'M12 2 3 6v6q0 6 9 10 9-4 9-10V6ZM8 12l3 3 5-6',
+dots:'M5 12h.02M12 12h.02M19 12h.02'
+})
+const old=[['Rent','Housing',1,1280],['Pine & Olive','Dining',11,48],['Maple Kitchen','Dining',4,52],['Corner Deli','Dining',9,22],['Juniper Coffee','Dining',15,6.50],['Terra Pizza','Dining',7,36],['Green Basket','Groceries',2,95],['Orchard Market','Groceries',7,82],['Riverside Market','Groceries',12,90],['Field Market','Groceries',13,77.20],['City Rail','Transport',15,34.50],['Transit pass','Transport',5,90],['City Bikes','Transport',4,24.30],['Airport shuttle','Transport',1,20],['Harbor Goods','Shopping',7,41],['North Books','Shopping',8,48],['Paper Theory','Shopping',14,36]]
+const cent=x=>Math.round(x*100), dollars=(x,d=2)=>money(x/100,d),fmt=x=>dollars(x,x%100===0?0:2),signed=x=>(x>0?'+':'')+fmt(x)
+const records=[tx.filter(t=>t[4]<0).map(t=>[t[1],t[2],dayFor(t),cent(-t[4])]),old.map(([n,c,d,v])=>[n,c,d,cent(v)])]
+const rows=(k,c='',m='',from=1,to=16)=>records[k].filter(([name,cat,d])=>(!c||cat===c)&&(!m||name===m)&&d>=from&&d<=to)
+const total=a=>a.reduce((s,t)=>s+t[3],0),sum=(...arg)=>total(rows(...arg))
+const costs=sum(0),diff=costs-sum(1),income=cent(tx.find(t=>t[2]==='Income')[4]),left=380000-costs-bills.reduce((s,b)=>s+cent(b[2]),0)
+const net=accts.reduce((s,a)=>s+cent(a[2]),0),findCat=c=>cats.find(t=>t[1]===c)
+const levers=[['Dining','Match November’s dining spend',10000],['Groceries','Bring grocery costs back to November',4200],['Shopping','Trim nonessential purchases',1500]]
+let cuts=[10000,4200,1500],on=[true,true,false],manual=null
+const freed=()=>cuts.reduce((s,v,i)=>s+(on[i]?v:0),0),amount=()=>manual??freed()
+const scenarios=(monthly,years,r)=>{let balance=0;for(let n=0;n<years*12;n++)balance=balance*(1+r/1200)+monthly;return Math.round(balance)}
+const goalDate=x=>new Date(2026,11+Math.ceil(140000/(30000+x)),1).toLocaleDateString('en-US',{month:'short',year:'numeric'})
+const holdings=[['US stocks',1020000,'#7463ed'],['International',340000,'#3fbba7'],['Bonds',255000,'#ffad73'],['Cash',85000,'#9ebeff']]
+const months=['Jul','Aug','Sep','Oct','Nov','Dec']
+const flows=[[2600,2194],[2600,1882],[2750,2170],[2800,1918],[2800,sum(1)/100],[2800,costs/100]]
+const stat=(n,v,color='')=>`<div class="tile"><small>${n}</small><b class="${color}">${v}</b></div>`
+const round=(name,action,label,sz=18)=>`<button title="${label}" aria-label="${label}" class="round" onclick="${action}">${icon(name,sz)}</button>`
+const button=(text,action,kind='',i='forward')=>`<button class="btn ${kind}" onclick="${action}">${text}${i?icon(i,17):''}</button>`
+const tag=(txt,up=true)=>`<span class="tag ${up?'':'rose'}">${icon('up',15,'currentColor',2.2)}${txt}</span>`
+function tabs(items,index,fn){return `<div class="period">${items.map((v,i)=>`<button class="${index===i?'on':''}" aria-pressed="${index===i}" onclick="${fn(i)}">${v}</button>`).join('')}</div>`}
+function legend(key,v,c){return `<div class="legend">${c?dot(c):''}<div class="grow sub">${key}</div><b>${v}</b></div>`}
+const line=(k,v,c='')=>`<div class="lineitem spread"><span class="sub">${k}</span><span class="num ${c}">${v}</span></div>`
+const askBtn=(q,txt='Ask Stashed')=>`<button class="link" onclick="start('${q}')">${icon('ask',17)}${txt}${icon('right',15)}</button>`
+const head=(t,action='',symbol='right')=>`<div class="spread head"><h2>${t}</h2>${action?`<button class="sub" title="Explore ${t}" onclick="${action}">${icon(symbol,19)}</button>`:''}</div>`
+const esc=s=>String(s).replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]))
+const go=p=>{page=p;render()}
+function sidebar(){return `<aside><div class="row traffic">${['#fa635e','#ffbf32','#29c844'].map(c=>`<i style="background:${c}"></i>`).join('')}</div>
+<button class="brand row" onclick="go('pulse')">${brand}Stashed</button>
+${nav.map(([p,n,i])=>`<button class="nav ${p===page?'active':''}" onclick="go('${p}')">${icon(i,21,['plan','ask'].includes(p)?'var(--accent)':'currentColor')}${n}${p==='ask'?'<kbd>⌘K</kbd>':''}</button>`).join('')}
+<button class="spread sidehead sub" onclick="modal('accounts')">Accounts${icon('right',15)}</button>
+${accts.map(([i,n,v,c,b],k)=>`<button class="account hoverable row" onclick="${k===2?"go('invest')":"modal('accounts')"}">${ico(i,c,b,true)}<div><b>${n}</b><small>${money(v)}</small></div></button>`).join('')}
+<div class="grow"></div><button class="nav" onclick="mode=mode==='dark'?'light':'dark';render()">${icon(mode==='dark'?'sun':'moon',20)}${mode==='dark'?'Light':'Dark'} mode</button>
+<button class="row profile" onclick="modal('about')">${smile}<div class="grow"><b>Maya Chen</b><small>Demo</small></div>${icon('gear',18,'var(--sub)')}</button></aside>`}
+function header(){
+if(page==='insights')return `<div class="spread top"><div><h1>Insights</h1><small>${['How is my spending changing?','What changed since November?','When does my money move?','How could my choices add up?'][lens]}</small></div><div class="row" style="gap:16px">${tabs(lenses,lens,i=>'explore('+i+')').replace('class="period"','class="period insSwitch"')}${round(masked?'hide':'eye','masked=!masked;render()','Toggle privacy',20)}<button class="btn spark" onclick="askChart()">${icon('ask',19)}Ask Stashed</button></div></div>`
+
+const [title,sub]={pulse:['Financial pulse','Wednesday, December 16, 2026'],spend:['Spending','December 1–16 compared with November 1–16'],flow:['Cash flow','December 1–16, 2026'],invest:['Investments','Portfolio and growth scenarios'],goals:['Goals','See how a change today affects your timeline'],plan:['Opportunities','A monthly plan you can adjust'],ask:['Ask Stashed','Fictional workspace  ·  Offline Q&A preview']}[page]
+return `<div class="spread top"><div><h1>${title}</h1><small>${sub}</small></div><div class="row"><button class="sync row" onclick="explore(${({pulse:0,spend:1,flow:2,invest:3,goals:3,plan:3,ask:0})[page]})">${icon('insights',18,'var(--accent)')}Explore insights</button>${round(masked?'hide':'eye','masked=!masked;render()','Toggle privacy',20)}
+${page==='ask'?button('New chat','resetChat()','','plus'):`<button class="btn spark" onclick="go('ask')">${icon('ask',19)}Ask Stashed<kbd>⌘K</kbd></button>`}</div></div>`}
+
+
+function vista(seed=0){
+let rand=137+seed, r=()=>((rand=rand*16807%2147483647)/2147483647)
+const z=mode==='dark',sky=z?['#161639','#343275','#9072ba','#f9b57c']:['#34306c','#6058ac','#e4909b','#ffc487']
+const grad=(name,colors)=>`<linearGradient id="${name}" x2="0" y2="1">${colors.map(([off,c])=>`<stop offset="${off}" stop-color="${c}"/>`).join('')}</linearGradient>`
+const ridge=(y,amp,c,k,shift=0)=>{let d='M-3 400';for(let i=-3;i<454;i+=2)d+=`L${i} ${y+amp*(Math.sin(i/50+k)+.43*Math.sin(i/22+k)+.18*Math.cos(i/12+k))+r()*3+shift*i/450}`;return `<path d="${d}V400Z" fill="${c}"/>`}
+const pine=(x,y,h,c)=>`<path transform="translate(${x} ${y}) scale(${h/100})" fill="${c}" d="M0-100L-8-72l4-2-8 18 6-3-13 25 10-6-15 26 8-3-12 14 25-7V5h6v-15l23 6-13-20 7 3-13-24 9 4-10-24 6 5-9-20 4 3Z"/>`
+const mist=Array.from({length:32},()=>{let x=440*r(),y=206+r()*63;return `<path d="M${x} ${y}q${8+r()*12}-3 ${64*r()+25} -.5Z" fill="#ffd8b1" opacity="${r()*.34}"/>`}).join('')
+const onwater=Array.from({length:139},()=>{let y=291+89*r(),x=450*r();return `<rect x="${x}" y="${y}" width="${19*r()+1}" height="${r()*1.3+.4}" rx=".5" fill="${Math.abs(x-266)<r()*38+3?'#ffe7ae':r()>.5?'#e799a0':'#837dc4'}" opacity="${r()*.67+.28}"/>`}).join('')
+const woods=(k)=>Array.from({length:76},(_,i)=>{let x=i*2.35;let rise=(1-x/180)**1.8;return pine(k?450-x:x,393-rise*62,k?(r()*102+18)*rise+12:(r()*57+12)*rise+11,k?'#181943':'#242450')}).join('')
+const balloon=(x,y,s)=>`<g transform="translate(${x},${y}) scale(${s})">
+<path d="M-10 36l5 18h10l5-18" fill="none" stroke="#503354" stroke-width="1.2"/><rect x="-5.5" y="51" width="11" height="8" rx="2" fill="#4c2c4a"/><path d="M-5 52h9" stroke="#f8ab70" stroke-width="2"/>
+<path d="M0-42C-44-42-49 2-20 29L-8 42H8L20 29C49 2 44-42 0-42Z" fill="url(#silk)"/>
+<path d="M0-42C-33-42-38 7-7 41H-3C-19 4-18-38 0-42M0-42C36-37 32 9 7 41H3C18 6 16-37 0-42" fill="url(#ivory)"/>
+<path d="M1-42C-5-24-5 10-1 41H5C21 2 15-35 1-42Z" fill="#8d2346" opacity=".3"/>
+<path d="M-15 34q15 4 30 0l-7 9H-8Z" fill="#97354c"/><path d="M-30-19q4-9 10-13" stroke="#ffe0bd" opacity=".49" stroke-linecap="round" stroke-width="3" fill="none"/></g>`
+return `<svg class="vista" width="100%" height="100%" viewBox="0 0 450 382" preserveAspectRatio="none"><defs>
+${grad('sky',[[0,sky[0]],[.4,sky[1]],[.63,sky[2]],[.74,sky[3]],[1,'#6765b0']])}
+${grad('waterA',[[0,'#ffc091'],[.42,'#f29c95'],[1,'#635b9f']])}
+${grad('silk',[[0,'#ffcd99'],[.28,'#fa856b'],[.8,'#dc4d52'],[1,'#ae3950']])}
+${grad('ivory',[[0,'#fff6da'],[.72,'#ffce92'],[1,'#ffc17b']])}
+<radialGradient id="aura"><stop stop-color="#ffe9a1" stop-opacity=".79"/><stop offset="1" stop-color="#ffd699" stop-opacity="0"/></radialGradient>
+<filter id="texture"><feTurbulence type="fractalNoise" baseFrequency=".82" numOctaves="3" stitchTiles="stitch"/></filter>
+</defs><rect width="450" height="382" fill="url(#sky)"/>
+${Array.from({length:130},()=>`<circle cx="${r()*450}" cy="${206*r()}" r="${r()*.85+.18}" fill="white" opacity="${r()*.6+.13}"/>`).join('')}
+<path d="M271 53q0 7 6 7-6 0-6 7 0-7-6-7 6 0 6-7M415 124q0 7 6 7-6 0-6 7 0-7-6-7 6 0 6-7" fill="#ffedcb"/>
+<circle cx="265" cy="263" r="104" fill="url(#aura)"/><circle cx="265" cy="263" r="32" fill="#ffefbd"/>${mist}
+${ridge(252,15,'#b17993',.4,5)}${ridge(269,20,'#805f9d',2.7,-13)}
+<path d="M0 209Q80 229 116 263T278 289H0ZM450 217Q396 218 348 258T262 290H450Z" fill="#594e94"/>
+${ridge(284,11,'#434184',2)}<rect x="0" y="289" width="450" height="110" fill="url(#waterA)"/>${onwater}
+<path fill="#45437f" d="M0 251q69 5 99 31l101 16H0ZM450 249q-47 14-65 35l-87 18h152Z"/>
+<path fill="#323067" d="M0 279q74 15 115 27l66 13H0ZM450 268q-77 41-138 50H450Z"/>
+${Array.from({length:92},(_,i)=>pine(i*1.6,295+i*.28,5+18*r()*(1-i/93),'#323067')).join('')}
+<path fill="#232451" d="M0 326q121 10 202 56H0ZM450 307q-76 30-188 75H450Z"/>${woods(0)}${woods(1)}
+<g transform="translate(234 326)"><path fill="#3e365c" d="M-11 0h25l-7 4H-7Z"/><path fill="#ffeec2" d="M1-21 1-1h-10Z"/><path fill="#8c4960" d="M2-16 11-2H2Z"/></g>
+${balloon(361,180,.88)}${balloon(198,220,.27)}
+<g fill="none" stroke="#453363" stroke-width="1.4"><path d="M101 235q5-2 8 2 2-5 8-5m4-8q4-1 7 3 3-5 8-5m-4 16q4-2 6 1 2-4 6-4"/></g>
+<rect width="100%" height="100%" opacity=".095" filter="url(#texture)" style="mix-blend-mode:soft-light"/></svg>`
+}
+function scene(){
+const copy=[[freed()>=5000?'Japan, a month sooner':'Your trip to Japan',`An extra ${fmt(freed())} a month ${freed()>=5000?'could bring your goal forward from May to April.':'would keep your savings goal on track for May.'}`,'Explore the plan',`choice=0;go('plan')`],[`What could ${fmt(freed())} become?`,`See how monthly contributions might grow over 10 years at different rates.`,'Compare returns',`manual=null;horizon=10;go('invest')`],['A closer look at dining','Two dinners account for $78 of the $100 increase in dining this month.','See the receipts',`category='Dining';go('spend')`]][slide]
+
+return `<section class="scene" style="padding:23px 27px">${vista()}<div class="spread"><span class="row" style="color:#f9e8bf;font-weight:570">${icon('ask',19)}Worth a look</span><div class="row" style="gap:7px">${round('left','slide=(slide+2)%3;render()','Previous insight',16)}${round('right','slide=(slide+1)%3;render()','Next insight',16)}</div></div>
+<h2 style="margin:15px 0 9px;font-size:${slide===1?29:31}px">${copy[0]}</h2><p style="width:275px;margin-bottom:17px">${copy[1]}</p>${button(copy[2],copy[3])}</section>`
+}
+
+
+// Historical observations in the preview are separate from modeled outcomes.
+const observations=[34040,34250,35160,34660,35001,35430,35128,34886,34938,35370,36180,36101,36333,35790,36055,36232,36660,36218,36830,37720,37800,38551,38662,38181,38760,39012,38511,38595,38991,37925,37314,37720,37518,37190,37970,38664,39034,39788,40125,39690,39320,39451,39880,40175,39732,40249,40843,41460,41166,40970,40880,41305,41602,41760,41140,40700,40989,41587,41330,42200,42680.50]
+const hist=observations.map((v,i)=>Math.round(v*100))
+const basis=hist.map((v,i)=>i===0?v:Math.round(3404000+(725550*i/60)+Math.sin(i/4)*28700*(1-i/60)))
+const ranges=['1M','6M','1Y','All']
+const sliceIndex=()=>[56,35,10,0][range]
+const span=()=>['past month','past 6 months','past year','since Oct 2025'][range]
+function plot(a,b,w,h,labels,opts={}){
+let id=opts.id||'worth',pad=opts.small?8:63,bottom=h-(opts.small?22:25),maxX=w-pad-10
+let low=opts.zero?0:Math.floor((Math.min(...a,...b)-12000)/100000)*100000
+let high=Math.max(100,...a,...b)*1.01
+let step=opts.small?(high-low)/3:Math.ceil((high-low)/4/(high>1000000?50000:10000))*(high>1000000?50000:10000)
+high=low+4*step
+if(opts.small)high=low+step*3
+const x=i=>6+maxX*i/(a.length-1),y=v=>bottom-(bottom-12)*(v-low)/(high-low)
+const curve=arr=>id==='growth'?arr.map((v,i)=>`${i?'L':'M'}${x(i)} ${y(v)}`).join(' '):arr.map((v,i)=>i===0?`M6 ${y(v)}`:`C${x(i-.58)} ${y(arr[i-1])} ${x(i-.38)} ${y(v)} ${x(i)} ${y(v)}`).join('')
+const path=curve(a),end=x(a.length-1),c=opts.color||'var(--line)'
+return `<svg width="100%" style="display:block" class="chart" viewBox="0 0 ${w} ${h}"><defs><linearGradient id="${id}Fill" x2="0" y2="1"><stop stop-color="${c}" stop-opacity=".24"/><stop offset="1" stop-color="${c}" stop-opacity=".012"/></linearGradient></defs>
+${Array.from({length:opts.small?4:5},(_,i)=>{let v=low+i*step;return `<path d="M6 ${y(v)}H${end}" stroke="var(--rule)" stroke-dasharray="4 4"/>${opts.small?'':`<text x="${w-2}" y="${y(v)+4}" text-anchor="end">${v>=100000?'$'+ +(v/1e5).toFixed(1)+'k':fmt(v)}</text>`}`}).join('')}
+<path d="${path} L${end} ${bottom}H6Z" fill="url(#${id}Fill)"/>
+<path d="${curve(b)}" stroke="${opts.color?'#929acc':'#abacc9'}" stroke-width="2" stroke-dasharray="5 5" stroke-linecap="round" fill="none"/>
+<path d="${path}" stroke="${c}" stroke-width="${opts.small?2.7:3.1}" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+<circle cx="${end}" cy="${y(a.at(-1))}" r="9" fill="${c}" opacity=".16"/><circle cx="${end}" cy="${y(a.at(-1))}" r="${opts.small?4.5:6}" fill="${c}" stroke="var(--panel)" stroke-width="2"/>
+${labels.map((t,i)=>`<text x="${6+i*maxX/(labels.length-1)}" y="${h-2}" text-anchor="${!i?'start':i===labels.length-1?'end':'middle'}">${t}</text>`).join('')}
+${a.map((v,i)=>`<g class="datum"><rect x="${x(i)-maxX/(2*(a.length-1))}" width="${maxX/(a.length-1)}" y="0" height="${bottom}" fill="transparent"/><g class="marker"><path d="M${x(i)} ${y(v)}V${bottom}" stroke="${c}" stroke-dasharray="3 3"/><circle cx="${x(i)}" cy="${y(v)}" r="5" fill="${c}"/><g transform="translate(${Math.min(end-63,Math.max(70,x(i)))} ${y(v)<45?y(v)+28:y(v)-26})"><rect x="-69" y="-15" width="138" height="30" rx="9" fill="var(--text)"/><text y="5" text-anchor="middle">${dollars(v)}</text></g></g></g>`).join('')}</svg>`
+}
+function wealth(){
+let k=sliceIndex(),a=hist.slice(k),b=basis.slice(k).map(v=>v+hist[k]-basis[k]),gain=net-a[0]
+const labels=[['Nov 16','Nov 23','Dec 1','Dec 8','Dec 16'],['Jun','Jul','Aug','Sep','Oct','Nov','Dec'],['Dec ’25','Mar','Jun','Sep','Dec ’26'],['Oct ’25','Jan ’26','Apr','Jul','Oct','Dec']][range]
+return `<section class="card"><div class="spread head"><button class="row" onclick="modal('wealth')"><h2>Net worth</h2>${icon('info',17,'var(--sub)')}</button>${tabs(ranges,range,i=>`range=${i};render()`)}</div>
+<div class="big" style="margin:10px 0 7px">${dollars(net)}</div><div class="row">${tag(`${dollars(gain)} &nbsp; (${(100*gain/a[0]).toFixed(1)}%)`)}<small>${span()}</small></div>
+<div style="margin-top:12px">${plot(a,b,718,154,labels)}</div>
+<div class="row sub" style="font-size:13px;gap:8px;margin-top:15px"><i style="width:20px;border-top:3px solid var(--line);border-radius:3px"></i>Net worth &nbsp; <i style="width:20px;border-top:2px dashed #abacc9"></i>Without market changes<div class="grow"></div>${link('See what changed',`modal('wealth')`)}</div></section>`
+}
+function ring(data,size=165,width=24,middle=''){
+let acc=0,all=data.reduce((a,v)=>a+v[1],0),rad=98-width/2
+return `<div class="ring" style="width:${size}px;flex-shrink:0"><svg width="${size}" height="${size}" viewBox="0 0 200 200">${data.map(([n,v,c])=>{
+let a=acc+.024;acc+=v/all*Math.PI*2;let b=acc-.024,pt=t=>`${100+Math.sin(t)*rad} ${100-Math.cos(t)*rad}`
+return `<path d="M${pt(a)}A${rad} ${rad} 0 ${b-a>Math.PI?1:0} 1 ${pt(b)}" stroke="${c}" stroke-width="${width}" fill="none"><title>${n} · ${fmt(v)}</title></path>`}).join('')}</svg><div class="middle">${middle}</div></div>`
+}
+function bars(w=333,h=95){
+let gap=w/6,b=h-22
+return `<svg class="chart" viewBox="0 0 ${w} ${h}" width="100%">${[.25,.65,1].map(f=>`<path d="M0 ${b*f}h${w}" stroke="var(--rule)" stroke-dasharray="3 3"/>`).join('')}${flows.map(([i,s],k)=>`<g transform="translate(${gap*(k+.5)} 0)">${[i,s].map((v,j)=>`<rect x="${j?2:-gap*.29-2}" y="${b*(1-v/2950)}" width="${gap*.29}" height="${b*v/2950}" rx="4" fill="${j?'var(--coral)':'var(--green)'}" opacity="${k===5?1:.72}"><title>${months[k]} 1–16 · ${j?'Spending':'Income'} ${money(v)}</title></rect>`).join('')}<text x="0" y="${h-2}" text-anchor="middle">${months[k]}</text></g>`).join('')}</svg>`
+}
+const arrow=()=>icon('right',18,'var(--sub)')
+const statHead=(n,i)=>`<div class="spread head"><div class="row">${icon(i,20,'var(--accent)')}<h2>${n}</h2></div>${arrow()}</div>`
+const trend=()=>plot([0,...daily.map((_,i)=>sum(0,'','',1,i+1))],[0,...daily.map((_,i)=>sum(1,'','',1,i+1))],346,97,['Start','Dec 4','8','12','16'],{id:'pace',small:true,zero:true})
+function pulse(){
+return `<div class="grid" style="grid-template-columns:1.78fr 1fr;height:382px">${wealth()}${scene()}</div>
+<div class="grid" style="grid-template-columns:repeat(3,1fr);height:280px;margin:20px 0">
+<button class="card stat" onclick="go('spend')">${statHead('Spending','spend')}<div class="fig">${dollars(costs)}</div><div class="row"><b class="warm">${fmt(diff)} more</b><small>than Nov 1–16</small></div><div class="grow"></div>${trend()}<div class="row fine" style="margin-top:12px;justify-content:center">${dot('var(--line)')}December &nbsp; <i style="width:18px;border-top:2px dashed #abacc9"></i>November</div></button>
+<button class="card stat" onclick="go('flow')">${statHead('Cash flow','waves')}<div class="fig">+${dollars(income-costs)}</div><small>Income less spending &nbsp;·&nbsp; Dec 1–16</small><div class="grow"></div>${bars()}<div class="row fine" style="margin-top:10px;justify-content:center">${dot('var(--green)')}Income &nbsp;${dot('var(--coral)')}Spending &nbsp;·&nbsp; Days 1–16</div></button>
+<button class="card stat" onclick="go('invest')">${statHead('Investments','trend')}<div class="fig">$17,000.00</div><div class="row"><b class="positive">+$1,385</b><small>market gain since Oct 2025</small></div><div class="grow"></div><div class="row" style="gap:23px">${ring(holdings,129,30,icon('layers',28,'var(--accent)'))}<div class="grow">${holdings.map(([n,v,c])=>legend(n,v/17000+'%',c)).join('')}</div></div></button></div>
+<section class="card" style="height:144px;padding:19px 26px"><div class="spread head"><h2>Coming up</h2>${link('View forecast',`modal('forecast')`)}</div><div class="spread" style="margin-top:14px">${[...bills,['pay','Paycheck',2800,30,'#148760','#dbf6eb']].map(([i,n,v,d,c,b],k)=>`<button class="row" style="gap:13px" onclick="modal('forecast')">${ico(i,c,b)}<div><b>${n==='Music subscription'?'Music':n}</b><small style="margin-top:3px">Dec ${d} &nbsp;·&nbsp; <span class="${k===4?'positive':''}">${k===4?'+':'−'}${money(v,0)}</span></small></div></button>`).join('<div class="sep" style="height:35px"></div>')}</div></section>`
+}
+
+const bowl=`<svg viewBox="0 0 390 153" width="100%" height="145" style="margin-top:2px">
+<ellipse fill="#635ac0" opacity=".16" cx="191" cy="136" rx="96" ry="9"/>
+<g fill="none" stroke="#9899da" stroke-linecap="round" stroke-width="3"><path d="M150 46q8-8 0-16t0-15m24 22q8-8 0-16t0-15m20 33q8-8 0-16t0-15"/></g>
+<path d="M218 66l65-59m-58 63 79-54" stroke="#9c5a40" stroke-linecap="round" stroke-width="5"/>
+<path d="M124 72q67-65 135 0z" fill="#ed9148"/>
+<path d="M130 70q20-30 50-12t47-8M152 55q16-18 41 0t38 6M185 48q20-19 61 15" fill="none" stroke="#ffca5e" stroke-width="7" stroke-linecap="round"/>
+<ellipse cx="161" cy="58" rx="21" ry="18" fill="#fff7df" transform="rotate(-28 161 58)"/><circle cx="163" cy="58" r="11" fill="#ffa024"/>
+<path d="M218 64q2-32 33-23l-7 23M203 64q-11-22-4-29 23 4 24 29" fill="#2c9673"/>
+<path d="M164 118h57v18h-57Z" fill="#35359e"/>
+<path d="M112 65h160q-11 65-80 65t-80-65" fill="#6261e8"/>
+<path d="M215 65h57q-12 63-80 65 41-20 23-65" fill="#4646be"/>
+<path d="M112 66h161" stroke="#8587ff" stroke-width="9" stroke-linecap="round"/>
+<path d="M128 77q4 16 17 23" stroke="#b2afff" stroke-width="5" stroke-linecap="round" fill="none"/>
+<path fill="#ec9566" d="M83 39q2 12 12 14-10 2-12 13-2-11-12-13 10-3 12-14m217 52q1 9 9 11-8 2-9 11-1-9-9-11 8-2 9-11"/>
+</svg>`
+
+const catIcon=(n,mini=false)=>{let [i,,,,,c,b]=tx.find(t=>t[2]===n);return ico(findCat(n)[0],c,b,mini)}
+const details={Dining:'Terra Pizza and Maple Kitchen account for $78 of the increase. Coffee was unchanged.',Housing:'Rent was the same both months. It accounts for 58% of spending so far.',Transport:'City Rail fell from $34.50 to $19.50. The transit pass and two other charges were flat.',Shopping:'Harbor Goods was up $15. Books and stationery stayed flat.',Groceries:'Green Basket was up $18, the largest increase across four stores.'}
+const delta=c=>sum(0,c)-sum(1,c)
+const change=v=>v>0?'up '+fmt(v):v<0?'down '+fmt(-v):'unchanged'
+function purchases(list,k=0){
+return list.map(([m,c,d,v])=>`<button class="merchant" onclick="modal('receipt',${records[k].findIndex(t=>t[0]===m)},${k})">${m==='Juniper Coffee'?ico('coffee','#915336','#f9e8d9',true):catIcon(c,true)}<div class="grow"><b>${m}</b><small>${k?'Nov':'Dec'} ${d} · ${c}</small></div><span class="num">${dollars(v)}</span>${arrow()}</button>`).join('')
+}
+const track=(v,color='var(--line)')=>`<div class="track"><i style="width:${v}%;background:${color}"></i></div>`
+function spend(){
+let c=category,x=delta(c),data=cats.map(([,n,,color])=>[n,sum(0,n),color])
+return `<div class="grid twin"><div class="grid" style="grid-template-rows:318px 508px">
+<section class="card">${head('Where your money went',`modal('all')`)}<div class="row" style="margin-top:19px;gap:45px">${ring(data,215,31,`<small>Spent so far</small><b style="font-size:25px;letter-spacing:-.8px">${dollars(costs)}</b>`)}
+<div class="grow"><div class="row">${tag('$142 more',false)}<small>than November 1–16</small></div><h2 style="font-size:25px;margin:16px 0 8px">Dining explains 70% of the rise</h2><p class="sub" style="font-size:16px">Groceries added $42. Another $15 in shopping was offset by $15 less on transport.</p><div style="margin-top:19px">${askBtn('Why did I spend more this month?','Walk me through it')}</div></div></div></section>
+<section class="card"><div class="spread"><h2>By category</h2><div class="row fine">${dot('var(--line)')}Dec 1–16 &nbsp; <i style="border-left:2px solid var(--sub);height:15px"></i>Nov 1–16</div></div>
+<div style="margin:22px -10px 0">${data.map(([n,v,color])=>`<button style="padding:14px 12px;border-radius:15px;height:81px;gap:17px;width:100%;${c===n?'background:var(--soft)':''}" class="row hoverable" onclick="category='${n}';render()">${catIcon(n)}<div class="grow"><div class="spread" style="margin-bottom:11px"><h3>${n}</h3><b>${dollars(v)}</b></div><div style="position:relative">${track(v/1300,color)}<i style="position:absolute;top:-3px;height:16px;left:${sum(1,n)/1300}%;border-left:2px solid var(--sub)"></i></div></div><b style="text-align:right;width:67px" class="${delta(n)>0?'warm':delta(n)?'positive':'sub'}">${delta(n)?signed(delta(n)):'Even'}</b>${arrow()}</button>`).join('')}</div></section></div>
+<section class="card column"><div class="box" style="background:var(--tint);padding:20px 22px"><div class="spread"><h2>${c}</h2>${askBtn(`Compare ${c.toLowerCase()} this month`)}</div>${c==='Dining'?bowl:`<div style="height:147px;display:grid;place-content:center">${icon(findCat(c)[0],86,'var(--accent)',1.2)}</div>`}
+<h2 style="font-size:25px">Spending is ${change(x)}</h2><p style="margin-top:7px">${details[c]}</p></div><div class="spread" style="margin:26px 0 9px"><h2>Purchases</h2><b>${dollars(sum(0,c))}</b></div>${purchases(rows(0,c))}<div class="grow"></div><div class="spread" style="border-top:1px solid var(--rule);padding-top:19px">${link('Compare merchants',`start('Compare ${c} by merchant')`)}${button('Try a plan',`go('plan')`,'spark')}</div></section></div>`
+}
+
+
+const sel=s=>document.querySelector(s)
+const slider=(v,max,name,act,off=false)=>`<input type="range" aria-label="${name}" ${off?'disabled style="opacity:.35;--fill:0%"':`style="--fill:${100*v/max}%"`} min="0" max="${max}" value="${v}" step="1" oninput="this.style.setProperty('--fill',this.value*100/this.max+'%');${act}">`
+const postcard=(height=185,wide=false)=>`<div class="postcard" style="height:${height}px">${landscape(wide)}</div>`
+const planExtra=()=>`<div class="spread"><div><small>Potential monthly savings</small><div class="big" style="margin:5px 0">${fmt(freed())}<span class="sub" style="font-size:20px;letter-spacing:-.4px"> / mo</span></div></div><div style="text-align:right"><small>Over 12 months</small><div class="fig positive" style="margin-top:6px">${fmt(freed()*12)}</div></div></div>`
+const compare=(n,v,max,c='var(--line)',end=fmt(v))=>`<div style="margin:18px 0"><div class="spread" style="margin-bottom:9px"><span class="sub">${n}</span><b>${end}</b></div>${track(100*v/max,c)}</div>`
+function compareTrip(extra){return compare('Current plan',5,5,'#a9aec9','May 2027')+compare('With your changes',Math.ceil(140000/(30000+extra)),5,'var(--line)',goalDate(extra))}
+const bothQ='Can I save for Japan and invest?'
+function splitPlan(x){
+ // Smallest additional deposit needed for four months instead of five.
+ const trip=x>=5000?5000:0,monthly=x-trip
+ let balance=0
+ for(let i=0;i<120;i++)balance=balance*(1+5/1200)+(i<4?monthly:x)
+ return {trip,monthly,paid:120*x-4*trip,value:Math.round(balance)}
+}
+function splitCard(x,compact=false){
+let {trip,monthly,paid,value}=splitPlan(x)
+return `<div class="row" style="margin:5px 0 13px">${ico('plane','var(--accent)','var(--tint)',true)}<h2>${trip?'Japan by April':'Japan by May'}</h2></div>
+<p class="sub">${trip?'Add $50 to your usual $300 for four months to reach $5,000. Invest the remainder.':'It takes $50 extra each month to reach April. Keep the May date and invest the full amount.'}</p>
+<div style="margin:21px 0"><div class="spread"><b>January – April</b><small>Monthly split</small></div>
+<div class="row" style="gap:4px;margin:13px 0">${[trip,monthly].map((v,i)=>v?`<div style="border-radius:8px;height:24px;flex:${v};background:${i?'var(--green)':'var(--line)'}"></div>`:'').join('')}</div>
+${legend('Extra for Japan',fmt(trip),'var(--line)')}${legend('For investing',fmt(monthly),'var(--green)')}
+</div>
+<div class="row" style="margin-bottom:20px">${ico('trend','var(--mint)','var(--pale)',true)}<div><h3>From May onward</h3><small>Invest ${fmt(x)} per month</small></div></div>
+<div class="box"><small>New investments in 10 years at 5%</small><div class="fig" style="margin:5px 0 6px">${dollars(value)}</div><small>${fmt(paid)} deposited · ${fmt(value-paid)} growth</small></div>
+<p class="fine" style="margin-top:12px">Trip budget starts at $300 a month. Investment returns are illustrative, before fees and taxes. Losses are possible.</p>${compact?'':`<div class="grow"></div>${button('Ask about the split',`start('Can I do both with ${fmt(x)} monthly?')`,'spark','ask')}`}`
+}
+function planPreview(){
+let x=freed(),v=scenarios(x,10,5)
+return `<div class="spread"><h2>Pick a direction</h2>${round('info',`modal('math')`,'Scenario assumptions')}</div>
+<div class="row" style="margin:22px 0">${[['plane','Japan trip','Save'],['trend','Invest','10 years'],['layers','Do both','Split it']].map(([i,n,s],j)=>`<button class="choice ${choice===j?'on':''}" onclick="choice=${j};render()">${icon(i,22,'var(--accent)')}<b>${n}</b><small>${s}</small></button>`).join('')}</div>
+${choice===2?splitCard(x):choice?`${plotGrowth(x,10,5,405,180)}<small style="margin-top:18px">After 10 years at an assumed 5%</small><div class="fig">${dollars(v)}</div>${compare('Contributions',x*120,v||1,'#a9aec9')}${compare('Projected total',v,v||1)}<p class="fine">Illustrative, before fees and taxes. Investments can lose value.</p>`:`${postcard(183)}<small style="margin:22px 0 5px">Time to reach $5,000</small><div class="fig">${x>=5000?'One month earlier':'Still on track for May'}</div>${compareTrip(x)}<p class="sub">Starting in January, put ${fmt(30000+x)} a month toward the remaining $1,400.</p>`}
+<div class="grow"></div>${choice===2?'':button(choice?'Explore returns':'See goal timeline',choice?`manual=null;go('invest')`:`go('goals')`,'spark')}<div class="fine" style="text-align:center;margin-top:14px">Preview only. No money moves.</div>`
+}
+function tactic(i,v){
+if(!v)return 'Keep spending at the current level'
+return [`Aim for ${fmt(16600-v)} total at Maple Kitchen and Terra Pizza`,`Spend ${fmt(v/4)} less per grocery trip over four visits`,`Set a ${fmt(5600-v)} limit at Harbor Goods`][i]
+}
+function setCut(i,v){
+sel('#idea'+i).textContent=tactic(i,v)
+cuts[i]=v
+sel('#cut'+i).textContent=fmt(v)
+sel('#target'+i).textContent=fmt(sum(0,levers[i][0])-v)
+sel('#extra').innerHTML=planExtra()
+sel('#preview').innerHTML=planPreview()
+}
+function plan(){
+return `<div class="grid twin"><section class="card column"><div id="extra">${planExtra()}</div>
+<div style="margin:21px 0 24px" class="explain row">${icon('bulb',27,'var(--accent)')}<p>An extra $50 a month funds Japan by April. Test cuts based on December 1–16 and see what they could add up to over a year.</p></div>
+<div class="spread"><h2>Choose what to trim</h2>${link('Reset',`cuts=[10000,4200,1500];on=[true,true,false];render()`)}</div>
+${levers.map(([n,,v],i)=>`<section style="padding:22px 0 17px;border-bottom:1px solid var(--rule)"><div class="row" style="gap:15px"><input type="checkbox" aria-label="Include ${n}" ${on[i]?'checked':''} onchange="on[${i}]=this.checked;render()">${catIcon(n)}<div class="grow"><h3>${n}</h3><small id="idea${i}">${tactic(i,on[i]?cuts[i]:0)}</small></div><b id="cut${i}" style="font-size:23px;letter-spacing:-.6px" class="${on[i]?'purple':'sub'}">${fmt(on[i]?cuts[i]:0)}</b></div>
+<div style="padding-left:36px">${slider(cuts[i]/100,v/100,n+' reduction',`setCut(${i},this.value*100)`,!on[i])}<div class="spread fine"><span>Dec 1–16 &nbsp; ${fmt(sum(0,n))}</span><span>After cut &nbsp; <b id="target${i}">${fmt(sum(0,n)-(on[i]?cuts[i]:0))}</b></span></div></div></section>`).join('')}
+<div class="grow"></div><div class="spread">${askBtn('Where could I cut back?','Talk through the trade-offs')}${link('Review spending',`go('spend')`)}</div>
+</section><section id="preview" class="card column">${planPreview()}</section></div>`
+}
+function goals(){
+let extra=freed()
+return `<div class="grid twin"><section class="card column">${postcard(280)}
+<div class="spread" style="margin:26px 0 12px"><h1>Japan trip</h1><span class="tag">72% funded</span></div>
+<div class="spread" style="align-items:baseline;margin:5px 0 15px"><div class="fig">$3,600 <span class="sub" style="font-size:20px;letter-spacing:-.5px">of $5,000</span></div><b class="sub">$1,400 to go</b></div>${track(72)}
+<div class="spread" style="margin:32px 0 14px"><h2>Your savings through May</h2>${link('Adjust plan',`go('plan')`)}</div>
+<div class="row fine">${dot('var(--line)')}With changes &nbsp; ${dot('#a9aec9')}Current plan &nbsp; · &nbsp; Cumulative savings in 2027</div>
+<div class="spread" style="margin:24px 6px 0">${['Jan','Feb','Mar','Apr','May'].map((n,i)=>{let a=Math.min(140000,(i+1)*(30000+extra)),b=Math.min(140000,(i+1)*30000);return `<div style="width:110px;text-align:center"><div style="height:145px;align-items:end;justify-content:center;gap:5px" class="row"><div style="background:#a9aec9;height:${(360000+b)*145/500000}px;width:31px;border-radius:9px 9px 0 0" title="${fmt(b+360000)}"></div><div style="background:var(--line);height:${(360000+a)*145/500000}px;width:31px;border-radius:9px 9px 0 0"></div></div><small style="margin:8px 0 4px">${n}</small><b>${fmt(360000+a)}</b></div>`}).join('')}</div></section>
+<div class="grid" style="grid-template-rows:390px 436px"><section class="card">${head('Savings breakdown',`modal('accounts')`)}<div class="fig" style="margin:15px 0 21px">$20,900.00</div>
+<div style="display:flex;gap:4px;margin:22px 0">${[144,36,29].map((v,i)=>`<div style="flex:${v};height:20px;border-radius:6px;background:${['var(--green)','var(--line)','#edab64'][i]}"></div>`).join('')}</div>
+${[['Emergency reserve','$14,400','var(--green)'],['Japan trip','$3,600','var(--line)'],['Unassigned','$2,900','#edab64']].map(([n,v,c])=>line(`<span class="row">${dot(c)}${n}</span>`,v)).join('')}<small style="margin-top:11px">The $3,600 trip fund is part of savings.</small></section>
+<section class="card column"><div class="row purple">${icon('plane')}<b>Japan trip</b></div><h2 style="font-size:28px;margin-top:16px">Ready by ${goalDate(extra)}</h2><p class="note">Start in January with $300 a month plus ${fmt(extra)} from your spending plan. Stop at $5,000.</p>${compareTrip(extra)}<div class="grow"></div>${button('Compare with investing',`choice=1;go('plan')`,'spark')}</section></div></div>`
+}
+
+
+const plotGrowth=(x,t,r,w,h)=>plot(Array.from({length:t+1},(_,i)=>scenarios(x,i,r)),Array.from({length:t+1},(_,i)=>x*12*i),w,h,Array.from({length:6},(_,i)=>i?i*t/5+'y':'Now'),{zero:true,id:'growth',color:'var(--line)'})
+const years=[5,10,20,30],rates=[-3,0,5,8]
+function projection(){
+let t=horizon,v=scenarios(amount(),t,rate),paid=amount()*12*t
+return `<div class="spread"><h2>What if you invested monthly?</h2>${tabs(years.map(y=>y+'Y'),years.indexOf(t),i=>`horizon=${years[i]};render()`)}</div>
+<small style="margin:18px 0 4px">Projected value of new contributions in ${t} years</small><div class="big">${dollars(v)}</div>
+<div style="margin:17px 0">${plotGrowth(amount(),t,rate,695,219)}</div>
+<div class="spread"><div class="row">${dot('var(--line)')}Projected value &nbsp; <i style="width:18px;border-top:2px dashed #929acc"></i>Deposits only</div>${link('How it works',`modal('math')`)}</div>
+<div class="grid" style="grid-template-columns:1fr 1fr;margin-top:20px">${stat('Your contributions',fmt(paid))}${stat(v<paid?'Illustrative loss':'Illustrative growth',signed(v-paid),v<paid?'warm':'positive')}</div>`
+}
+function outcomes(){
+let max=scenarios(amount(),horizon,8)||1
+return `<div class="spread"><h2>Different paths over ${horizon} years</h2>${askBtn(`What if I invested ${fmt(amount())} monthly for ${horizon} years at ${rate}%?`)}</div>
+<div class="grid" style="grid-template-columns:repeat(3,1fr);margin:21px 0 15px;gap:13px">${[-3,0,8].map((r,i)=>{let v=scenarios(amount(),horizon,r);return `<button class="choice ${rate===r?'on':''}" onclick="rate=${r};render()"><small>${r}% annual return</small><b style="font-size:21px;margin-bottom:13px">${dollars(v)}</b>${track(v*100/max,['var(--coral)','#9aa9ce','var(--green)'][i])}</button>`}).join('')}</div>
+<div class="fine">Hypothetical fixed returns, before fees and taxes. You could lose money.</div>`
+}
+function invest(){
+return `<div class="grid twin"><div class="grid" style="grid-template-rows:566px 260px">
+<section id="projection" class="card">${projection()}</section><section id="paths" class="card">${outcomes()}</section></div>
+<div class="grid" style="grid-template-rows:454px 372px"><section class="card column"><div class="spread"><h2>Try a scenario</h2>${round('sync','manual=null;horizon=10;rate=5;render()','Reset scenario')}</div>
+<div class="spread" style="align-items:baseline;margin-top:19px"><h3>Monthly deposit</h3><div id="monthly" class="fig purple">${fmt(amount())}</div></div>${slider(amount()/100,500,'Monthly deposit',`manual=this.value*100;sel('#monthly').textContent=fmt(amount());sel('#projection').innerHTML=projection();sel('#paths').innerHTML=outcomes()`)}
+<div class="spread fine"><span>$0</span><span>$500</span></div>
+<div class="spread" style="margin:27px 0"><h3>Annual return</h3>${tabs(rates.map(r=>r+'%'),rates.indexOf(rate),i=>`rate=${rates[i]};render()`)}</div>
+<div class="explain"><div class="row purple">${icon('bulb')}<h3>Use your spending plan</h3></div><p>Try investing ${fmt(freed())} each month instead of adding it to your travel fund.</p><div class="spread" style="margin-top:14px">${button('Use '+fmt(freed()),'manual=null;render()','soft','check')}${link('Adjust plan',`go('plan')`)}</div></div></section>
+<section class="card">${head('Current portfolio',`modal('portfolio')`)}<div class="fig" style="margin:11px 0 4px">$17,000.00</div><small><b class="positive">+$1,385</b> &nbsp; market gain since Oct 2025</small>
+<div class="row" style="margin:24px 0;gap:25px">${ring(holdings,148,31,icon('layers',30,'var(--accent)'))}<div class="grow">${holdings.map(([n,v,c])=>legend(n,v/17000+'%',c)).join('')}</div></div><div class="fine">Your existing portfolio is excluded from the projection.</div></section></div></div>`
+}
+function sankey(){
+const sc=242/income
+const flowBand=(x,y,X,Y,v,c)=>`<path d="M${x} ${y} C${(x+X)/2} ${y} ${(x+X)/2} ${Y} ${X} ${Y}v${v*sc}C${(x+X)/2} ${Y+v*sc} ${(x+X)/2} ${y+v*sc} ${x} ${y+v*sc}Z" fill="${c}" opacity=".32"/>`
+const bar=(x,y,v,c)=>`<rect x="${x}" y="${y}" width="9" height="${v*sc}" rx="2.5" fill="${c}"/>`
+let from=43
+return `<svg viewBox="0 0 1170 373" width="100%" style="font-size:16px;fill:var(--text)">${flowBand(142,79,436,43,costs,'#8993d3')}${flowBand(142,79+costs*sc,436,304,income-costs,'var(--green)')}${bar(133,79,income,'var(--green)')}${bar(436,43,costs,'#8993d3')}${bar(436,304,income-costs,'var(--green)')}
+<text x="0" y="180">Paycheck</text><text x="0" y="211" font-size="24" font-weight="600">$2,800</text>
+<text x="436" y="25" font-weight="600" text-anchor="middle" font-size="18">Spent &nbsp; ${dollars(costs)}</text>
+<text x="463" y="322" font-size="16">Income left over</text><text x="463" y="350" font-size="23" font-weight="600" fill="var(--mint)">${dollars(income-costs)}</text>
+${cats.map(([i,n,,c],j)=>{let v=sum(0,n),y=[4,146,205,266,328][j],mid=y+v*sc/2+5,b=flowBand(445,from,902,y,v,c);from+=v*sc;return `<g style="cursor:pointer" onclick="category='${n}';go('spend')"><title>Explore ${n}</title>${b}${bar(902,y,v,c)}<rect x="902" y="${mid-24}" width="268" height="40" fill="transparent"/><circle cx="934" cy="${mid-6}" r="5" fill="${c}"/><text x="950" y="${mid}">${n}</text><text x="1163" y="${mid}" text-anchor="end" font-weight="600">${dollars(v)}</text></g>`}).join('')}</svg>`
+}
+function flow(){return `<section class="card" style="height:522px"><div class="spread"><h2>Follow the money</h2>${askBtn('Where did my paycheck go?')}</div><div style="margin:16px 0 12px">${sankey()}</div>
+<div class="spread" style="border-top:1px solid var(--rule);padding-top:13px"><div class="row">${icon('activity',19,'var(--accent)')}<b>$450 to savings</b><span class="sub">Moved between your accounts. Excluded from spending.</span></div>${link('See both sides',`modal('transfer')`)}</div></section>
+<div class="grid" style="grid-template-columns:1fr 1fr;margin-top:20px;height:304px"><section class="card">${head('Income vs. spending',`modal('months')`)}<div class="row fine" style="margin:8px 0 19px">${dot('var(--green)')}Income &nbsp;${dot('var(--coral)')}Spending &nbsp; · &nbsp; Days 1–16 of each month</div>${bars(565,168)}</section>
+<section class="card">${head('Room in your December budget',`modal('forecast')`)}<div class="big" style="margin-top:14px">${dollars(left)}</div>
+<div class="row" style="gap:4px;margin:22px 0 17px">${[costs,29100,left].map((v,i)=>`<div style="height:21px;flex:${v};border-radius:6px;background:${['var(--line)','var(--coral)','var(--green)'][i]}"></div>`).join('')}</div>
+${legend('Already spent',fmt(costs),'var(--line)')}${legend('Four bills ahead','$291','var(--coral)')}${legend('Monthly budget','$3,800')}</section></div>`}
+
+
+const why='Why did I spend more this month?',which='Which restaurants drove that?',cut='What if I cut that by 25%?',growQ='What if I invested that for 10 years?',travel='When would I reach my Japan goal?',save='Where could I cut back?',receipts='Show the purchases',flowQ='Where did my paycheck go?'
+const topics=[why,save,flowQ]
+let chat=[],draft=''
+const merchants=[...new Set(records.flat().map(t=>t[0]))]
+const norm=s=>s.toLowerCase().replace(/,/g,'').replace(/&/g,'and').replace(/\s+/g,' ').trim()
+function answer(q,prev={}){
+let s=norm(q),m=merchants.find(n=>(' '+s.replace(/[?!.,]/g,' ')+' ').includes(' '+norm(n)+' '))||''
+let c=m?records.flat().find(t=>t[0]===m)[1]:cats.find(t=>s.includes(t[1].toLowerCase()))?.[1]||(/restaurant|dine|eat out|dinner|eating out|food/.test(s)?'Dining':/grocery|supermarket/.test(s)?'Groceries':/transit|trains?/.test(s)?'Transport':'')
+if(/coffee/.test(s)){c='Dining';m='Juniper Coffee'}
+const back=/that|these|those|them|this much|there|it\b|same|purchase|transaction|merchant|what about|which|places|last month|cut|trim|instead/.test(s)
+if(back&&!c){c=prev.c||'';m=prev.m||''}
+let k=/nov|last month/.test(s)?1:/dec|this month/.test(s)?0:back?prev.k||0:0
+let x=sum(k,c,m),subject=m||c||'Spending',period=k?'Nov':'Dec',extra=prev.extra??freed()
+let amountMatch=s.match(/\$\s*(\d+(?:\.\d{1,2})?)/),pct=s.match(/(-?\d+(?:\.\d+)?)\s*%/),yrs=s.match(/(\d+)\s*(?:years?|yrs?)\b/)
+if(amountMatch)extra=cent(+amountMatch[1])
+function reply(title,body,kind='spend',next=[receipts,cut,save],act='',caption=''){
+return {q,title,body,c,m,k,extra,kind,next,act,caption}
+}
+const unclear=()=>({...reply('Let’s narrow it down','This offline preview covers purchases on days 1–16 of November and December, cash flow, the trip and monthly investments. Try one of these questions.','help',topics),c:'',m:'',extra:freed()})
+if(extra>500000||/january|february|march|april|june|august|september|october|yesterday|last week|last year|today|tomorrow/.test(s))return unclear()
+if(/rolling|moving average|typical spend/.test(s)){
+const i=months.findIndex(n=>s.includes(' in '+n.toLowerCase())),idx=i<0?5:i,t=s.includes('income')?0:s.includes('left over')?2:1
+const current=metrics[idx][t],before=moving(idx-1,t),rolling=moving(idx,t)
+let text=idx>=3?`That was ${fmt(Math.abs(current-before))} ${current>=before?'above':'below'} the ${months[idx-3]}–${months[idx-1]} average of ${fmt(before)}.`:'There are fewer than three earlier periods to compare.'
+text+=rolling===null?' The first rolling value is in September.':` Including ${months[idx]}, the three-month average is ${fmt(rolling)}. Each period covers days 1–16.`
+return {...reply(`${namesOf[t]} · ${fmt(current)} in ${months[idx]} 1–16`,text,'moving',[why,flowQ,save],`periodIdx=${idx};metric=${t};explore(0)`,'View trend'),idx,t}
+}
+if(/checking.*low|lowest.*balance|cash dip/.test(s)){
+let per=amountMatch?extra:0
+if(per>12000)return unclear()
+let projected=schedule.map((v,i)=>v-i*per),low=Math.min(...projected),room=left-15*per
+return {...reply(`First low of ${fmt(low)} on Dec ${16+projected.indexOf(low)}`,`Assuming ${fmt(per)} extra per day from Dec 17–31 and the scheduled bills and paycheck, checking ends at ${fmt(projected[15])}. That leaves you ${fmt(Math.abs(room))} ${room<0?'over':'under'} the December budget.`,'low',['What about my bills?',save],`dailyAllowance=${per/100};explore(2)`,'Adjust daily spending'),projected,extra:freed()}
+}
+if(/both|split|divid(e|ing)|japan and invest|invest and save/.test(s)){
+let {trip,monthly,value}=splitPlan(extra)
+return reply(trip?`Japan in April, plus ${fmt(monthly)} a month invested`:'Keep the May date',trip?`Add $50 to the usual $300 for four months to reach $5,000. Invest the other ${fmt(monthly)} monthly, then the full ${fmt(extra)} from May. At an illustrative 5%, those investments could reach ${fmt(value)} in 10 years.`:`Invest ${fmt(extra)} monthly and keep your usual $300 for Japan. Moving the trip up by a month requires at least $50 extra each month.`,'split',[save,'What if I invested it all?',travel],extra===freed()?`choice=2;go('plan')`:`modal('math')`,extra===freed()?'Adjust the split':'View assumptions')
+}
+if(/how much.*invest.*(have|own)|currently invested|invested now|portfolio|allocation|holdings|stock/.test(s)&&!yrs)return reply('$17,000 invested','US and international stocks make up 80%. Bonds account for 15% and cash the other 5%.','portfolio',['What if I invested $142 each month?',travel],'modal(\'portfolio\')','See holdings')
+if(/invest|compound|return/.test(s)||prev.kind==='future'&&(yrs||pct||amountMatch)){
+let t=yrs?+yrs[1]:prev.t||10,r=pct?+pct[1]:prev.r??5
+if(t<1||t>40||r< -10||r>20)return unclear()
+let v=scenarios(extra,t,r),dep=extra*t*12
+return {...reply(`${dollars(v)} after ${t} ${t===1?'year':'years'}`,`At an assumed ${r}% annual return, ${fmt(extra)} a month adds up to ${fmt(dep)} in deposits and ${fmt(Math.abs(v-dep))} in ${v<dep?'losses':'growth'}. This excludes your current portfolio, fees and taxes. You could lose money.`,'future',['What about 20 years?','What about 0%?',bothQ],extra<=50000&&years.includes(t)&&rates.includes(r)?`manual=${extra};horizon=${t};rate=${r};go('invest')`:`modal('math')`,extra<=50000&&years.includes(t)&&rates.includes(r)?'Explore this scenario':'View assumptions'),t,r}
+}
+if(/japan|trip|travel|goal/.test(s))return reply(`Reach $5,000 in ${goalDate(extra)}`,`With $3,600 saved, add ${fmt(extra)} to the usual $300 a month from January. Stop when you reach $5,000. The current plan gets you there in May.`,'trip',[bothQ,growQ],'go(\'goals\')','See original plan and alternatives')
+if(/net worth|wealth|balances/.test(s))return reply(`${dollars(net)} in net worth`,'Cash and investments total $44,140.50. Subtract $1,460 owed on the card. Moving money between these accounts leaves the total unchanged.','wealth',[flowQ,'Show my holdings'],'modal(\'wealth\')','See what changed')
+if(/transfer|to savings/.test(s))return reply('$450 moved to savings','The checking withdrawal matches the savings deposit on December 15. It counts once as a transfer and adds nothing to spending.','flow',[flowQ,why],`modal('transfer')`,'See both sides')
+if(/budget|upcoming|bills|forecast/.test(s))return reply(`${dollars(left)} left in your budget`,'After spending $2,224.50 and setting aside $291 for four upcoming bills, this is what remains of your $3,800 December budget.','flow',[flowQ,save],`modal('forecast')`,'View forecast')
+if(/paycheck|salary|income|cash flow/.test(s))return reply('$575.50 left after spending','From December 1–16 you received $2,800 and spent $2,224.50. A $450 transfer to savings stayed in your accounts.','flow',['Show transfers',why],`go('flow')`,'Trace cash flow')
+if(/cut|trim|reduce|save|less|optimi/.test(s)&&(pct||amountMatch)){
+if(pct)extra=Math.round(x*+pct[1]/100)
+if(extra>x||extra<0)return unclear()
+return reply(`${fmt(extra)} back from ${m||subject.toLowerCase()}`,`That would bring ${period} 1–16 spending here from ${fmt(x)} to ${fmt(x-extra)}. If you repeated that cut monthly, you’d free up ${fmt(extra*12)} in a year.`,'spend',[growQ,bothQ,receipts])
+}
+if(/cut|trim|reduce|save|optimi|opportunit|trade.off/.test(s)){
+extra=freed()
+return reply(`Try freeing up ${fmt(extra)} a month`,levers.map(([n],i)=>on[i]?`Trim ${fmt(cuts[i])} from ${n.toLowerCase()}.`:'').join(' ')+' These are targets based on the first 16 days. You can adjust each category or skip it.','plan',[bothQ,growQ,travel],`go('plan')`,'Adjust your plan')
+}
+if(!c&&/why .*spen|increase|spend more|what changed/.test(s)){
+c='Dining'
+return {...reply('$142 more, mostly dining','Dining rose $100 and groceries rose $42. Shopping went up $15, exactly offset by $15 less on transport. Both months cover days 1–16.','overview',[which,save],`go('spend')`,'Explore spending'),c:'Dining',m:''}
+}
+if(c||/spent|spending|purchases|transactions|spend/.test(s)){
+if(!m&&c&&/compare|which|why|places|merchant|drove|increase/.test(s)){
+const dining=c==='Dining'
+return reply(dining?'Two dinners explain $78 of the $100 rise':`${c} is ${change(delta(c))}`,dining?'Terra Pizza went from $36 to $76. Maple Kitchen went from $52 to $90. The other three purchases account for the remaining $22.':details[c],'spend',[receipts,cut,save],`category='${c}';go('spend')`,'View category')
+}
+return reply(`${fmt(x)} ${m?'at '+m:c?'on '+c.toLowerCase():'spent'} in ${period} 1–16`,`${rows(k,c,m).length} ${m?'purchase':'purchases'} compared with ${fmt(sum(1-k,c,m))} for the same dates in ${k?'December':'November'}. ${m?'':'Transfers are excluded.'}`,'spend',[cut,save,why])
+}
+return unclear()
+}
+function add(q){chat.push(answer(q,chat.at(-1)));if(chat.length>30)chat.shift()}
+function start(q){chat=[];draft='';add(q);go('ask')}
+function resetChat(){chat=[];draft='';go('ask');sel('#prompt').focus()}
+function send(q){if(!q.trim())return;add(q.trim());draft='';render();sel('#prompt').focus()}
+function proof(a){
+let {kind,c,m,k,extra}=a
+if(kind==='moving'){
+let t=a.t,idx=a.idx
+return `<h2>${namesOf[t]}</h2><small>Days 1–16 each month</small>${months.map((n,i)=>compare(n,metrics[i][t],Math.max(...metrics.map(r=>r[t])),i===idx?iris:'#989ecb')).join('')}${idx>=2?line('Rolling average',fmt(moving(idx,t))):''}`
+}
+if(kind==='low'){
+let low=Math.min(...a.projected),i=a.projected.indexOf(low)
+return `<h2>Checking forecast</h2><small>Dec 16–31 · Daily closing estimates</small><div style="margin:22px 0">${plot(a.projected,schedule,390,210,['16','19','22','25','28','31'],{id:'estimate'})}</div><small>Dashed line shows scheduled activity alone.</small>${line('First low · Dec '+(16+i),fmt(low))}${line('Dec 31',fmt(a.projected[15]))}`
+}
+if(kind==='split')return splitCard(extra,true)
+if(kind==='future')return `${head('Your scenario')}${plotGrowth(extra,a.t,a.r,402,207)}${line('Monthly contribution',fmt(extra))}${line('Annual return',a.r+'%')}${line('Years',a.t)}${line('Deposits',fmt(extra*a.t*12))}${line('Ending value',dollars(scenarios(extra,a.t,a.r)),'purple')}<p class="note">The dashed line shows deposits alone. Interest compounds monthly in this illustration.</p>`
+if(kind==='trip')return `${head('Japan trip')}${postcard(198)}${line('Already saved','$3,600')}${line('Monthly deposit',fmt(30000+extra))}${compareTrip(extra)}`
+if(kind==='wealth'||kind==='portfolio')return `${head(kind==='wealth'?'Your accounts':'Current allocation')}<div style="margin:30px 0;display:grid;justify-content:center">${ring(holdings,190,30,'<b>Investments</b>$17,000')}</div>${(kind==='wealth'?accts.map(t=>[t[1],cent(t[2])]):holdings).map(([n,v])=>line(n,fmt(v))).join('')}`
+if(kind==='flow')return `${head('December 1–16')}${bars(410,195)}${line('Income','$2,800')}${line('Spending','$2,224.50')}${line('Difference','$575.50','positive')}${line('Internal transfer','$450')}<p class="note">Green shows income and orange shows spending on days 1–16 of each month.</p>`
+if(kind==='plan')return `${head('Spending plan')}${levers.map(([n],i)=>line(n,fmt(on[i]?cuts[i]:0))).join('')}${line('Possible monthly savings',fmt(extra),'purple')}${compareTrip(extra)}`
+if(!c||kind==='overview'||kind==='help')return `${head('Spending changes')}<small>December vs. November · Days 1–16</small>${cats.map(([,n])=>compare(n,Math.abs(delta(n)),10000,delta(n)<0?'var(--green)':'var(--line)',signed(delta(n)))).join('')}${line('Total change','+$142')}${kind==='spend'?purchases(rows(k),k):''}`
+let list=rows(k,c,m).sort((a,b)=>b[3]-a[3])
+return `<div class="spread"><h2>${m||c}</h2>${catIcon(c,true)}</div><div class="fig" style="margin:15px 0 5px">${dollars(sum(k,c,m))}</div><small>${k?'Nov':'Dec'} 1–16 &nbsp; · &nbsp; ${list.length} ${list.length===1?'purchase':'purchases'}</small>
+<div class="box" style="margin:20px 0 24px;padding-top:3px;padding-bottom:3px">${[0,1].map(j=>compare(j?'Nov 1–16':'Dec 1–16',sum(j,c,m),Math.max(sum(0,c,m),sum(1,c,m)),j?'#a5acca':'var(--line)')).join('')}</div>
+<div class="spread" style="margin-bottom:9px"><h3>Supporting purchases</h3>${icon('layers',18,'var(--sub)')}</div>${purchases(list,k)}<p class="fine" style="margin:15px 0">Select a purchase to compare both dates and amounts.</p>`
+}
+function ask(){
+let a=chat.at(-1)
+return `<div class="grid twin"><section class="card column"><div class="grow scroll" id="conversation" style="padding:3px 8px 0 1px">${chat.length?chat.map(o=>`<div class="bubble">${esc(o.q)}</div><div class="answer row" style="align-items:start;gap:15px">${ico('ask','var(--accent)','var(--tint)',true)}<div class="grow"><h2>${o.title}</h2><p>${o.body}</p>${o.act?link(o.caption,o.act):''}</div></div>`).join(''):`<div style="margin:140px auto 0;text-align:center;width:500px"><div style="display:flex;justify-content:center;margin-bottom:24px">${icon('ask',52,'var(--accent)')}</div><h1>What’s on your mind?</h1><p class="note">Ask about a purchase, compare months or try a change to your spending plan.</p></div>`}</div>
+<div class="follow">${(a?.next||topics).map((s,i)=>button(s,`send((chat.at(-1)?.next||topics)[${i}])`,'','')).join('')}</div>
+<form class="composer row" onsubmit="event.preventDefault();send(this.elements.question.value)">${icon('ask',21,'var(--accent)')}<input id="prompt" name="question" value="${esc(draft)}" oninput="draft=this.value" maxlength="280" placeholder="Ask a follow-up or try a new idea…" autocomplete="off" aria-label="Ask a question"><button aria-label="Send" class="round">${icon('send',20)}</button></form><div class="row fine" style="justify-content:center;margin-top:14px">${icon('lock',15)}Offline preview · Example data stays on this device</div></section>
+<section class="card column"><div class="row purple" style="margin-bottom:22px">${icon('layers',19)}<b>Behind the answer</b></div><div class="grow scroll">${proof(a||{kind:'help'})}</div><div class="spread" style="padding-top:17px;border-top:1px solid var(--rule)"><div class="row fine">${icon('calendar',16)}${['future','trip','split'].includes(a?.kind)?'Scenario · starts Jan 2027':a?.kind==='low'?'Dec 16–31, 2026':'2026 · Days 1–16'}</div>${link('View ledger',`modal('all')`)}</div></section></div>`
+}
+
+
+function dismiss(){sel('.glass')?.remove()}
+function modal(type,id=0,k=0){
+if(masked)return
+let title='',body='',j=sliceIndex(),v=basis.at(-1)-basis[j],gain=net-hist[j]
+switch(type){
+case 'wealth':title='What changed';body=`<p>Net worth · ${span()}</p>${line('Starting balance',dollars(hist[j]))}${line('Net contributions',signed(v))}${line('Market change',signed(gain-v))}${line('Net worth today',dollars(net),'purple')}<p>Net contributions reflect deposits less withdrawals across the accounts. Transfers between them cancel out.</p>${button('See accounts',`modal('accounts')`,'spark')}`;break
+case 'accounts':title='Accounts';body=`<p>Fictional balances · December 16, 2026</p>${accts.map(([i,n,x,c,b])=>line(`<span class="row">${ico(i,c,b,true)}${n}</span>`,money(x))).join('')}${line('Net worth',dollars(net),'purple')}${button('Show December activity',`modal('all')`,'spark')}`;break
+case 'portfolio':title='Portfolio allocation';body=holdings.map(([n,v,c])=>line(`<span class="row">${dot(c)}${n} · ${v/17000}%</span>`,dollars(v))).join('')+line('Total','$17,000.00','purple');break
+case 'all':title='December activity';body=`<p>December 1–16 · Internal transfers counted once</p>${tx.map(([i,n,c,d,x,fg,bg])=>`<button class="merchant" onclick="${c==='Transfer'?`modal('transfer')`:c==='Income'?`go('flow')`:`modal('receipt',${records[0].findIndex(t=>t[0]===n)})`}">${ico(i,fg,bg,true)}<div class="grow"><b>${n}</b><small>${d} · ${c}</small></div><b>${c==='Transfer'?'↔ ':''}${money(x)}</b>${arrow()}</button>`).join('')}`;break
+case 'receipt':{let [n,c]=records[k][id];title=n;body=`<p>${c} · Purchase comparison</p>${[0,1].map(i=>line(`${i?'Nov':'Dec'} ${rows(i,c,n)[0][2]}`,dollars(sum(i,c,n)))).join('')}${line('December change',signed(sum(0,c,n)-sum(1,c,n)))}${button('Ask about this purchase',`start('How much did I spend at ${n} in ${k?'November':'December'}?')`,'spark')}`;break}
+case 'months':title='Cash flow by month';body='<p>Days 1–16 · Income less spending</p>'+flows.map(([i,s],j)=>line(months[j]+' · '+money(i,0)+' − '+money(s),signed(cent(i)-cent(s)))).join('');break
+case 'forecast':title='December forecast';body='<p>Expected activity after December 16</p>'+bills.map(([,n,v,d])=>line(`Dec ${d} · ${n}`,money(-v))).join('')+line('Dec 30 · Paycheck','+$2,800','positive')+line('Net scheduled cash flow','+$2,509')+'<p>Your $3,800 monthly budget leaves $1,284.50 after current spending and $291 in bills. Future purchases are excluded.</p>';break
+case 'transfer':title='A matched transfer';body='<p>December 15 · Both sides posted</p>'+line('Checking','−$450')+line('Savings','+$450')+line('Change in net worth','$0','purple')+'<p>The money is still yours. This move is excluded from income and spending.</p>';break
+case 'math':title='How the estimates work';body='<p>The investment scenario starts from zero. Each month, the prior balance grows by the annual rate divided by 12. The monthly deposit is then added. The final value is rounded to cents.</p><p>Rates are illustrative. Returns can vary and may be negative. Fees, taxes and inflation are excluded.</p><p>For Japan, savings start at $3,600. Deposits begin in January 2027 with no interest and stop at $5,000. Each example uses the extra money for one purpose only.</p>';break
+default:title='Stashed · Pulse';body='<p>This interactive design study runs offline with a fictional household. Ask uses a limited set of local rules. It cannot connect accounts, execute trades or change your finances.</p><p>Use ⌘K to open Ask. Reload to restore the original examples.</p>'
+}
+dismiss()
+sel('#app').insertAdjacentHTML('beforeend',`<div class="glass" onclick="if(event.target===this)dismiss()"><section role="dialog" aria-modal="true" aria-label="${esc(title)}" class="card modal"><div class="spread" style="margin-bottom:12px"><h2>${title}</h2>${round('close','dismiss()','Close')}</div>${body}</section></div>`)
+sel('.modal button').focus()
+}
+function render(){
+let app=sel('#app')
+if(!nav.some(([key])=>key===page))page='pulse'
+app.className=(mode==='dark'?'dark':'light')+(masked?' private':'')
+app.innerHTML=sidebar()+'<main>'+header()+({pulse,spend,flow,plan,goals,ask,invest,insights})[page]()+'</main><div class="cover">'+icon('hide',46,'var(--accent)')+'<h2>Numbers hidden</h2>'+button('Show workspace','masked=false;render()','spark','eye')+'</div>'
+let log=sel('#conversation')
+if(log)log.scrollTop=log.scrollHeight
+}
+function fit(){
+const frame=sel('#frame'),s=params.has('export')?1:Math.max(.25,Math.min((innerWidth-24)/1512,(innerHeight-24)/982))
+frame.style.cssText=`width:${1512*s}px;height:${982*s}px;margin-top:${Math.max(0,(innerHeight-982*s)/2)}px;${params.has('export')?'border-radius:0;box-shadow:none;margin:0':''}`
+sel('#app').style.transform=`scale(${s})`
+}
+window.onresize=fit
+window.onkeydown=e=>{
+if(e.key==='Escape')dismiss()
+if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'&&!masked){e.preventDefault();go('ask');sel('#prompt').focus()}
+}
+
+// Linked chart views share the same ledger and assumptions as the rest of Pulse.
+function askChart(){
+let q=[`How does ${namesOf[metric].toLowerCase()} in ${months[periodIdx]} compare to the rolling average?`,`Compare ${driversCat} by merchant`,`When will my checking balance be lowest with ${fmt(dailyAllowance*100)} a day in extra spending?`,`What if I invested ${fmt(amount())} monthly for ${Math.max(1,Math.min(futureYear,horizon))} years at 5%?`][lens]
+start(q)
+}
+const paint=['#7768ee','#39b79d','#ffab72','#789fee','#d68fcc']
+const mint='var(--green)',coral='var(--coral)',iris='var(--line)',muted='var(--sub)',rule='var(--rule)'
+const svg=(w,h,title,body)=>`<svg class="viz" width="100%" viewBox="0 0 ${w} ${h}" role="group" aria-label="${esc(title)}">${body}</svg>`
+const rect=(x,y,w,h,c,r=0,o=1)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${c}" opacity="${o}"/>`
+const label=(x,y,v,cls='',anchor='middle')=>`<text x="${x}" y="${y}" class="${cls}" text-anchor="${anchor}">${v}</text>`
+const segment=(x,y,a,b,c=rule,w=1,dash='')=>`<path d="M${x} ${y}L${a} ${b}" fill="none" stroke="${c}" stroke-width="${w}" stroke-dasharray="${dash}" stroke-linecap="round"/>`
+const circle=(x,y,r,c,b='none',w=0)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${c}" stroke="${b}" stroke-width="${w}"/>`
+const point=(name,action,art)=>`<g class="point" role="button" tabindex="0" aria-label="${esc(name)}" onclick="${action}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.dispatchEvent(new MouseEvent('click'))}"><title>${esc(name)}</title>${art}</g>`
+const seq=n=>Array.from({length:n},(_,i)=>i)
+const avg=a=>Math.round(a.reduce((s,v)=>s+v,0)/a.length)
+const pctOf=(x,b,d=1)=>(100*x/b).toFixed(d)+'%'
+const compact=v=>v>=100000&&v%10000===0?'$'+ +(v/100000).toFixed(1)+'k':fmt(v)
+const key=(...items)=>`<div class="row key">${items.map(([color,name])=>`${dot(color)}${name}`).join('')}</div>`
+const jump=(action,txt)=>`<button class="round flat" onclick="${action}" aria-label="${txt}" title="${txt}">${icon('up',17)}</button>`
+const chartHead=(title,action,desc)=>`<div class="spread head"><h2>${title}</h2>${jump(action,desc)}</div>`
+const metrics=flows.map(([inc,out])=>[cent(inc),cent(out),cent(inc)-cent(out)])
+const moving=(i,t)=>i<2?null:avg(metrics.slice(i-2,i+1).map(a=>a[t]))
+let metric=1,periodIdx=5,driversCat='Dining',includeRent=false,focusDay=4,monthIndex=0
+const showMetric=i=>{metric=i;render()}
+const showPeriod=i=>{periodIdx=i;render()}
+const currentMetric=()=>metrics[periodIdx][metric]
+const vsPast=()=>periodIdx<3?null:currentMetric()-moving(periodIdx-1,metric)
+const namesOf=['Income','Spending','Left over']
+function combo(){
+let max=metric===2?100000:300000,x=i=>94+i*111,y=v=>201-v/max*170
+let values=metrics.map(a=>a[metric]),tone=metric===1?iris:mint
+let del=vsPast(),last=moving(periodIdx,metric),t=namesOf[metric]
+let art=seq(5).map(i=>segment(52,y(i*max/4),708,y(i*max/4),rule,1,i?'4 5':'')+label(43,y(i*max/4)+4,compact(i*max/4),'','end')).join('')+
+values.map((v,i)=>point(`${months[i]} 1–16 · ${t} ${fmt(v)}`,`showPeriod(${i})`,rect(x(i)-44,4,88,207,'transparent')+rect(x(i)-32,y(v),64,201-y(v),tone,10,i===periodIdx?1:.35)+label(x(i),Math.min(y(v),moving(i,metric)===null?201:y(moving(i,metric)))-15,fmt(v),i===periodIdx?'highlight':'em')+label(x(i),226,months[i],periodIdx===i?'highlight':''))).join('')+
+`<g pointer-events="none">${[3,4,5].map(i=>segment(x(i-1),y(moving(i-1,metric)),x(i),y(moving(i,metric)),coral,3.5)).join('')}${[2,3,4,5].map(i=>circle(x(i),y(moving(i,metric)),6,coral,'var(--panel)',2.5)).join('')}</g>`
+return `<section class="card column"><div class="spread"><h2>${t} over time</h2>${tabs(['Income','Spending','Left over'],metric,i=>`showMetric(${i})`)}</div>
+<div class="row" style="gap:13px;margin:10px 0 3px"><div class="hero">${dollars(currentMetric())}</div><span class="sub">${months[periodIdx]} 1–16</span>${del===null?'':`<span class="tag ${(del>0)===(metric===1)?'rose':''}">${signed(del)} vs. prior 3 months</span>`}</div>
+<div class="spread" style="margin:9px 0 0">${key([tone,'Days 1–16 each month'],[coral,'3-month rolling average'])}<small>${last===null?'Need three periods':'Rolling &nbsp; <b>'+fmt(last)+'</b>'}</small></div>
+<div style="margin-top:7px">${svg(714,236,'Monthly totals and three-month rolling average',art)}</div>
+<div class="grow"></div><div class="tail"><p>${del===null?'Choose October or later to compare with three prior periods.':`${months[periodIdx]} was <b>${fmt(Math.abs(del))} ${del>0?'above':'below'}</b> the ${months[periodIdx-3]}–${months[periodIdx-1]} average.`}</p>${periodIdx>=4&&metric===1?link('See purchases',`monthIndex=${5-periodIdx};focusDay=4;explore(2)`):link('See totals',`modal('months')`)}</div></section>`
+}
+const remainingBills=bills.reduce((s,r)=>s+cent(r[2]),0),budget=costs+left+remainingBills
+const polar=(x,y,r,a)=>[x-r*Math.cos(a*Math.PI),y-r*Math.sin(a*Math.PI)]
+function gauge(){
+let portions=[costs,remainingBills,left],used=costs+remainingBills,pos=0
+let art=seq(51).map(i=>segment(...polar(196,183,161,i/50),...polar(196,183,i%5?166:172,i/50),muted,1)).join('')+portions.map((v,i)=>{let a=pos;pos+=v/budget;return `<path d="M${polar(196,183,132,a+.005)}A132 132 0 0 1 ${polar(196,183,132,pos-.005)}" stroke="${[iris,coral,mint][i]}" stroke-width="32" fill="none"><title>${fmt(v)}</title></path>`}).join('')+`<text x="196" y="146" text-anchor="middle" style="font-size:43px;letter-spacing:-1.9px;font-weight:650;fill:var(--text)">${pctOf(used,budget,0)}</text>`+label(196,172,'committed')+label(65,205,'$0')+label(328,205,fmt(budget))
+return `<section class="card column tinted">${chartHead('December budget',`modal('forecast')`,'View upcoming bills')}
+${svg(392,218,'Spending and scheduled bills as a share of the monthly budget',art)}
+<div style="margin-top:5px">${legend('Already spent',fmt(costs),iris)}${legend('Upcoming bills',fmt(remainingBills),coral)}${legend('Still available',fmt(left),mint)}</div>
+<div class="grow"></div><div class="tail"><p><b>${fmt(Math.floor(left/15))} per day</b> for the final 15 days.</p>${link('Budget',`go('flow')`)}</div></section>`
+}
+
+
+function tree(){
+const a=cats.map(([,n])=>sum(0,n))
+const w=a[0]/costs*100,h=a[1]/(costs-a[0])*100,k=a[2]/(costs-a[0]-a[1])*100,t=a[3]/(a[3]+a[4])*100
+let y=h+(100-h)*k/100
+const slots=[[0,0,w,100],[w,0,100-w,h],[w,h,100-w,y-h],[w,y,(100-w)*t/100,100-y],[w+(100-w)*t/100,y,(100-w)*(1-t/100),100-y]]
+return `<section class="card column">${chartHead('Spending mix',`explore(1)`,'Explore drivers')}<p class="caption">Housing takes <b>${pctOf(a[0],costs,0)}</b> of spending.</p>
+<div style="height:196px;position:relative;margin:17px -2px 0">${slots.map(([x,y,w,h],i)=>`<button aria-label="${cats[i][1]} ${fmt(a[i])}" title="${cats[i][1]} · ${fmt(a[i])}" class="tilemap" style="left:calc(${x}% + 2px);top:calc(${y}% + 2px);width:calc(${w}% - 4px);height:calc(${h}% - 4px);background:${['#6859dc','#6bdbc2','#ffb375','#94b9fd','#edadd8'][i]};color:${i?'#242338':'white'};padding:${i>1?'8px 10px':'12px'}" onclick="pickDriver(${i})">${i>2?icon(cats[i][0],18):i===0?`${icon('home',24)}<div>Housing<b style="display:block;font-size:25px;margin-top:6px">${fmt(a[0])}</b></div>`:i===2?'Dining':`${cats[i][1]}<b>${fmt(a[i])}</b>`}</button>`).join('')}</div><div class="grow"></div>${key([paint[3],'Transport'],[paint[4],'Shopping'])}</section>`
+}
+function heatColor(v,limit){
+if(!v)return 'var(--soft)'
+return `color-mix(in srgb,${iris} ${Math.round(12+88*Math.min(1,v/limit))}%,var(--panel))`
+}
+const dayVal=(d,k=monthIndex,all=includeRent)=>sum(k,'','',d,d)-(all?0:sum(k,'Housing','',d,d))
+const dayName=(i,k)=>`${k?'Nov':'Dec'} ${i}`
+function dayTile(i,k,big=false){
+let v=dayVal(i,k,big&&includeRent),scale=big&&includeRent?128000:13000
+return `<button class="cell ${big&&focusDay===i?'picked':''}" style="background:${heatColor(v,scale)};color:${v/scale>(mode==='dark'?.44:.68)?(mode==='dark'?'#13152a':'white'):'var(--text)'};height:${big?49:31}px;font-size:${big?14:12}px" title="${dayName(i,k)} · ${fmt(v)}" aria-label="${dayName(i,k)} · ${fmt(v)}" onclick="monthIndex=${k};focusDay=${i};${big?'render()':'includeRent=false;explore(2)'}">${i}</button>`
+}
+function heatStrip(){
+return `<section class="card column">${chartHead('Daily spending',`explore(2)`,'Open calendar')}<p class="caption"><b>${fmt(dayVal(4,0,false))}</b> on Dec 4, the peak outside rent.</p>
+<div style="margin:16px 0 12px;display:grid;grid-template-columns:47px repeat(8,1fr);gap:5px;align-items:center">${[1,0].map(k=>`<b style="grid-row:span 2" class="sub">${k?'Nov':'Dec'}</b>${seq(16).map(i=>dayTile(i+1,k)).join('')}`).join('<div style="grid-column:1/-1;height:3px"></div>')}</div>
+<div class="grow"></div><div class="spread"><div class="row fine" style="gap:4px">$0 ${[0,3000,6000,9000,13000].map(v=>`<i style="display:block;height:12px;width:15px;border-radius:3px;background:${heatColor(v,13000)}"></i>`).join('')} $130</div><span class="fine">Days 1–16</span></div></section>`
+}
+function insights(){return [momentum,drivers,timing,scenariosView][lens]()}
+function momentum(){return `<div class="deck"><div class="twoUp">${combo()}${gauge()}</div><div class="threeUp">${tree()}${heatStrip()}${growthPreview()}</div></div>`}
+
+
+const pickDriver=i=>{driversCat=cats[i][1];explore(1)}
+function waterfall(){
+let start=0,x=i=>79+123*i,y=v=>207-v*175/18000
+let art=[0,5000,10000,15000].map(v=>segment(49,y(v),716,y(v),rule,1,'4 5')+label(43,y(v)+4,fmt(v),'','end')).join('')
+art+=[2,1,4,3,0,-1].map((j,i)=>{
+let n=j<0?'Total':cats[j][1],v=j<0?diff:delta(n),a=j<0?0:start,b=a+v;start=b
+let c=j<0?iris:v<0?mint:v?coral:muted
+let body=rect(x(i)-36,6,76,244,'transparent')+(j<0?'':segment(x(i)+36,y(b),x(i)+87,y(b),muted,1.2,'4 4'))+rect(x(i)-35,Math.min(y(a),y(b)),70,Math.max(2,Math.abs(y(a)-y(b))),c,4)+label(x(i),Math.min(y(a),y(b))-12,signed(v),'em')+label(x(i),232,n,n===driversCat?'highlight':'')+(n===driversCat?rect(x(i)-16,240,32,3,iris,2):'')
+return point(`${n} ${signed(v)}`,j<0?`go('spend')`:`pickDriver(${j})`,body)
+}).join('')
+return `<section class="card column">${chartHead('What moved spending?',`go('spend')`,'View spending')}<div class="row" style="margin-top:9px"><div class="hero">${signed(diff)}</div><small>Dec 1–16 vs. Nov 1–16</small></div>
+<div style="margin:16px 0 4px">${key([coral,'More spent'],[mint,'Less spent'],[iris,'Net change'])}</div>${svg(732,248,'Cumulative changes in spending by category',art)}<div class="grow"></div><div class="tail"><p>Dining accounts for <b>${pctOf(delta('Dining'),diff,0)} of the increase.</b> Shopping and transport cancel out.</p>${askBtn(why,'Why?')}</div></section>`
+}
+function merchantChange(){
+let c=driversCat,items=rows(0,c).map(([m])=>[m,sum(1,c,m),sum(0,c,m)]).sort((a,b)=>b[2]-b[1]-a[2]+a[1])
+let max=Math.max(...items.flatMap(t=>t.slice(1)))
+let chart=items.map(([m,a,b])=>{
+let x=v=>9+295*v/max,y=11
+return `<button class="merchant" style="padding:5px 0 3px;display:block" onclick="modal('receipt',${records[0].findIndex(t=>t[0]===m)})"><div class="spread"><b>${m}</b><b class="${b>a?'warm':b===a?'sub':'positive'}">${b===a?'Even':signed(b-a)}</b></div><div class="row" style="gap:5px">${svg(316,22,m+' · '+fmt(a)+' → '+fmt(b),segment(9,y,304,y,rule,3)+segment(x(a),y,x(b),y,'#afa4ec',4)+circle(x(a),y,6,'var(--panel)','#aaa5c4',2)+circle(x(b),y,5,iris))}<div class="grow" style="text-align:right;font-size:13px">${fmt(b)}</div></div></button>`
+}).join('')
+return `<section class="card column"><div class="spread"><div class="row">${catIcon(c,true)}<h2>${c}</h2></div>${link('Purchases',`category='${c}';go('spend')`)}</div><div class="spread" style="margin:13px 0">${key(['#b3accb','Nov 1–16'],[iris,'Dec 1–16'])}<b>${signed(delta(c))}</b></div>${chart}<div class="grow"></div><div class="tail"><p>${details[c]}</p></div></section>`
+}
+function bubbleChart(){
+let x=v=>109+(v-3)*243,y=v=>181-v/11000*145
+let art=[2500,5000,7500,10000].map(v=>segment(49,y(v),717,y(v),rule,1,'4 4')+label(41,y(v)+5,fmt(v),'','end')).join('')+
+[3,4,5].map(n=>label(x(n),203,n+' visits')).join('')+
+[1,2,3,4].map(i=>{
+let n=cats[i][1],count=rows(0,n).length,v=sum(0,n)
+let a=x(count),b=y(v/count),r=Math.sqrt(v/38620)*31
+return point(`${n} · ${count} purchases · ${dollars(Math.round(v/count))} average · ${fmt(v)} total`,`pickDriver(${i})`,(driversCat===n?circle(a,b,r+5,'none',paint[i],1.8):'')+circle(a,b,r,paint[i])+label(a+r+11,b-3,n,'em','start')+label(a+r+11,b+15,dollars(Math.round(v/count)),'','start'))
+}).join('')
+return `<section class="card column"><div class="spread"><h2>Frequency vs. average purchase</h2><small>Dec 1–16 · Excludes rent</small></div><p class="caption">More dining visits, but each grocery trip costs <b>${dollars(Math.round(sum(0,'Groceries')/4-sum(0,'Dining')/5))} more</b> on average.</p>
+<div style="margin-top:11px">${svg(735,211,'Visits on the horizontal axis, average purchase on the vertical axis and total spend by area',art)}</div><div class="grow"></div><div class="spread fine"><span>Bubble area shows total spending</span><b class="purple">${driversCat==='Housing'?'Select a bubble':driversCat+' · '+fmt(sum(0,driversCat))}</b></div></section>`
+}
+function smallIdeas(){
+let n=driversCat,deltaAmount=delta(n),extra=Math.max(0,deltaAmount),data=rows(0,n)
+return `<section class="card column tinted"><div class="row purple">${icon('bulb',21)}<h2>${extra?'A smaller target':'Keep it steady'}</h2></div>
+<div class="hero" style="margin:14px 0 2px">${extra?fmt(Math.round(extra/data.length))+' less':fmt(sum(0,n))}</div><small>${extra?`per ${n.toLowerCase()} purchase on average`:`spent on ${n.toLowerCase()} this period`}</small>
+${compare('November 1–16',sum(1,n),Math.max(sum(0,n),sum(1,n)),'#a5a6cb')}${compare('December 1–16',sum(0,n),Math.max(sum(0,n),sum(1,n)),iris)}
+<div class="grow"></div><div class="spread">${extra?`<b>Potential cut &nbsp; ${fmt(extra)}</b>`:'<b>No increase</b>'}${link('Try a plan',`go('plan')`)}</div></section>`
+}
+function drivers(){return `<div class="deck"><div class="twoUp">${waterfall()}${merchantChange()}</div><div class="twoUp">${bubbleChart()}${smallIdeas()}</div></div>`}
+
+
+function calendarView(){
+let k=monthIndex,offset=k?0:2,values=seq(16).map(i=>dayVal(i+1)),peak=Math.max(...values)
+return `<section class="card column"><div class="spread"><h2>Daily spending</h2>${tabs(['Nov','Dec'],1-k,i=>`monthIndex=${1-i};render()`)}</div><div class="spread" style="margin:14px 0 18px"><small>Days 1–16 · 2026</small><label class="row fine"><input type="checkbox" style="width:16px;height:16px" ${includeRent?'checked':''} onchange="includeRent=this.checked;render()">Include rent</label></div>
+<div style="display:grid;grid-template-columns:repeat(7,1fr);text-align:center;gap:9px">${['Su','Mo','Tu','We','Th','Fr','Sa'].map(n=>`<span class="fine">${n}</span>`).join('')}${'<i></i>'.repeat(offset)}${seq(16).map(i=>dayTile(i+1,k,true)).join('')}</div>
+<div class="spread" style="margin-top:22px"><span class="fine">No spending</span><div class="row" style="gap:4px">${seq(8).map(i=>`<i style="width:18px;height:12px;border-radius:4px;background:${heatColor(i,7)}"></i>`).join('')}</div><span class="fine">${includeRent?'$1,280':'$130'}</span></div>
+<div class="grow"></div><div class="tail"><p>Peak day &nbsp; <b>${dayName(1+values.indexOf(peak),k)} · ${fmt(peak)}</b></p>${link('Show day',`focusDay=${values.indexOf(peak)+1};render()`)}</div></section>`
+}
+function scatter(){
+let k=monthIndex,items=rows(k).filter(t=>t[1]!=='Housing'),x=d=>58+(d-1)*42.3,y=v=>183-v*161/12000
+let data=(includeRent?rows(k):items).filter(t=>t[2]===focusDay)
+let art=rect(x(focusDay)-17,6,34,187,'var(--tint)',10)+[0,3000,6000,9000,12000].map(v=>segment(48,y(v),709,y(v),rule,1,'4 5')+label(38,y(v)+4,fmt(v),'','end')).join('')+
+seq(16).map(i=>point(dayName(i+1,k),`focusDay=${i+1};render()`,rect(x(i+1)-19,8,38,206,'transparent')+label(x(i+1),208,i+1,focusDay===i+1?'highlight':''))).join('')+
+items.map(([n,c,d,v])=>point(`${n} · ${dayName(d,k)} · ${fmt(v)}`,`focusDay=${d};render();modal('receipt',${records[k].findIndex(t=>t[0]===n)},${k})`,circle(x(d),y(v),8,paint[cats.findIndex(t=>t[1]===c)],'var(--panel)',2))).join('')
+return `<section class="card column"><div class="spread"><h2>Individual purchases</h2>${key(...cats.slice(1).map((t,i)=>[paint[i+1],t[1]]))}</div>
+<p class="caption">${k?'November':'December'} 1–16 · One dot per purchase, excluding rent.</p><div style="margin:13px 0 15px">${svg(720,217,'Purchase amount by day of the month',art)}</div>
+<div class="grow"></div><div class="box spread" style="padding:13px 17px"><div style="width:128px"><small>${dayName(focusDay,k)} · ${includeRent?'Total':'Excl. rent'}</small><div class="bigText">${fmt(total(data))}</div></div><div class="row grow" style="justify-content:flex-end;gap:24px">${data.map(([n,c,d,v])=>`<button class="row" onclick="modal('receipt',${records[k].findIndex(t=>t[0]===n)},${k})">${catIcon(c,true)}<div><b>${n}</b><small>${fmt(v)}</small></div>${arrow()}</button>`).join('')||'<small>No non-rent purchases that day</small>'}</div></div></section>`
+}
+const schedule=seq(16).map(i=>cent(accts[0][2])-bills.reduce((s,b)=>s+(b[3]<=16+i?cent(b[2]):0),0)+(i>=14?income:0))
+const floorDay=schedule.indexOf(Math.min(...schedule))+16
+let dailyAllowance=0
+function timelineView(){
+let a=schedule.map((v,i)=>v-i*dailyAllowance*100),x=i=>69+i*42.2,y=v=>181-(v-400000)/500000*161
+let low=Math.min(...a),j=a.indexOf(low)
+let path=a.map((v,i)=>i?`H${x(i)}V${y(v)}`:`M${x(0)} ${y(v)}`).join('')
+let art=[400000,550000,700000,850000].map(v=>segment(49,y(v),711,y(v),rule,1,'5 5')+label(43,y(v)+4,compact(v),'','end')).join('')+
+`<defs><linearGradient id="water" x2="0" y2="1"><stop stop-color="${mint}" stop-opacity=".38"/><stop offset="1" stop-color="${mint}" stop-opacity=".03"/></linearGradient></defs><path d="${path}V181H69Z" fill="url(#water)"/><path d="${path}" fill="none" stroke="${mint}" stroke-width="3.5" stroke-linejoin="round"/>`+
+[0,2,4,6,8,10,12,14].map(i=>label(x(i),203,i?'Dec '+(16+i):'Today')).join('')+
+[0,2,4,6,12,14].map(i=>circle(x(i),y(a[i]),5,mint,'var(--panel)',2)).join('')+circle(x(j),y(low),6,coral,'var(--panel)',2)+label(x(j)-9,Math.min(183,y(low)+23),fmt(low),'em','end')+label(x(14)-15,y(a[14])-8,'+$2,800 paycheck','em','end')+
+a.map((v,i)=>point(`Dec ${16+i} · ${dollars(v)}`,`modal('forecast')`,rect(x(i)-16,3,32,190,'transparent'))).join('')
+return `<section class="card column">${chartHead('Checking balance ahead',`modal('forecast')`,'Review schedule')}<p class="caption">Estimated daily closing balance · Dec 16–31 · ${dailyAllowance?'Includes '+money(dailyAllowance,0)+' a day':'Scheduled items only'}</p>
+<div style="margin-top:9px">${svg(724,210,'Checking balance based on four bills, one paycheck and optional daily spending',art)}</div>
+<div class="grow"></div><div class="spread"><small>Lowest point &nbsp; <b class="warm">Dec ${16+j} · ${fmt(low)}</b></small><small>Dec 31 &nbsp; <b class="positive">${fmt(a[15])}</b></small></div></section>`
+}
+function trialSpend(){
+
+return `<section class="card column tinted"><div class="row purple">${icon('calendar')}<h2>Before the next payday</h2></div>
+<p class="caption">Four bills total <b>${fmt(remainingBills)}</b> before Dec 30. Test extra daily spending through Dec 31.</p>
+<div class="spread" style="margin-top:24px"><small>Extra spending per day</small><div class="bigText">${money(dailyAllowance,0)}</div></div>
+${slider(dailyAllowance,120,'Extra spending per day',`dailyAllowance=+this.value;sel('#times').innerHTML=timelineView();sel('#buffer').innerHTML=bufferLabel();this.previousElementSibling.lastElementChild.textContent=money(dailyAllowance,0)`)}
+<div class="spread fine"><span>$0</span><span>$120</span></div><div class="grow"></div><div id="buffer">${bufferLabel()}</div></section>`
+}
+const bufferLabel=()=>`<div class="box" style="background:var(--panel)"><small>After 15 days of extra spending</small><div class="labelNum ${left>=dailyAllowance*1500?'positive':'warm'}" style="margin-top:5px">${fmt(Math.abs(left-dailyAllowance*1500))} ${left>=dailyAllowance*1500?'left in budget':'over budget'}</div></div>`
+function timing(){return `<div class="deck"><div class="twoUp">${scatter()}${calendarView()}</div><div class="twoUp"><div id="times" style="display:grid">${timelineView()}</div>${trialSpend()}</div></div>`}
+
+
+// The shaded span is a range between fixed assumptions, not a probability interval.
+function fan(deposit,yearsOut,mini=false){
+let w=mini?345:720,h=mini?152:218,high=scenarios(deposit,yearsOut,8),step=Math.max(100,Math.ceil(high/40000)*10000)
+let x=i=>(mini?4:60)+i*(w-(mini?13:78))/yearsOut,y=v=>h-28-v*(h-45)/(step*4)
+let points=r=>seq(yearsOut+1).map(i=>[x(i),y(scenarios(deposit,i,r))])
+let shades=mini?['#ffa987','#bdc1f7','#f8f7ff','#68e7ca']:[coral,'#9c9eb9',iris,mint]
+let art=seq(5).map(i=>segment(x(0),y(step*i),x(yearsOut),y(step*i),mini?'#ffffff2b':rule,1,'4 4')+(mini?'':label(49,y(step*i)+4,compact(step*i),'','end'))).join('')+
+`<polygon points="${points(-3).concat(points(8).reverse()).join(' ')}" fill="${mini?'#ddd8ff':iris}" opacity="${mini?.2:.11}"/>`+
+rates.map((r,i)=>`<polyline points="${points(r).join(' ')}" fill="none" stroke="${shades[i]}" stroke-width="${r===5?3.5:2}" stroke-dasharray="${r===0?'4 4':''}" stroke-linejoin="round"/>`+circle(x(yearsOut),y(scenarios(deposit,yearsOut,r)),r===5?5:3.5,shades[i])).join('')+
+seq(mini?3:6).map(i=>{let t=i*yearsOut/(mini?2:5);return label(x(t),h-5,i?t+'y':'Now','',!i?'start':t===yearsOut?'end':'middle')}).join('')
+if(!mini)art+=seq(yearsOut+1).slice(1).map(i=>point(`Year ${i} · ${rates.map(r=>r+'% '+fmt(scenarios(deposit,i,r))).join(' · ')}`,`futureYear=${i};render()`,rect(Math.max(53,x(i)-321/yearsOut),6,i===yearsOut?321/yearsOut+9:642/yearsOut,h-26,'transparent')+(i===futureYear?segment(x(i),12,x(i),h-28,muted,1,'3 5')+circle(x(i),y(scenarios(deposit,i,5)),6,iris,'var(--panel)',2):''))).join('')
+return svg(w,h,'Monthly deposits under four fixed return scenarios',art)
+}
+let futureYear=10
+function growthPreview(){
+return `<section class="card column night">${chartHead('Your next 10 years',`manual=null;horizon=10;futureYear=10;explore(3)`,'Compare scenarios')}<p class="caption">${fmt(freed())} monthly from your spending plan</p>
+<div class="hero" style="margin-top:16px">${dollars(scenarios(freed(),10,5))}</div><small>At a hypothetical 5% annual return</small>
+<div class="grow"></div>${fan(freed(),10,true)}<div class="grow"></div>${key(['#ffa987','−3%'],['#bdc1f7','0%'],['#fff','5%'],['#68e7ca','8%'])}</section>`
+}
+function projectionRange(){
+let v=amount(),t=Math.min(futureYear,horizon)
+return `<section class="card column"><div class="spread"><h2>One habit, four outcomes</h2>${tabs(years.map(n=>n+'Y'),years.indexOf(horizon),i=>`futureYear=horizon=${years[i]};render()`)}</div>
+<div class="spread" style="margin:9px 0 6px"><div class="row"><div class="hero">${dollars(scenarios(v,t,5))}</div><small>at 5% · year ${t}</small></div>${link('Assumptions',`modal('math')`)}</div><small>New contributions only · Select a year on the chart to compare outcomes</small>
+<div style="margin:10px 0 5px">${fan(v,horizon)}</div><div class="grow"></div><div class="spread" style="padding-top:12px;border-top:1px solid var(--rule)">${rates.map((r,i)=>`<div><div class="row fine">${dot([coral,'#9c9eb9',iris,mint][i])}${r===0?'Deposits':r+'% return'}</div><b style="display:block;margin-top:5px;font-size:17px">${dollars(scenarios(v,t,r))}</b></div>`).join('')}</div></section>`
+}
+function starting(){
+return `<section class="card column tinted"><div class="spread"><h2>Monthly investment</h2>${jump(`go('invest')`,'Open portfolio')}</div>
+<div class="hero" id="amt" style="margin:22px 0 2px">${fmt(amount())}</div>${slider(amount()/100,500,'Monthly investment',`manual=this.value*100;sel('#amt').textContent=fmt(amount());sel('#fan').innerHTML=projectionRange();sel('#delay').innerHTML=delayCost();sel('#sens').innerHTML=sensitivity()`)}<div class="spread fine"><span>$0</span><span>$500</span></div>
+<div style="background:var(--panel);margin-top:21px" class="box"><div class="row purple">${icon('bulb')}<h3>Use your spending plan</h3></div><p class="caption">Repeat your proposed cuts monthly to free up ${fmt(freed())} for investing.</p><div class="spread" style="margin-top:15px">${button('Use '+fmt(freed()),'manual=null;render()','soft','check')}${link('Edit cuts',`go('plan')`)}</div></div>
+<div class="grow"></div><p class="fine">Rates are illustrative and fixed. The band spans −3% to 8%, before fees and taxes. Losses are possible.</p></section>`
+}
+function sensitivity(){
+let values=Array.from(new Set([5000,10000,amount(),25000,50000])).sort((a,b)=>a-b)
+if(values.length<5)values.push(35000)
+values.sort((a,b)=>a-b)
+let max=scenarios(50000,horizon,8)
+return `<section class="card column">${chartHead('Deposit × annual return',`go('invest')`,'Open investment details')}<p class="caption">Projected value in <b>${horizon} years</b>. Select any cell to see the full breakdown.</p>
+<div class="matrix" style="margin:16px 0 0"><span>Per month</span>${rates.map(r=>`<span>${r}%</span>`).join('')}${values.map(v=>`<span style="${amount()===v?'color:var(--accent);font-weight:700':''}">${fmt(v)}</span>`+rates.map(r=>{
+let value=scenarios(v,horizon,r),z=Math.sqrt(value/max)
+return `<button title="${fmt(v)} monthly · ${r}% · ${dollars(value)}" style="background:${heatColor(z,1)};color:${z>(mode==='dark'?.44:.68)?(mode==='dark'?'#101122':'white'):'var(--text)'}" onclick="manual=${v};rate=${r};go('invest')">${dollars(value)}</button>`}).join('')).join('')}</div></section>`
+}
+function delayCost(){
+let t=horizon,x=amount(),a=scenarios(x,t,5),b=scenarios(x,t-1,5)
+return `<section class="card column"><div class="spread"><h2>Waiting one year</h2>${icon('clock',20,muted)}</div><div class="hero" style="margin:15px 0 4px">${fmt(a-b)} less</div><small>At the same ${t}-year finish date · 5% return</small><div>${compare('Start now',a,a||1,iris)}${compare('Start next year',b,a||1,'#9dabc9')}</div><div class="grow"></div><div class="tail"><p>The difference includes <b>${fmt(x*12)}</b> in deposits and <b>${fmt(a-b-x*12)}</b> in hypothetical growth.</p></div></section>`
+}
+function scenariosView(){return `<div class="deck"><div class="twoUp"><div id="fan" style="display:grid">${projectionRange()}</div>${starting()}</div><div class="twoUp"><div id="sens" style="display:grid">${sensitivity()}</div><div id="delay" style="display:grid">${delayCost()}</div></div></div>`}
+add(why);add(which)
+fit();render()
+
+</script></html>

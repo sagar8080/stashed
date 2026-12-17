@@ -72,6 +72,9 @@ extension Color {
 
     /// A category's own colour, the same in its icon, its chart marks and its bars.
     /// Income and refunds take `gain`: money in is the good direction wherever it shows.
+    /// A colour for the nth of several series that are not categories, such as accounts. Repeats after ten.
+    static func series(_ index: Int) -> Color { Tokens.categories[abs(index) % Tokens.categories.count] }
+
     static func category(_ name: String) -> Color {
         CategoryStyle.isInflow(name) ? Tokens.gain : Tokens.categories[CategoryStyle.hue(for: name).rawValue]
     }
@@ -176,6 +179,8 @@ extension Font {
 
 /// A 4 pt grid. The step names count grid units: `x4` is 16 pt.
 enum Space {
+    /// Between a mark and its own label, and nowhere else.
+    static let half: CGFloat = 2
     static let x1: CGFloat = 4
     static let x2: CGFloat = 8
     static let x3: CGFloat = 12
@@ -199,7 +204,7 @@ enum Radius {
 
 enum Metrics {
     /// The widest a screen's content grows. Wider windows add margin, not line length.
-    static let contentWidth: CGFloat = 1240
+    static let contentWidth: CGFloat = 1480
     /// Horizontal margin of a screen's content.
     static let screenInset: CGFloat = Space.x8
     /// Vertical gap between a screen's sections.
@@ -219,12 +224,113 @@ enum MotionKind {
     case state
     /// Disclosure, expanding rows, a panel appearing: 250 ms.
     case disclosure
+    /// A figure or a mark moving to a new value when the period or the data changes: 350 ms.
+    case value
+    /// A chart arriving: marks grow from their baseline once, 450 ms.
+    case arrive
 
     var animation: Animation {
         switch self {
         case .state: .easeOut(duration: 0.15)
         case .disclosure: .easeInOut(duration: 0.25)
+        case .value: .snappy(duration: 0.35)
+        case .arrive: .smooth(duration: 0.45)
         }
+    }
+}
+
+/// A mark growing from its baseline, or a chart wiping in, the first time it scrolls into view.
+private struct GrowModifier: ViewModifier {
+    let anchor: UnitPoint
+    let wipe: Bool
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let progress: CGFloat = shown || reduceMotion ? 1 : 0
+        let vertical = anchor == .bottom || anchor == .top
+        return Group {
+            if wipe {
+                content.mask { Rectangle().scaleEffect(x: vertical ? 1 : progress, y: vertical ? progress : 1, anchor: anchor) }
+            } else {
+                content.scaleEffect(x: vertical ? 1 : progress, y: vertical ? progress : 1, anchor: anchor)
+            }
+        }
+        .onScrollVisibilityChange(threshold: 0.15) { visible in
+            guard visible, !shown else { return }
+            withAnimation(MotionKind.arrive.animation) { shown = true }
+        }
+    }
+}
+
+private struct HoverModifier: ViewModifier {
+    let radius: CGFloat
+    @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content: Content) -> some View {
+        content
+            .overlay { RoundedRectangle(cornerRadius: radius).fill(Color.text.opacity(hovering ? 0.05 : 0)).allowsHitTesting(false) }
+            .onHover { hovering = $0 }
+            .animation(reduceMotion ? nil : MotionKind.state.animation, value: hovering)
+    }
+}
+
+/// A link or an icon that acts: it lightens under the pointer and dims while pressed.
+struct PressableStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { Pressable(configuration: configuration, wash: nil) }
+}
+
+/// A row or a card that acts: a faint wash under the pointer, deeper while pressed.
+struct RowStyle: ButtonStyle {
+    var radius: CGFloat = Radius.element
+    func makeBody(configuration: Configuration) -> some View { Pressable(configuration: configuration, wash: radius) }
+}
+
+private struct Pressable: View {
+    let configuration: ButtonStyleConfiguration
+    /// The wash's corner radius, or `nil` for a link, which changes its own strength instead.
+    let wash: CGFloat?
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let pressed = configuration.isPressed, over = hovering && enabled
+        configuration.label
+            .opacity(wash == nil ? (pressed ? 0.55 : over ? 0.78 : 1) : 1)
+            .contentShape(Rectangle())
+            .background {
+                if let wash {
+                    RoundedRectangle(cornerRadius: wash).fill(Color.text.opacity(pressed ? 0.09 : over ? 0.05 : 0))
+                }
+            }
+            .onHover { hovering = $0 }
+            .animation(reduceMotion ? nil : MotionKind.state.animation, value: over)
+            .animation(reduceMotion ? nil : MotionKind.state.animation, value: pressed)
+    }
+}
+
+extension ButtonStyle where Self == PressableStyle {
+    /// For text links and icon buttons.
+    static var pressable: PressableStyle { PressableStyle() }
+}
+
+extension ButtonStyle where Self == RowStyle {
+    /// For rows and cards that act as buttons.
+    static var row: RowStyle { RowStyle() }
+    static func row(radius: CGFloat) -> RowStyle { RowStyle(radius: radius) }
+}
+
+extension View {
+    /// A bar growing from its baseline the first time it is seen. `anchor` is the baseline's edge.
+    func growsIn(from anchor: UnitPoint = .leading) -> some View { modifier(GrowModifier(anchor: anchor, wipe: false)) }
+    /// A line or a run of marks drawn in from one edge the first time it is seen.
+    func wipesIn(from anchor: UnitPoint = .leading) -> some View { modifier(GrowModifier(anchor: anchor, wipe: true)) }
+    /// A faint wash under the pointer, for a card or row that can be clicked.
+    func hoverWash(radius: CGFloat = Radius.element) -> some View { modifier(HoverModifier(radius: radius)) }
+    /// A figure whose digits roll to the new value when it changes.
+    func figureMotion<V: Equatable>(_ value: V) -> some View {
+        contentTransition(.numericText()).motion(.value, value: value)
     }
 }
 

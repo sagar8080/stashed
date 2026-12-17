@@ -1,3 +1,4 @@
+import FinanceCore
 import Foundation
 
 /// Each spending category's identity: one SF Symbol and one hue, used wherever the category
@@ -6,7 +7,9 @@ import Foundation
 /// imported category keeps its colour between launches.
 enum CategoryStyle {
     static func symbol(for category: String) -> String {
-        switch key(category) {
+        if SpendingCategory.isSavingsTransfer(category) { return "banknote" }
+        if SpendingCategory.isTransfer(category) { return "arrow.left.arrow.right" }
+        return switch key(category) {
         case "housing", "rent", "mortgage", "home": "house"
         case "groceries", "grocery": "basket"
         case "dining", "restaurants", "food", "food & drink": "fork.knife"
@@ -26,12 +29,19 @@ enum CategoryStyle {
         case "personal care", "beauty": "sparkles"
         case "pets": "pawprint"
         case "fees", "bank fees", "interest charged": "creditcard"
-        case "transfer", "transfers", "internal transfer", "credit card payment", "credit card payments": "arrow.left.arrow.right"
+        case "general services", "legal & consulting": "briefcase"
+        case "accounting & financial planning": "chart.bar.doc.horizontal"
+        case "postage & shipping": "shippingbox"
+        case "storage": "archivebox"
+        case "government services", "government & nonprofits": "building.columns"
+        case "unclassified purchases", "uncategorized", "unassigned": "questionmark.circle"
         default: "square.grid.2x2"
         }
     }
 
     static func hue(for category: String) -> Palette.CategoryHue {
+        if SpendingCategory.isSavingsTransfer(category) { return .teal }
+        if SpendingCategory.isTransfer(category) { return .slate }
         let fixed: Palette.CategoryHue? = switch key(category) {
         case "housing", "rent", "mortgage", "home": .blue
         case "groceries", "grocery": .teal
@@ -42,7 +52,8 @@ enum CategoryStyle {
         case "utilities", "bills", "phone", "internet": .sky
         case "health", "medical", "pharmacy", "fitness": .olive
         case "travel", "vacation", "flights", "hotels": .brown
-        case "other", "uncategorized", "", "transfer", "transfers", "internal transfer",
+        case "unclassified purchases", "uncategorized", "unassigned": .amber
+        case "other", "", "transfer", "transfers", "internal transfer",
              "credit card payment", "credit card payments", "income", "salary", "payroll":
             .slate
         default: nil
@@ -56,7 +67,7 @@ enum CategoryStyle {
     }
 
     static func isTransfer(_ category: String) -> Bool {
-        ["transfer", "transfers", "internal transfer", "credit card payment", "credit card payments"].contains(key(category))
+        SpendingCategory.isTransfer(category)
     }
 
     /// Money coming in. Its colour is `gain`, not a category hue, because income is the good direction.

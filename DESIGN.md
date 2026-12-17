@@ -8,6 +8,16 @@ How established finance apps show the same information, and what Stashed takes f
 fluently win over theory: change one only with evidence that the replacement reads better.
 Where the app still diverges is tracked in [docs/design/audit.md](docs/design/audit.md).
 
+## Pulse and Ask
+
+Use [the Insights prototype](Design/Mockups/stashed-insights.html) as the visual reference for the primary sidebar, Pulse, Insights, Spending, Cash flow, Investments, Goals, Opportunities and Ask Stashed. These screens use the adaptive surfaces, typography, chart colors and illustrated cards in `App/DesignSystem/PulseStyle.swift`. Keep the detailed accounting tools available under More tools and preserve the Navigate menu shortcuts.
+
+- Default to all available net worth history. Break the line at missing months and distinguish estimates from reported balances.
+- Compare spending over the same days of each month. Leave missing periods blank. Show a rolling average only with three comparable periods. Keep refunds in category changes.
+- Let people inspect the underlying ledger or continue in Ask. A suggested question stays editable until the person sends it. On wide screens supporting charts sit beside the answer. On narrow screens keep them in the conversation.
+- Keep hypothetical contributions separate from recorded balances. Show the rate, time horizon and contribution assumptions alongside projections. Scenario controls never move money.
+- Use the approved landscape illustrations as decoration. Amounts, account labels, merchants and charts come from the active workspace. Clear temporary choices on lock and workspace changes.
+
 ## System
 
 - **Idea.** A ledger you can read at a glance: the answer first, the reason beside it, the record one click away.
@@ -17,7 +27,7 @@ Where the app still diverges is tracked in [docs/design/audit.md](docs/design/au
   and each spending category keeps one colour and one symbol everywhere it appears.
 - **Platform.** A native macOS 27 app. System sidebar, toolbar, controls, menus and materials; the identity
   lives in the content layer (colour roles, type, figures, charts), never in custom chrome.
-- **Genre.** Modern-minimal, app screens. Dense data renders as rows and tables, not cards.
+- **Genre.** Modern-minimal, app screens. Lead with the pattern. Keep exact amounts and the rows behind them available on selection.
 
 ## Colour
 
@@ -99,7 +109,7 @@ so sizes are fixed and the system text-size setting governs only the sidebar.
 
 - **Space** is a 4 pt grid: `Space.x1` 4, `x2` 8, `x3` 12, `x4` 16, `x5` 20, `x6` 24, `x8` 32, `x10` 40, `x12` 48.
 - **Radius**, one per nesting level: `Radius.inner` 4 (marks inside content), `element` 8 (wells, fields), `container` 12 (sheets the app draws).
-- **Layout.** Content is capped at `Metrics.contentWidth` (1240 pt) with `Metrics.screenInset` (32 pt) margins; wider windows add margin, not line length. Sections are `Metrics.sectionGap` (40 pt) apart and separated by space or a `Rule`, not by boxes.
+- **Layout.** Content is capped at `Metrics.contentWidth` (1480 pt) with `Metrics.screenInset` (32 pt) margins; wider windows add margin, not line length. Sections are `Metrics.sectionGap` (40 pt) apart and separated by space or a `Rule`, not by boxes.
 - **Targets.** Icon-only controls are at least `Metrics.minimumTarget` (28 pt). Whole rows are the target, never just the chevron.
 
 ## Structure
@@ -115,16 +125,17 @@ so sizes are fixed and the system text-size setting governs only the sidebar.
   marker where spending would be at an even pace, and a `BudgetStatusLabel` in words and a symbol beside it.
   A running month compares with the same days of the month before ("vs Oct 1–14"), never with a whole month;
   on its last day it compares with the whole month before.
-- **Sidebar:** the system source list. Screens first, in two groups (Finances, Planning); then the accounts as a
-  balance sheet, one section per type (Cash, Credit cards, Investments, Loans, Other accounts) with its subtotal
-  in the header and each account's latest balance in whole units; net worth at the foot, above Settings.
+- **Sidebar:** the system source list. Five areas first (Today, Activity, Plan, Recurring, Ask), each answering
+  one question; an area with more than one screen shows them in a segmented control at the top of the window,
+  not in the toolbar, so they stay in reach in full screen. Then the accounts as a balance sheet, one section per type (Cash, Credit cards, Investments, Loans, Other accounts) with its subtotal
+  in the header and each account's latest balance, exact; net worth at the foot, above Settings.
   Selecting an account opens its transactions. Debt keeps its minus sign and stays neutral. **Toolbar:** at most three groups, one primary action on the trailing side.
 
 ## Money
 
 Implemented in `App/DesignSystem/Money.swift`. Always format through `money`, `signedMoney` or `signedPercent`.
 
-- **Records show cents, summaries do not.** A transaction, a balance, a statement line: `$1,412.97`. A month's spending, a budget, a figure, a chart label: `$3,850`. Axes compress further (`$48K`).
+- **Every amount is exact.** Cents are written whenever there are any: `$1,412.97`. A whole amount drops the `.00`: `$3,850`. Nothing is rounded to whole units, so parts beside a total always add up to it. Records (a transaction, a balance, a statement line) always show cents. Only axis ticks compress (`$48K`).
 - **The true minus sign** (U+2212) for negatives: it is as wide as a digit and the plus sign, so signed columns align, and VoiceOver reads "minus".
 - **A change is always signed** (`+$2,650`, `−$751`, `+5.8%`), or led by a triangle in `ChangeLabel`. An amount
   that is not a change has no plus sign.
@@ -137,10 +148,26 @@ Implemented in `App/DesignSystem/Money.swift`. Always format through `money`, `s
   category in its own colour; marks with no direction or category in `dataNeutral`; reference marks in `dataContext`.
 - **Balance movement:** a month that rose is a hollow `gain` candle on `gainWash`, one that fell is a filled `loss`
   candle, with its signed change above. The selected month gets `accentWash` behind it.
-- **Cash flow:** ribbons flow in category colours; Income, Refunds and Saved are `gain`, Drawdown is `loss`.
+- **Cash flow** uses category colours for spending ribbons. Income, Net credits and Net inflow use `gain`, Net outflow and Reversals use `loss`, and Net transfers uses `accent`. Rank categories by net cost and label a collapsed group by its count. Keep thickness proportional even for small amounts.
 - **Sparklines** carry no axis: a line with a flat 10% fill, a dot on the latest month, gaps for months with no
   data, and a dotted zero line for a figure that can go negative. Income is `gain`, spending `accent`, and a
   figure with a direction (net worth, net cash flow) takes the colour of its latest move.
+- **Spending pace** (`PaceChart`): this month's cumulative spending as a solid line with a faint fill, last month's dashed in
+  `dataNeutral`, a budget's limit as a labelled dotted rule. Past the limit the line turns `attention`.
+- **Shares of a whole** (`ShareBar`): one bar split into parts, each named beneath with its amount and share. Categories take
+  their own colours; series that are not categories, such as accounts, take `Color.series`. Use a pie or donut for a small set of positive shares with the total and exact values in an adjacent key.
+- **Trends and distributions.** Use bars for monthly amounts, a line for a rolling average, and labelled points for frequency and ticket size. Keep gaps in time series. Give single observations a composition view.
+- **Balance history.** Distinguish estimated points from bank reports in the chart and the selected amount. Estimates never become stored evidence.
+- **Small multiples** (`TrendTile`): one category per tile, a bar a month with the latest at full strength and the usual
+  level ruled across. More than usual is `attention`, less is `gain`.
+- **Ranked amounts** (`RankBars`) and **days of the week** (`WeekdayColumns`): bars from zero on one shared baseline, the
+  amount written at the end of each.
+- **A month by day** (`SpendHeatmap`): a calendar whose cells deepen in `accent` with the day's spending; days to come are outlined.
+- **Against usual** (`DivergingBars`): changes either side of a centre line, more to the right in `attention`, less to the left in `gain`.
+- **Income to what is left** (`WaterfallChart`): income in `gain`, each category hanging from where the last ended, the remainder in `gain` or `loss`.
+- **In and out** (`InOutColumns`): income outlined, spending filled, the remainder written above each pair.
+- **What is due** (`DueTimeline`): stems along a line of dates, pay above in `gain`, bills below in `accent`, taller for larger.
+- **Insight lives where the person already is.** Today carries the month's charts and findings; other screens draw their own subject. No finding is only reachable from the Insights screen.
 - **Position before length before area.** Aligned bars and lines on a shared baseline; bars start at zero; one y-axis.
 - **No gradients, shadows or 3D in marks.** Translucency only where marks overlap.
 - **A second cue besides colour** for every series a chart distinguishes: line style (income solid, spending
@@ -148,11 +175,35 @@ Implemented in `App/DesignSystem/Money.swift`. Always format through `money`, `s
 - **The title or caption states the message** ("For every $100 earned, about $41 remained"), and every chart has a key in words.
 - Charts are hidden from VoiceOver as images and expose each month or point as a labelled, focusable element instead.
 
+## Accuracy
+
+Every figure on screen is exact or says that it is not.
+
+- **Headlines reconcile across screens.** Net income includes reversals. Net spending includes excess refunds. The cash-flow diagram shows those offsets separately to keep band widths positive. Net cash flow plus net transfers equals net posted activity. Only reported balances establish net worth. Missing activity is a gap, while an observed net zero is a zero.
+- **Show the basis for a decision.** Today leads with the selected account, the date of its balance, the amount reserved and the window before payday. The forecast lets someone inspect individual days. Review and upcoming payments stay ahead of longer-term analysis.
+- **Keep the evidence in scope.** A calendar day opens that day in the ledger. A group budget opens the purchases and credits it covers. Filters are visible, removable and operable with the keyboard.
+- **Make changes explicit.** Before moving a budget limit, show both new limits, keep the combined amount unchanged and say which months the change affects.
+- **A labelled data point is the figure itself.** Bars, steps and cells are labelled with `money(_:_:)`, never an abbreviation such as "$4K". Only an axis tick may be abbreviated (`axisMoney`).
+- **An estimate carries `~` and says what it rests on.** Nothing is projected by a straight line from part of a month.
+- **Compare like with like.** A month that is not over is compared with earlier months through the same day, and is marked "so far" beside full months. A month the ledger does not cover is left out of an average, never counted as zero.
+- **Parts add up to the whole.** A chart's parts sum to the headline beside it; percentages in a legend sum to 100 (`Shares.wholePercents`). `DataQualityTests` reconciles each chart's inputs to the month's total.
+- **A length is never negative.** A group that nets to zero or less is left out of a bar chart, and the caption says so; the table lists it.
+- **Name the period.** A legend names the months it draws, not "this month" and "last month".
+- **Moving money between your own accounts is not spending**, whatever a bank calls the category.
+
 ## Motion
 
-- Motion shows a change of state; nothing moves for decoration. No count-up numbers, no load-in animation.
-- `MotionKind.state` (150 ms ease-out) for selection and hover; `MotionKind.disclosure` (250 ms ease-in-out) for expanding.
-- Always through `.motion(_:value:)` or `withMotion(_:reduceMotion:_:)`, which land at once under Reduce Motion.
+- Motion shows a change of state or where something came from; nothing loops and nothing moves for decoration. No count-up from zero.
+- `MotionKind.state` (150 ms ease-out): hover, press, selection. `MotionKind.disclosure` (250 ms): expanding. `MotionKind.value` (350 ms, snappy): a figure or a mark moving to a new value when the month or the data changes. `MotionKind.arrive` (450 ms, smooth): a chart drawn in, once.
+- Navigation takes effect immediately. A bar grows from its baseline and a line wipes in from the left the first time it is seen (`.growsIn(from:)`, `.wipesIn()`). A figure rolls its digits to the new value (`.figureMotion(_:)`). `Figure` and `StatCard` do so already.
+- Anything clickable answers the pointer: `.buttonStyle(.row)` for a row or card (a wash on hover, deeper when pressed), `.buttonStyle(.pressable)` for a link or icon. `.plain` is not used; `Scripts/design-check.sh` refuses it, and refuses spacing or padding written as a number instead of `Space`.
+- Always through these or `.motion(_:value:)` / `withMotion(_:reduceMotion:_:)`; all land at once under Reduce Motion.
+
+## One frame for every screen
+
+- Every screen starts with `ScreenHeader` (name, one line without a full stop, controls on the right), inside `Metrics.screenInset` and capped at `Metrics.contentWidth`.
+- Use `MonthStepper` for calendar months. In a balance history, navigate only among dates with usable readings.
+- Sheets are 654 pt wide and never change width while open.
 
 ## The Floor, for SwiftUI
 

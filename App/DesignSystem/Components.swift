@@ -56,7 +56,7 @@ struct Figure: View {
             Caption(label)
             Text(value)
                 .font(.role(lead ? .figureLead : .figure)).foregroundStyle(tint)
-                .lineLimit(1).minimumScaleFactor(0.7)
+                .lineLimit(1).minimumScaleFactor(0.7).figureMotion(value)
             if let change { ChangeLabel(change) }
             if let detail {
                 Text(detail).font(.role(.caption)).foregroundStyle(.textSecondary).lineLimit(1)
@@ -156,7 +156,7 @@ struct StatCard: View {
             Caption(label)
             Text(value)
                 .font(.role(lead ? .figureLead : .figure)).foregroundStyle(tint)
-                .lineLimit(1).minimumScaleFactor(0.6)
+                .lineLimit(1).minimumScaleFactor(0.6).figureMotion(value)
             if let change {
                 ChangeLabel(change)
             } else if let note {
@@ -209,6 +209,10 @@ struct Sparkline: View {
                 else if !segments[segments.count - 1].isEmpty { segments.append([]) }
             }
             let floor = showsZero ? position(0, 0).y : size.height
+            // A month with no neighbour has no line to join; it is still a reading, so it shows as a dot.
+            for segment in segments where segment.count == 1 {
+                context.fill(Path(ellipseIn: CGRect(x: segment[0].x - 1.5, y: segment[0].y - 1.5, width: 3, height: 3)), with: .color(tint))
+            }
             for segment in segments where segment.count > 1 {
                 var line = Path()
                 line.addLines(segment)
@@ -298,6 +302,7 @@ struct Meter: View {
                 RoundedRectangle(cornerRadius: Radius.inner)
                     .fill(isOver && overIsAttention ? Color.attention : tint)
                     .frame(width: proxy.size.width * min(max(fraction, 0), 1), height: 6)
+                    .motion(.value, value: fraction)
                 if let marker, marker < 1 {
                     // A hairline taller than the bar, with a gap of canvas either side so it reads on any fill.
                     Rectangle().fill(.text)
@@ -357,5 +362,69 @@ struct Panel<Content: View>: View {
     var body: some View {
         content().padding(Space.x5)
             .background(.well, in: RoundedRectangle(cornerRadius: Radius.element))
+    }
+}
+
+/// The head of every screen: its name, a line under it, and its controls on the right.
+struct ScreenHeader<Trailing: View>: View {
+    let title: String
+    var subtitle: String?
+    @ViewBuilder var trailing: () -> Trailing
+
+    init(_ title: String, subtitle: String? = nil, @ViewBuilder trailing: @escaping () -> Trailing = { EmptyView() }) {
+        self.title = title; self.subtitle = subtitle; self.trailing = trailing
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: Space.x3) {
+            VStack(alignment: .leading, spacing: Space.x1) {
+                Text(title).font(.role(.title)).foregroundStyle(.text).accessibilityAddTraits(.isHeader)
+                if let subtitle { Text(subtitle).font(.role(.body)).foregroundStyle(.textSecondary) }
+            }
+            Spacer(minLength: Space.x3)
+            trailing()
+        }
+    }
+}
+
+/// The month a screen shows: back, a menu of months with records, forward. The same control on every screen that has a month.
+struct MonthStepper: View {
+    @Binding var month: Date
+    /// Months that can be chosen, newest first.
+    let months: [Date]
+    let latest: Date
+    var identifier = "month"
+
+    private var calendar: Calendar { .current }
+    private func start(_ date: Date) -> Date { calendar.dateInterval(of: .month, for: date)?.start ?? date }
+
+    var body: some View {
+        HStack(spacing: Space.x1) {
+            step(-1)
+            Menu {
+                ForEach(months.filter { $0 <= start(latest) }, id: \.self) { date in
+                    Button(date.formatted(.dateTime.month(.wide).year())) { month = date }
+                }
+            } label: {
+                Label(start(month).formatted(.dateTime.month(.wide).year()), systemImage: "calendar").font(.role(.body))
+            }
+            .fixedSize()
+            .accessibilityLabel("Select month").accessibilityValue(start(month).formatted(.dateTime.month(.wide).year()))
+            .accessibilityIdentifier(identifier)
+            step(1)
+        }
+    }
+
+    private func step(_ offset: Int) -> some View {
+        let next = calendar.date(byAdding: .month, value: offset, to: start(month)) ?? month
+        let earliest = months.last ?? start(month)
+        return Button { month = next } label: {
+            Image(systemName: offset < 0 ? "chevron.left" : "chevron.right")
+                .font(.role(.body)).frame(width: Metrics.minimumTarget, height: Metrics.minimumTarget).contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless).foregroundStyle(.text)
+        .disabled(next < earliest || next > start(latest))
+        .accessibilityLabel(offset < 0 ? "Previous month" : "Next month")
+        .accessibilityIdentifier(offset < 0 ? "month-previous" : "month-next")
     }
 }
