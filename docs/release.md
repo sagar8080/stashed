@@ -1,6 +1,6 @@
 # Release runbook
 
-Stashed distributes a Developer ID app for Apple silicon. Stashed source is available under the [MIT license](../LICENSE). The CI and signed distribution workflows in this checkout require a private repository. They skip public repositories. Run local checks before pushing public changes and keep signing infrastructure isolated. Before publishing source, review outgoing history, fixtures, development workspace, design studies and generated media for private data and third-party rights. Review the contents of a clean checkout separately from the signed app. Use a separate distribution repository containing only public release information. Its source archives must be safe to share on their own.
+Stashed ships a signed, notarized Apple silicon app through [GitHub Releases](https://github.com/sagar8080/stashed/releases). GitHub hosts source checks, a full unsigned Release build and publication. A maintainer Mac handles signing and notarization. Apple credentials stay in its login Keychain.
 
 ## Personal installation
 
@@ -28,22 +28,34 @@ Quit Stashed normally, replace the app in Applications with the staged copy and 
 - Run `Scripts/check.sh --ui` on a disposable development account. Tests and their local results contain fictional records. Inspect the locked first launch, recovery flow, import review, all-time and monthly totals, keyboard controls, and dark appearance.
 - Run `Scripts/build-release.sh`. The final line of `build/ReleaseDerived/validated-app.txt` identifies the inspected staging copy. A successful run replaces the previous staged copy unless that app is running. A failed check removes its temporary stage. Treat the rehearsal as unsigned. The build product in DerivedData is an intermediate file and can include build paths.
 
-## Configure once
+## Public CI
 
-1. Protect main and version tags matching `v*`. Require reviewed changes to workflows, scripts, dependencies, entitlements, resources and the bundle manifest. Require the CI checks before merging.
-2. Use current GitHub Actions runner software compatible with [checkout v6](https://github.com/actions/checkout/releases/tag/v6.0.2). Provide disposable macOS 27 ARM64 runners with Xcode 27, Metal, Python 3.11 or later and the `xcode-27` label. Use a credential-free `stashed-ci` pool for checks. Same-repository pull requests can run there. Forks get only the hosted source check. Keep all developer accounts, real ledgers, shared caches and long-lived credentials off these machines.
-3. Restrict a separate `stashed-signing` runner group to the protected release workflow and trusted refs. Never permit pull requests to target it. Install GitHub CLI and provision a temporary Keychain with the Developer ID Application certificate and private key and a stored notarytool profile. The certificate identity is visible in the distributed signature. Use an organization identity approved for public disclosure. Destroy the runner and Keychain after each job, including cancellations. See [GitHub’s runner guidance](https://docs.github.com/en/actions/reference/security/secure-use) and [Apple’s notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow).
-4. Configure the **distribution** environment with required reviewers, no self-approval, and protected version tags only. Set environment variables `STASHED_TEAM_ID`, `STASHED_SIGNING_ID` (the certificate’s 40-character SHA-1 fingerprint), `NOTARY_PROFILE` and `DISTRIBUTION_REPOSITORY` (owner/repository). Store `DISTRIBUTION_TOKEN` as an environment secret scoped to contents write on the distribution repository alone. Do not put signing material in Git.
-5. Protect the distribution repository independently. Create a matching tag on a reviewed, data-free commit there. Do not mirror source commits or generate notes from private changes.
+Pushes to main and pull requests run a source scan and privacy tests on Ubuntu. Three independent GitHub-hosted Xcode 27 jobs cover package and app tests, bank and accounting checks, and a Release rehearsal with interrupted-write recovery. Each job uses read-only source access and discards build products. No code from a pull request runs on a signing machine. Check the [CI results](https://github.com/sagar8080/stashed/actions/workflows/ci.yml) before publishing.
 
-## Prepare a draft
+Protect main, release workflows and version tags. Limit write access to trusted maintainers. Do not provision a persistent self-hosted runner, Apple certificate, notary password, Plaid secret or model credential for this workflow. The Developer ID certificate’s name and team are publicly visible in the signature.
 
-Tag a reviewed main commit with a version such as `v1.0.0`. Dispatch **Prepare a signed draft** on that protected tag. Review the commit and approve the environment only after CI succeeds. The version comes from the tag and the build number from the workflow run.
+## Publish a release
 
-The workflow builds from pinned package versions, stages the app, strips embedded build paths and checks every bundle path against `Scripts/release-files.txt`. It checks the permitted SQLCipher links and scans file contents for known seed strings, credentials and home paths. Review changes to the file list individually after dependency updates.
+Use a trusted Mac with Xcode 27, Metal, Python 3, GitHub CLI, Gitleaks, a configured Developer ID identity and a local notarytool Keychain profile named `Stashed`. Set `NOTARY_PROFILE` to choose another profile. Use the GitHub account with permission to push tags, create releases and dispatch Actions. Review [the notes](release-notes.md) and dependencies. Start from clean, pushed main with passing CI.
 
-The signing job signs each component from the inside out and checks Developer ID, architecture, team, entitlements and Hardened Runtime. Only the verified ZIP goes to Apple for notarization. The ZIP contents must match the staged bundle byte for byte, with no extra files. After acceptance, it staples the ticket, packages the app again and checks the extracted copy with the scanner, signature verifier, stapler and Gatekeeper. The [draft release](https://cli.github.com/manual/gh_release_create) receives only `Stashed.zip` and `Stashed.zip.sha256`. No job publishes a release or uploads build logs or test artifacts.
+For example, to build version 1.0.0 with build number 3, run the following command with unused version and build values.
 
-## Final acceptance
+```sh
+Scripts/distribute.sh 1.0.0 3
+```
 
-Download the draft assets on a clean Mac. Run `shasum -a 256 -c Stashed.zip.sha256`, extract with Archive Utility, and run `xcrun swift Scripts/verify-launch.swift /path/to/Stashed.app` on a logged-in test desktop. Confirm first launch is locked and the sample switch is absent. Verify upgrade and recovery with an isolated test workspace. Publish manually only after review. If verification fails, leave the draft unpublished, investigate locally and prepare a new version. Revoke any exposed credential immediately.
+This builds and signs the app, checks all five signed components and submits the validated ZIP to Apple. After acceptance, the script staples the ticket and checks the expanded copy against the file manifest, source license, Developer ID and Gatekeeper. The output directory under `build/distribution` contains the ZIP, checksum and local source revision. Temporary compiler and notary files are removed on exit.
+
+Review the app in an isolated workspace. Check locked launch, recovery, upgrades and imports with invented records. When ready to publish, issue the matching command.
+
+```sh
+Scripts/publish-release.sh 1.0.0 3
+```
+
+This command creates a new lightweight version tag, stages only the ZIP in a draft and dispatches **Publish Stashed** with the expected version and SHA-256. The workflow checks successful main CI, the tagged commit and exact ZIP digest, rejects unexpected paths before unpacking, and checks the release bundle, entitlements, ticket and Gatekeeper on a fresh Mac. It creates the checksum and checks the two asset digests and branch tip before making the draft public. GitHub also generates source archives. Videos and editor files stay separate.
+
+### If a check fails
+
+The workflow does not publish on failed verification. Inspect the failing step and confirm the tag, commit, signed ZIP and checksum locally. If the draft contains only the original verified ZIP and the failure was transient, rerun the workflow. If a checksum was already attached, verify both digests before retrying. Never move a published tag or replace an existing public binary. Use a new version for corrections.
+
+After publication, download the two assets into one directory and run `shasum -a 256 -c Stashed.zip.sha256`. Compare the result with the digest on the signing Mac. Keep diagnostics and signing materials out of issues and release assets.

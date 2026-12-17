@@ -24,7 +24,9 @@ All figures here are fictional. A preview leaves your ledger and bank accounts u
 
 ## Get started
 
-**Have a signed preview?** Unzip the app, move Stashed to Applications and open it. To try the app with fictional accounts, [run the Debug build](#build-from-source). Release builds open locked and omit the development workspace.
+**[Download Stashed for Mac](https://github.com/sagar8080/stashed/releases/latest/download/Stashed.zip)** · [SHA-256 checksum](https://github.com/sagar8080/stashed/releases/latest/download/Stashed.zip.sha256) · [Release notes](https://github.com/sagar8080/stashed/releases)
+
+Unzip the signed and notarized app, move Stashed to Applications and open it. To try the app with fictional accounts, [run the Debug build](#build-from-source). Release builds open locked and omit the development workspace.
 
 1. **Set up your personal workspace.** You need Touch ID to create it. Keep the recovery key somewhere safe, separate from your Mac and its backups.
 2. **Add your accounts** with **⌘N**. Choose Plaid, SimpleFIN, a manual balance or a statement. Press **⌘I** to import PDF, CSV, XLSX, OFX or QFX files. Statements are optional for connected accounts.
