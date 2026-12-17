@@ -1,9 +1,9 @@
 import FinanceCore
 import SwiftUI
 
-/// What the sidebar can select: a screen, or one account, which opens its transactions.
+/// What the sidebar can select: an area, or one account, which opens its transactions.
 enum SidebarItem: Hashable {
-    case destination(Destination)
+    case area(Area)
     case account(String)
 }
 
@@ -39,7 +39,7 @@ struct AccountGroup: Identifiable {
     }
 }
 
-/// One section per account type. Balances are summaries here, so whole units; the Accounts
+/// One section per account type. Whole balances omit trailing zeros here. The Accounts
 /// screen has the exact amounts. Debt shows its minus sign and stays neutral: owing on a card
 /// is a state, not a loss.
 struct SidebarAccountSections: View {
@@ -52,7 +52,7 @@ struct SidebarAccountSections: View {
                 ForEach(group.accounts) { account in
                     HStack(spacing: Space.x2) {
                         // No icon: the section names the type, and the name needs the room.
-                        Text(account.name).lineLimit(1).truncationMode(.middle)
+                        Text(account.name).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: Space.x2)
                         Text(money(account.balance, account.currency))
                             .font(.role(.amount)).foregroundStyle(.textSecondary)
@@ -69,6 +69,7 @@ struct SidebarAccountSections: View {
                     Spacer(minLength: Space.x2)
                     Text(money(group.total, currency)).monospacedDigit()
                 }
+                .font(.role(.caption)).foregroundStyle(Color.textSecondary)
                 .accessibilityElement(children: .combine)
             }
         }
@@ -77,21 +78,23 @@ struct SidebarAccountSections: View {
 
 /// Net worth at the foot of the sidebar, under the accounts it adds up. Opens Net Worth.
 struct SidebarNetWorth: View {
-    let total: Decimal
+    let total: Decimal?
     let currency: String
+    /// Set when accounts in other currencies exist: the total covers this currency only, and says so.
+    var partial = false
     let open: () -> Void
 
     var body: some View {
         Button(action: open) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Net worth").foregroundStyle(.textSecondary)
+                Text(partial ? "Net worth, " + currency + " only" : "Net worth").foregroundStyle(.textSecondary)
                 Spacer(minLength: Space.x2)
-                Text(money(total, currency)).font(.role(.amountStrong)).foregroundStyle(.text)
+                Text(total.map { money($0, currency) } ?? "—").font(.role(.amountStrong)).foregroundStyle(.text)
             }
             .font(.role(.body))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.row)
         .help("Every account in \(currency), at its latest balance")
         .accessibilityIdentifier("sidebar-net-worth")
     }

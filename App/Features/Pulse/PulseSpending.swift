@@ -1,0 +1,114 @@
+import SwiftUI
+import FinanceCore
+
+extension PulseContent {
+    @ViewBuilder var spending: some View {
+        PulsePair(width:mainWidth) {
+            VStack(alignment:.leading,spacing:PS.gap) {
+                VStack(alignment:.leading,spacing:Space.x4) {
+                    PulseHeading("Where your money went") { rows(report.now.expenses,"Current spending") }
+                    HStack(spacing:Space.x6) {
+                        if !mix.isEmpty {
+                            PulseRing(slices:mix,center:value(report.now.flow.spent),caption:"Categories").frame(width:206,height:206)
+                        }
+                        VStack(alignment:.leading,spacing:Space.x3) {
+                            if report.now.observed {
+                                Text(value(report.now.flow.netSpending)).pulseMetric()
+                                PulseNote("Net spending so far")
+                                if report.now.flow.refunds>0 { PulseNote("Includes "+value(report.now.flow.refunds)+" in excess refunds.") }
+                                if let item = report.increases.first {
+                                    Text(item.name+" rose "+value(item.delta)).font(PS.heading)
+                                    PulseNote(compareDates)
+                                }
+                            } else { PulseNote("No income or spending recorded for this period.") }
+                            Button("Explore the drivers") { show(.charts,1) }.buttonStyle(.pressable).foregroundStyle(PS.accent)
+                        }
+                    }
+                }.pulseCard()
+                VStack(alignment:.leading,spacing:Space.x3) {
+                    PulseHeading("By category") { show(.categories) }
+                    PulseNote(report.comparable ? compareDates : "Current and previous activity, where available")
+                    let largest = report.groups.map { max(abs($0.previous),abs($0.amount)) }.max() ?? 1
+                    ForEach(report.groups) { item in
+                        Button { session.selected = item.id } label: {
+                            HStack(spacing:Space.x4) {
+                                Image(systemName:CategoryStyle.symbol(for:item.name)).pulseSymbol(tone(item.name))
+                                VStack(spacing:Space.x2) {
+                                    PulseLegend(item.name,tone(item.name),value(item.amount))
+                                    PulseBar(fraction:largest>0 ? amountValue(abs(item.amount)/largest) : 0,tone:tone(item.name))
+                                }
+                                if report.comparable {
+                                    Text(signedMoney(item.delta,cur)).foregroundStyle(item.delta>0 ? PS.loss:PS.gain).pulseMetric(PS.strong)
+                                }
+                                Image(systemName:"chevron.right")
+                            }.padding(Space.x3).background(item.id==primaryCategory?.id ? PS.soft : Color.clear,in:RoundedRectangle(cornerRadius:12))
+                        }.buttonStyle(.row)
+                    }
+                }.pulseCard()
+            }
+        } trailing: {
+            VStack(alignment:.leading,spacing:Space.x4) {
+                if let item = primaryCategory {
+                    let symbol = CategoryStyle.symbol(for:item.name)
+                    VStack(alignment:.leading,spacing:Space.x3) {
+                        PulseHeading(item.name) { show(.charts,1) }
+                        if symbol == "fork.knife" {
+                            Image("PulseDining").resizable().scaledToFit().frame(maxHeight:145)
+                        } else {
+                            Image(systemName:symbol).font(PS.large).foregroundStyle(PS.accent).frame(maxWidth:.infinity,minHeight:120)
+                        }
+                        Text(value(item.amount)).pulseMetric()
+                        if report.comparable { PulseNote(signedMoney(item.delta,cur)+" vs. "+report.prior.label) }
+                    }.pulseTile(PS.tint)
+                    PulseHeading("Purchases and credits") { rows(item.rows+item.priorRows,item.name) }
+                    ForEach(Array(item.rows.sorted { $0.date>$1.date }.prefix(8).enumerated()),id:\.offset) { _,entry in
+                        Button { state.openLedger(transaction:entry) } label: {
+                            HStack {
+                                Image(systemName:symbol).pulseSymbol(tone(item.name))
+                                VStack(alignment:.leading) {
+                                    Text(MerchantName.display(entry.merchant)).lineLimit(1)
+                                    Text(entry.date.formatted(.dateTime.month().day())).font(PS.small).foregroundStyle(PS.secondary)
+                                }
+                                Spacer()
+                                Text(signedMoney(entry.amount,cur)).pulseMetric(PS.strong)
+                            }
+                        }.buttonStyle(.row)
+                    }
+                    Spacer(minLength:0)
+                    HStack {
+                        Button("Compare merchants") { show(.charts,1) }.buttonStyle(.pressable).foregroundStyle(PS.accent)
+                        Spacer()
+                        Button("Try a plan") { show(.opportunities) }.buttonStyle(PulseAction(primary:true))
+                    }
+                } else { PulseNote("Select a category to see its purchases.") }
+            }.pulseCard()
+        }
+    }
+    @ViewBuilder func flowView(selection: Binding<CashFlowBranch?>) -> some View {
+        let flow = report.now.flow
+        let moves = report.transfers
+        CashFlowView(flow:flow,width:mainWidth-2*PS.inset,previous:report.comparable ? report.prior.flow:nil,
+                     previousLabel:"vs. "+report.prior.label+" 1–\(report.prior.days)",selection:selection,transfers:moves,
+                     showTransfer:{ id in
+                         if let route = (moves.linked+moves.unpaired).first(where: { $0.id == id }) { rows(route.rows,route.title) }
+                     },onShowEntries:{ branch,merchant in
+                         let entries = flow.transactions(for:branch).filter { t in
+                             guard let merchant else { return true }
+                             return MerchantName.key(t.merchant) == merchant.id
+                         }
+                         rows(entries,merchant?.name ?? "Cash flow")
+                     }).pulseCard()
+        PulsePair(width:mainWidth,fraction:0.5) {
+            miniFlow
+        } trailing: {
+            VStack(alignment:.leading,spacing:Space.x4) {
+                PulseHeading("Account movements") { rows(flow.transfers,"Account movements") }
+                PulseLegend("Received",PS.sea,value(moves.received))
+                PulseLegend("Sent",PS.peach,value(moves.sent))
+                PulseNote("\(moves.linked.count) matched routes, \(moves.unpaired.count) one-sided groups. Movements are excluded from spending.")
+                Spacer()
+                Button("Open all-time overview") { state.overviewMonthly=false; show(.overview) }.buttonStyle(PulseAction())
+            }.pulseCard()
+        }
+    }
+}

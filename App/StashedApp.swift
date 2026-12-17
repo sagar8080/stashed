@@ -52,7 +52,17 @@ struct StashedApp: App {
     var body: some Scene {
         Window(workspaceTitle, id: "workspace") {
             WorkspaceView(state: state)
-                .task { await state.start(); await state.synchronize(automatic: true) }
+                .task {
+                    #if DEBUG
+                    if ProcessInfo.processInfo.arguments.contains("-verifyPersonalLedger"),
+                       ProcessInfo.processInfo.environment["STASHED_EPHEMERAL_UI_TEST"] == nil {
+                        await PersonalLedgerVerification.run()
+                        return
+                    }
+                    #endif
+                    await state.start()
+                    await state.synchronize(automatic: true)
+                }
                 .onOpenURL { url in state.openPurchase(url) }
                 .onDisappear { state.lock() }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -61,7 +71,7 @@ struct StashedApp: App {
         }
         .restorationBehavior(.disabled)
         .defaultLaunchBehavior(.presented)
-        .defaultSize(width: 1240, height: 868)
+        .defaultSize(width: 1512, height: 982)
         .windowResizability(.contentMinSize)
         .windowStyle(.hiddenTitleBar)
         .windowToolbarStyle(.unifiedCompact)
@@ -70,7 +80,7 @@ struct StashedApp: App {
                 Button("Add Financial Data…") { openWindow(id: "workspace"); state.add() }.keyboardShortcut("n")
                 Button("Import Statement…") { openWindow(id: "workspace"); state.add(.file) }.keyboardShortcut("i")
                 Button("Synchronize Accounts") { Task { await state.synchronize() } }
-                    .keyboardShortcut("r").disabled(!state.hasConnection || state.isBusy)
+                    .keyboardShortcut("r").disabled(!state.canSync || state.isBusy)
             }
             CommandMenu("Workspace") {
                 Button("Ask Stashed…") { openWindow(id: "workspace"); state.ask() }
@@ -87,9 +97,21 @@ struct StashedApp: App {
                     .disabled(state.isBusy)
             }
             CommandMenu("Navigate") {
-                ForEach(Array(Destination.finances.enumerated()), id: \.element) { index, item in
-                    Button(item.rawValue) { openWindow(id: "workspace"); state.destination = item }
+                ForEach(Destination.primary) { destination in
+                    Button(destination.navigationTitle) { openWindow(id: "workspace"); state.destination = destination }
+                }
+                Divider()
+                ForEach(Array(Area.allCases.enumerated()), id: \.element) { index, area in
+                    Button(area.rawValue) { openWindow(id: "workspace"); state.destination = area.destinations[0] }
                         .keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
+                }
+                Divider()
+                ForEach(Area.allCases.filter { $0.destinations.count > 1 }) { area in
+                    Menu(area.rawValue) {
+                        ForEach(area.destinations) { item in
+                            Button(item.rawValue) { openWindow(id: "workspace"); state.destination = item }
+                        }
+                    }
                 }
             }
         }
@@ -97,7 +119,7 @@ struct StashedApp: App {
         MenuBarExtra("Stashed", systemImage: "square.3.layers.3d", isInserted: $menuBarEnabled) {
             Text(state.isSample ? "Stashed sample workspace" : "Stashed personal workspace")
             if state.personalReady && state.preferences.showMenuBalance == true {
-                Text("Net worth  \(money(state.analytics.netWorth(asOf: state.reference), state.currency))")
+                Text("Net worth  \(state.currentWorth.map { money($0, state.currency) } ?? "—")")
             } else if state.isLocked { Text("Workspace locked") }
             Divider()
             Button("Open Stashed") {
@@ -108,7 +130,7 @@ struct StashedApp: App {
                 Button("Lock workspace") { state.lock() }
             }
             Button("Synchronize Accounts") { Task { await state.synchronize() } }
-                .disabled(!state.hasConnection || state.isBusy)
+                .disabled(!state.canSync || state.isBusy)
             SettingsLink { Text("Settings…") }
             Divider()
             Button("Quit Stashed") { NSApp.terminate(nil) }

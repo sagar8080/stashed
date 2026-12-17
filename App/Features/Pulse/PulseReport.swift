@@ -1,0 +1,156 @@
+import Foundation
+import FinanceCore
+import FinanceIntelligence
+
+struct PulseQuery: Equatable, Sendable {
+    let revision: UInt64
+    let session: UInt64
+    let end: Date
+    let currency: String
+    let records: PlanningRecords
+    let budgets: [BudgetLimit]
+    let goals: [SavingsPlan]
+    let bankStart: [String: Date]
+    let bills: [RecurringPayment]
+
+    @MainActor init(_ state: AppState) {
+        revision = state.ledgerRevision
+        session = state.session
+        end = state.throughToday
+        currency = state.currency
+        records = state.records
+        budgets = state.preferences.budgets.filter { $0.isInCurrency(state.currency) }
+        goals = state.preferences.goals.filter { $0.currency.uppercased() == state.currency.uppercased() }
+        bankStart = state.bankHistoryStart
+        bills = state.activeBills
+    }
+}
+
+struct PulsePeriod: Identifiable, Sendable {
+    let id: Date
+    let days: Int
+    let flow: MonthlyCashFlow
+    var observed: Bool { !flow.transactions.isEmpty }
+    var label: String { id.formatted(.dateTime.month(.abbreviated)) }
+    func value(_ metric: Int) -> Decimal? {
+        guard observed else { return nil }
+        return metric == 0 ? flow.netIncome : metric == 1 ? flow.netSpending : flow.netSavings
+    }
+    var expenses: [LedgerTransaction] { flow.transactions.filter { !CashTotals.isIncome($0) } }
+}
+
+struct PulseCategory: Identifiable, Sendable {
+    let id: String
+    let name: String
+    let amount: Decimal
+    let previous: Decimal
+    let rows: [LedgerTransaction]
+    let priorRows: [LedgerTransaction]
+    var delta: Decimal { amount - previous }
+    var purchases: [LedgerTransaction] { rows.filter { $0.amount < 0 } }
+    var average: Decimal {
+        let values = purchases
+        return values.isEmpty ? 0 : values.reduce(0) { $0 - $1.amount } / Decimal(values.count)
+    }
+    var maxCut: Decimal { max(0, min(delta, amount)) }
+
+    static func compare(_ current: MonthlyCashFlow, _ prior: MonthlyCashFlow) -> [Self] {
+        func categories(_ flow: MonthlyCashFlow) -> [String: [LedgerTransaction]] {
+            Dictionary(grouping: flow.transactions.filter { !CashTotals.isIncome($0) }) {
+                SpendingCategory.key(CashTotals.expenseName($0))
+            }
+        }
+        let now = categories(current), before = categories(prior)
+        return Set(now.keys).union(before.keys).sorted().map { key in
+            let a = now[key] ?? [], b = before[key] ?? []
+            let name = (a.first ?? b.first).map(CashTotals.expenseName) ?? key
+            return Self(id: key, name: name, amount: a.reduce(0) { $0 - $1.amount },
+                        previous: b.reduce(0) { $0 - $1.amount }, rows: a, priorRows: b)
+        }.sorted { $0.amount == $1.amount ? $0.id < $1.id : $0.amount > $1.amount }
+    }
+}
+
+struct PulseReport: Sendable {
+    let query: PulseQuery
+    let periods: [PulsePeriod]
+    let history: [HistoryMonth]
+    let accounts: [FinancialAccount]
+    let groups: [PulseCategory]
+    let budget: Decimal
+    let used: Decimal
+    let forecast: CashForecast?
+    let transfers: TransferBreakdown
+    var now: PulsePeriod { periods[5] }
+    var prior: PulsePeriod { periods[4] }
+    var comparable: Bool { now.observed && prior.observed && now.days == prior.days }
+    var currency: String { query.currency }
+    var investments: [FinancialAccount] { accounts.filter { $0.kind == .investment } }
+    var events: [ForecastEvent] { forecast?.events ?? [] }
+    var increases: [PulseCategory] {
+        guard comparable else { return [] }
+        return groups.filter { $0.maxCut > 0 }.sorted { $0.maxCut > $1.maxCut }
+    }
+    func rolling(_ index: Int, metric: Int) -> Decimal? {
+        guard index >= 2, periods.indices.contains(index) else { return nil }
+        let values = periods[(index - 2)...index].compactMap { $0.days == periods[index].days ? $0.value(metric) : nil }
+        return values.count == 3 ? values.reduce(0,+) / 3 : nil
+    }
+
+    static func periods(_ analytics: LedgerAnalytics, end: Date) -> [PulsePeriod] {
+        let cal = analytics.calendar
+        let anchor = cal.dateInterval(of: .month, for: end)?.start ?? end
+        let count = cal.component(.day, from: end)
+        return (-5...0).map { offset in
+            let date = cal.date(byAdding: .month, value: offset, to: anchor) ?? anchor
+            let n = min(count, cal.range(of: .day, in: .month, for: date)?.count ?? count)
+            let next = cal.date(byAdding: .day, value: n, to: date) ?? end
+            let flow = analytics.cashFlow(containing: date, through: min(end, next.previousLedgerInstant))
+            return PulsePeriod(id: date, days: n, flow: flow)
+        }
+    }
+
+    init(query q: PulseQuery, analytics: LedgerAnalytics, original: LedgerSnapshot) throws {
+        query = q
+        let periods = Self.periods(analytics, end: q.end)
+        self.periods = periods
+        groups = PulseCategory.compare(periods[5].flow, periods[4].flow)
+        accounts = analytics.reportedAccounts(asOf: q.end)
+        transfers = TransferBreakdown(flow: periods[5].flow, accounts: Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0.name) }))
+        try Task.checkCancellation()
+        let journey = BalanceJourney(snapshot: original, currency: q.currency, through: q.end, connectedSince: q.bankStart, calendar: analytics.calendar)
+        let ledger = analytics.history(through: q.end, journey: journey)
+        let start = ledger.observedMonths.min() ?? q.end
+        let count = (analytics.calendar.dateComponents([.month], from: start, to: q.end).month ?? 0) + 1
+        history = ledger.months(ending: q.end, count: max(1, count))
+        try Task.checkCancellation()
+        let limits = analytics.outerBudgets(q.budgets)
+        budget = limits.reduce(0) { $0 + $1.limit }
+        used = limits.reduce(0) { $0 + analytics.budgetActivity(category: $1.category, month: q.end, through: q.end).spent }
+        let context = ForecastContext(analytics: analytics, bills: q.bills, through: q.end, records: q.records)
+        let candidates = context.safeToSpend(goals: q.goals)
+        let ids = Set(accounts.filter { $0.kind == .checking }.map(\.id))
+        let account = candidates.first { ids.contains($0.accountID) } ?? candidates.first
+        forecast = account.flatMap { context.cashForecast(accountID: $0.accountID, days: 30) }
+    }
+}
+
+enum PulseProjection {
+    // End-of-month deposits. Keep decimal precision until the final display boundary.
+    static func value(monthly: Decimal, months: Int, rate: Int, initiallyDiverted: Decimal = 0, diversionMonths: Int = 0) -> Decimal {
+        guard months > 0 else { return 0 }
+        let factor = Decimal(1) + Decimal(rate) / 1200
+        var amount = Decimal.zero
+        for index in 0..<months {
+            amount = amount * factor + monthly - (index < diversionMonths ? initiallyDiverted : 0)
+        }
+        return amount
+    }
+    static func months(_ goal: SavingsPlan, extra: Decimal) -> Int? {
+        let needed = goal.target - goal.saved, deposit = goal.monthly + extra
+        if needed <= 0 { return 0 }
+        guard deposit > 0 else { return nil }
+        var raw = needed / deposit, rounded = Decimal.zero
+        NSDecimalRound(&rounded, &raw, 0, .up)
+        return rounded <= 12000 ? NSDecimalNumber(decimal: rounded).intValue : nil
+    }
+}

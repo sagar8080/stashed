@@ -1,0 +1,180 @@
+import SwiftUI
+import Charts
+import FinanceCore
+
+extension PulseContent {
+    @ViewBuilder var pulse: some View {
+        PulsePair(width:mainWidth) {
+            worth.frame(minHeight:382)
+        } trailing: {
+            vista.frame(minHeight:382)
+        }
+        let layout = mainWidth > 940 ? AnyLayout(HStackLayout(spacing:PS.gap)) : AnyLayout(VStackLayout(spacing:PS.gap))
+        layout {
+            miniSpend.frame(minHeight:280)
+            miniFlow.frame(minHeight:280)
+            miniAccounts.frame(minHeight:280)
+        }
+        upcoming
+        Button("Open daily forecast and review") { show(.today) }.buttonStyle(.pressable).foregroundStyle(PS.accent)
+    }
+
+    private var worth: some View {
+        @Bindable var ui = session
+        let count = [3,6,12,report.history.count][ui.worthRange]
+        let history = Array(report.history.suffix(count))
+        // Split line segments at missing months without rescanning every prefix.
+        var run = 0
+        let runs = history.map { month in
+            if month.displayBalance == nil { run += 1 }
+            return run
+        }
+        let first = history.compactMap(\.displayBalance).first
+        let end = history.last?.displayBalance
+        return VStack(alignment:.leading,spacing:Space.x3) {
+            HStack {
+                Text("Net worth").font(PS.heading)
+                Spacer()
+                PulseTabs(labels:["3M","6M","1Y","All"],value:$ui.worthRange)
+            }
+            Text(end.map { money($0,cur,cents:true) } ?? "—").pulseMetric(PS.large)
+            if let end, let first, history.compactMap(\.displayBalance).count > 1 {
+                let change = end-first
+                HStack {
+                    Text(signedMoney(change,cur)).font(PS.strong).foregroundStyle(change>=0 ? PS.gain : PS.loss)
+                    if let start = history.first(where: { $0.displayBalance != nil }) {
+                        PulseNote("Since "+start.date.formatted(.dateTime.month(.abbreviated).year()))
+                    }
+                }
+                Chart {
+                    ForEach(history.indices,id:\.self) { i in
+                        if let amount = history[i].displayBalance {
+                            let series = runs[i]
+                            LineMark(x:.value("Month",history[i].date),y:.value("Balance",amountValue(amount)),series:.value("Run",series))
+                                .foregroundStyle(PS.iris).lineStyle(StrokeStyle(lineWidth:3))
+                            PointMark(x:.value("Month",history[i].date),y:.value("Balance",amountValue(amount)))
+                                .foregroundStyle(history[i].isEstimated ? PS.slate : PS.iris).symbolSize(i==history.count-1 ? 65 : 20)
+                        }
+                    }
+                }.chartYScale(domain:.automatic(includesZero:false)).frame(height:155)
+            } else {
+                Spacer()
+                PulseNote(end == nil ? "Current net worth needs a balance for each account in \(cur)." : "One balance available. History will grow as new balances arrive.")
+                Spacer()
+            }
+            HStack {
+                PulseLegend(cur+" balance",PS.iris)
+                if history.contains(where:\.isEstimated) { PulseLegend("Estimated",PS.slate) }
+                Spacer()
+                Button("See what changed") { state.selectionDate=state.reference; show(.netWorth) }.buttonStyle(.pressable).foregroundStyle(PS.accent)
+            }
+        }.pulseCard()
+    }
+    private var vista: some View {
+        let slide = session.slide
+        let plan = freed > 0
+        let title = slide == 0 ? (plan ? "Find "+value(freed)+" a month" : "Make room for a goal") : slide == 1 ? "Your next 10 years" : "A closer look at spending"
+        let text = slide == 0 ? (plan ? "See what could change if you repeat these spending cuts." : "Set a savings target and see how soon you could get there.") : slide == 1 ? "Compare what monthly deposits could become under different returns." : "Trace changes from categories to individual purchases."
+        return VStack(alignment:.leading,spacing:Space.x3) {
+            HStack {
+                Label("Worth a look",systemImage:"sparkles").font(PS.strong)
+                Spacer()
+                ForEach([-1,1],id:\.self) { step in
+                    Button { session.slide=(slide+step+3)%3 } label: {
+                        Image(systemName:step<0 ? "chevron.left":"chevron.right").frame(width:30,height:30).background(PS.bright.opacity(0.18),in:Circle())
+                    }.buttonStyle(.pressable).accessibilityLabel(step<0 ? "Previous" : "Next")
+                }
+            }
+            Text(title).font(PS.title).lineLimit(2).minimumScaleFactor(0.7)
+            Text(text).font(PS.text).frame(maxWidth:278,alignment:.leading)
+            Button {
+                show(slide==0 ? (plan ? .opportunities : .goalJourney) : slide==1 ? .portfolio : .spend)
+            } label: {
+                HStack {
+                    Text(slide==0 ? "Explore the plan" : slide==1 ? "Compare returns" : "See purchases")
+                    Image(systemName:"arrow.right")
+                }.font(PS.strong).padding(.horizontal,Space.x4).frame(height:39).foregroundStyle(PS.ink).background(PS.panel,in:Capsule())
+            }.buttonStyle(.pressable).environment(\.colorScheme,.light)
+            Spacer(minLength: Space.x10)
+        }.padding(PS.inset).foregroundStyle(PS.bright).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+            .background { Image("PulseVista").resizable() }.clipShape(RoundedRectangle(cornerRadius:PS.radius))
+    }
+
+    private var miniSpend: some View {
+        VStack(alignment:.leading,spacing:Space.x3) {
+            PulseHeading("Spending") { show(.spend) }
+            Text(report.now.observed ? value(report.now.flow.netSpending) : "—").pulseMetric()
+            if report.comparable {
+                PulseNote(signedMoney(report.now.flow.netSpending-report.prior.flow.netSpending,cur)+" vs. "+report.prior.label+" 1–\(report.prior.days)")
+            } else { PulseNote("Month to date") }
+            Chart {
+                ForEach([report.prior,report.now]) { p in
+                    if p.observed {
+                        let daily = Dictionary(grouping:p.expenses,by:dayOf)
+                        let running = (1...p.days).reduce(into:[Decimal.zero]) { list,d in
+                            let net = daily[d,default:[]].reduce(Decimal.zero) { $0 - $1.amount }
+                            list.append((list.last ?? 0)+net)
+                        }
+                        ForEach(running.indices,id:\.self) { i in
+                            LineMark(x:.value("Day",i), y:.value("Spending",amountValue(running[i])),series:.value("Month",p.label))
+                                .lineStyle(StrokeStyle(lineWidth:2.5,dash:p.id == report.now.id ? []:[5,4]))
+                                .foregroundStyle(p.id == report.now.id ? PS.iris : PS.slate)
+                        }
+                    }
+                }
+            }.chartYAxis(.hidden).frame(height:96)
+            HStack { PulseLegend(report.now.label,PS.iris); PulseLegend(report.prior.label,PS.slate) }
+        }.pulseCard()
+    }
+    var miniFlow: some View {
+        VStack(alignment:.leading,spacing:Space.x3) {
+            PulseHeading("Cash flow") { show(.flow) }
+            Text(report.now.observed ? signedMoney(report.now.flow.netSavings,cur) : "—").pulseMetric()
+            PulseNote("Income less spending, month to date")
+            Chart(report.periods) { p in
+                if p.observed {
+                    BarMark(x:.value("Period",p.label), y:.value("Income",amountValue(p.flow.netIncome)))
+                        .position(by:.value("Measure","Income")).foregroundStyle(PS.sea).cornerRadius(4)
+                    BarMark(x:.value("Period",p.label),y:.value("Spending",amountValue(p.flow.netSpending)))
+                        .position(by:.value("Measure","Spending")).foregroundStyle(PS.peach).cornerRadius(4)
+                }
+            }.chartXScale(domain:report.periods.map(\.label)).chartYAxis(.hidden).frame(height:96)
+            HStack { PulseLegend("Income",PS.sea); PulseLegend("Spending",PS.peach); PulseNote("Days 1–\(report.now.days)") }
+        }.pulseCard()
+    }
+    private var miniAccounts: some View {
+        VStack(alignment:.leading,spacing:Space.x3) {
+            PulseHeading("Investments") { show(.portfolio) }
+            if report.investments.isEmpty {
+                PulseNote("No investment balances in \(cur). Explore the impact of monthly contributions.")
+                Spacer()
+                Button("Compare scenarios") { show(.charts,3) }.buttonStyle(PulseAction())
+            } else {
+                Text(value(report.investments.reduce(0) { $0+$1.balance })).pulseMetric()
+                PulseNote("Reported accounts")
+                accountChart
+            }
+        }.pulseCard()
+    }
+    var upcoming: some View {
+        VStack(alignment:.leading,spacing:Space.x4) {
+            PulseHeading("Coming up") { show(.charts,2) }
+            if report.events.isEmpty { PulseNote("No upcoming bills or income projected for this account.") }
+            else {
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:180),spacing:Space.x3)],alignment:.leading,spacing:Space.x3) {
+                    ForEach(Array(report.events.prefix(5).enumerated()),id:\.offset) { _,event in
+                        Button { show(.recurring) } label: {
+                            HStack {
+                                Image(systemName:event.amount>0 ? "banknote" : "calendar").pulseSymbol(event.amount>0 ? PS.gain : PS.accent)
+                                VStack(alignment:.leading) {
+                                    Text(event.name).font(PS.strong).lineLimit(1)
+                                    Text(event.date.formatted(.dateTime.month().day())+"  "+signedMoney(event.amount,cur)).font(PS.small).lineLimit(1)
+                                }
+                            }
+                        }.buttonStyle(.row)
+                    }
+                }
+            }
+        }.pulseCard()
+    }
+}
