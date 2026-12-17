@@ -8,11 +8,13 @@ struct PurchaseWorkspace: View {
     @State private var selected: CardPreference?
 
     var body: some View {
-        let amount = parsedDecimal(state.purchaseAmount) ?? 0
+        let amount = parsedMoney(state.purchaseAmount, currency: state.currency) ?? 0
         let cards = planningCards(state)
         let ranked = PurchaseOptimizer.rankedCards(amount: amount, category: state.purchaseCategory, cards: cards.map(\.rule), fractionDigits: currencyDigits(state.currency))
-        let limit = state.preferences.budgets.first { $0.currency == state.currency && SpendingCategory.key($0.category) == SpendingCategory.key(state.purchaseCategory) }
-        VStack(alignment: .leading, spacing: 18) {
+        let mine = state.preferences.budgets.filter { $0.isInCurrency(state.currency) }
+        let limit = mine.first { SpendingCategory.key($0.category) == SpendingCategory.key(state.purchaseCategory) }
+            ?? mine.first { CategoryCatalog.covers($0.category, category: state.purchaseCategory, placements: state.overlay.categoryGroups) }
+        VStack(alignment: .leading, spacing: Space.x5) {
             PlanningHeading(title: "Purchase comparison") {
                 PlanAction(text: "Safari settings", icon: "safari", id: "shop-safari") {
                     Task {
@@ -25,8 +27,8 @@ struct PurchaseWorkspace: View {
                 }
             }
             PlanningRule()
-            HStack(alignment: .top, spacing: 22) {
-                VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: Space.x6) {
+                VStack(alignment: .leading, spacing: Space.x3) {
                     if !state.purchaseMerchant.isEmpty {
                         Label(state.purchaseMerchant, systemImage: "globe").font(.role(.bodyStrong))
                     }
@@ -39,17 +41,20 @@ struct PurchaseWorkspace: View {
                         ForEach(planningCategories(state: state, selected: state.purchaseCategory), id: \.self) { Text($0).tag($0) }
                     }.accessibilityIdentifier("shop-category")
                     if !state.purchaseAmount.isEmpty && amount <= 0 { Text("Enter an amount greater than zero.").font(.role(.caption)).foregroundStyle(Color.accent) }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 7)
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, Space.x2)
                 PlanningDetail {
                     Caption("Current-month budget")
                     if let limit {
-                        let spent = state.analytics.budgetActivity(category: limit.category, month: state.reference, through: state.reference).spent
-                        let remaining = limit.limit - spent - max(0, amount)
-                        Text(planningAmount(abs(remaining), state.currency)).font(PlanningType.number)
-                            .foregroundStyle(remaining < 0 ? Color.accent : Color.text)
-                        Text(remaining < 0 ? "over the \(limit.category.lowercased()) limit" : "left in \(limit.category.lowercased())")
-                            .font(.role(.body))
-                        PlanningDatum(label: "Before purchase", value: planningAmount(limit.limit - spent, state.currency))
+                        MonthlyReport(state: state, input: limit.category, currentMonth: true) { analytics, month, through, name in
+                            analytics.budgetActivity(category: name, month: month, through: through).spent
+                        } content: { spent in
+                            let remaining = limit.limit - spent - max(0, amount)
+                            Text(planningAmount(abs(remaining), state.currency)).font(PlanningType.number)
+                                .foregroundStyle(remaining < 0 ? Color.accent : Color.text)
+                            Text(remaining < 0 ? "over the \(limit.category.lowercased()) limit" : "left in \(limit.category.lowercased())")
+                                .font(.role(.body))
+                            PlanningDatum(label: "Before purchase", value: planningAmount(limit.limit - spent, state.currency))
+                        }
                     } else {
                         Text("No category limit").font(PlanningType.title).foregroundStyle(Color.text)
                         Text("Set a \(state.purchaseCategory.lowercased()) budget to see the effect of this purchase.").font(.role(.body))
@@ -69,23 +74,23 @@ struct PurchaseWorkspace: View {
             } else if let top = ranked.first {
                 ForEach(ranked) { result in
                     Button { selected = cards.first { $0.rule.id == result.id } } label: {
-                        HStack(spacing: 14) {
-                            VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: Space.x4) {
+                            VStack(alignment: .leading, spacing: Space.x1) {
                                 Text(result.card.name).fontWeight(.semibold)
                                 Text(result.card.rate(for: state.purchaseCategory).formatted(.percent) + " cashback")
                                     .font(.role(.caption)).foregroundStyle(Color.textSecondary)
                             }.frame(minWidth: 105, idealWidth: 155, maxWidth: 205, alignment: .leading)
                             GeometryReader { g in
                                 ZStack(alignment: .leading) {
-                                    Rectangle().fill(Color.rule.opacity(0.45))
-                                    Rectangle().fill(result.reward == top.reward ? Color.accent : Color.textSecondary.opacity(0.54))
+                                    Rectangle().fill(Color.dataContext)
+                                    Rectangle().fill(result.reward == top.reward ? Color.accent : Color.dataNeutral)
                                         .frame(width: top.reward > 0 ? g.size.width * amountValue(result.reward / top.reward) : 0)
                                 }
                             }.frame(height: 5).accessibilityHidden(true)
                             Text(money(result.reward, state.currency, cents: true)).font(.role(.bodyStrong)).monospacedDigit()
                             Image(systemName: "chevron.right").font(.role(.caption)).foregroundStyle(Color.textSecondary)
-                        }.padding(.vertical, 5).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                        }.padding(.vertical, Space.x1).contentShape(Rectangle())
+                    }.buttonStyle(.row)
                         .accessibilityLabel(result.card.name + " cashback estimate")
                         .accessibilityValue(money(result.reward, state.currency, cents: true))
                         .accessibilityIdentifier("shop-reward-" + result.id)
@@ -106,7 +111,7 @@ private struct PurchaseTerms: View {
     var body: some View {
         let result = PurchaseOptimizer.rankedCards(amount: amount, category: category, cards: [card.rule],
                                                    fractionDigits: currencyDigits(state.currency)).first
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: Space.x4) {
             HStack {
                 Text(card.name).font(PlanningType.title)
                 Spacer()
@@ -122,6 +127,6 @@ private struct PurchaseTerms: View {
             PlanningDatum(label: "Annual fee", value: planningAmount(card.annualFee, state.currency))
             Text("The estimate applies the recorded cashback rate to this purchase and excludes the annual fee.")
                 .font(.role(.caption)).foregroundStyle(Color.textSecondary)
-        }.padding(22).frame(width: 360).background(Color.canvas)
+        }.padding(Space.x6).frame(width: 360).background(Color.canvas)
     }
 }

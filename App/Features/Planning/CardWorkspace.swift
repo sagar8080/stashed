@@ -9,7 +9,7 @@ struct CardWorkspace: View {
 
     var body: some View {
         let cards = planningCards(state)
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: Space.x5) {
             PlanningHeading(title: "Reward programs") {
                 PlanAction(text: "Add card", icon: "plus", id: "card-new") { edit(nil) }
             }
@@ -19,59 +19,68 @@ struct CardWorkspace: View {
                     ForEach(cards) { Text($0.name).tag($0.id) }
                 }.fixedSize().accessibilityIdentifier("card-picker")
                 let account = state.snapshot.accounts.first { $0.id == card.accountID }
-                let activity = account.map { account in
-                    card.rule.recordedRewards(on: state.periodTransactions.filter { $0.date <= state.periodEnd },
-                                              accountID: account.id, fractionDigits: currencyDigits(state.currency))
-                } ?? []
-                HStack(alignment: .top, spacing: 22) {
-                    VStack(alignment: .leading, spacing: 9) {
-                        Caption("Estimated cashback")
-                        if account != nil {
-                            Text(money(activity.reduce(0) { $0 + $1.reward }, state.currency, cents: true))
-                                .font(PlanningType.number).accessibilityIdentifier("card-estimate")
-                            Text("\(activity.count) eligible entries in \(state.selectionDate.formatted(.dateTime.month(.abbreviated).year()))")
-                                .font(.role(.body)).foregroundStyle(Color.textSecondary)
-                        } else {
-                            Text("Unlinked program").font(PlanningType.title)
-                            Text("Link a credit account to estimate cashback on posted purchases.").font(.role(.body)).foregroundStyle(Color.textSecondary)
-                        }
-                        if let account {
-                            PlanningRule().padding(.top, 5)
-                            PlanningDatum(label: "Credit account", value: account.name)
-                            PlanningDatum(label: "Institution", value: account.institution)
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                    PlanningDetail {
-                        Text("Program terms").font(.role(.bodyStrong))
-                        PlanningDatum(label: "Base cashback", value: card.baseRate.formatted() + "%")
-                        PlanningDatum(label: card.category, value: card.bonusRate.formatted() + "%")
-                        PlanningDatum(label: "Annual fee", value: planningAmount(card.annualFee, state.currency))
-                        PlanAction(text: "Edit program", icon: "pencil", id: "card-edit") { edit(card) }
-                    }.frame(minWidth: 210, idealWidth: 265, maxWidth: 310)
-                }
-                if let account {
-                    PlanningRule()
-                    PlanningHeading(title: "Reward activity") {
-                        PlanAction(text: "Open ledger", icon: Destination.transactions.symbol, id: "card-ledger") {
-                            state.openLedger(accountID: account.id, month: state.selectionDate)
-                        }
+                let digits = currencyDigits(state.currency)
+                MonthlyReport(state: state, input: card) { analytics, month, through, program -> [RecordedReward] in
+                    guard let id = program.accountID else { return [] }
+                    let entries = AppState.entries(in: analytics.snapshot, currency: analytics.currency, month: month,
+                                                   through: through, allTime: false, selection: nil)
+                        .filter { $0.accountID == id }
+                        .sorted { $0.date == $1.date ? $0.id < $1.id : $0.date > $1.date }
+                    return program.rule.recordedRewards(on: entries, accountID: id, fractionDigits: digits)
+                } content: { activity in
+                    HStack(alignment: .top, spacing: Space.x6) {
+                        VStack(alignment: .leading, spacing: Space.x2) {
+                            Caption("Estimated cashback")
+                            if account != nil {
+                                Text(money(activity.reduce(0) { $0 + $1.reward }, state.currency, cents: true))
+                                    .font(PlanningType.number).accessibilityIdentifier("card-estimate")
+                                Text("\(activity.count) eligible entries in \(state.selectionDate.formatted(.dateTime.month(.abbreviated).year()))")
+                                    .font(.role(.body)).foregroundStyle(Color.textSecondary)
+                            } else {
+                                Text("Unlinked program").font(PlanningType.title)
+                                Text("Link a credit account to estimate cashback on posted purchases.").font(.role(.body)).foregroundStyle(Color.textSecondary)
+                            }
+                            if let account {
+                                PlanningRule().padding(.top, Space.x1)
+                                PlanningDatum(label: "Credit account", value: account.name)
+                                PlanningDatum(label: "Institution", value: account.institution)
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        PlanningDetail {
+                            Text("Program terms").font(.role(.bodyStrong))
+                            PlanningDatum(label: "Base cashback", value: card.baseRate.formatted() + "%")
+                            PlanningDatum(label: card.category, value: card.bonusRate.formatted() + "%")
+                            PlanningDatum(label: "Annual fee", value: planningAmount(card.annualFee, state.currency))
+                            PlanAction(text: "Edit program", icon: "pencil", id: "card-edit") { edit(card) }
+                        }.frame(minWidth: 210, idealWidth: 265, maxWidth: 310)
                     }
-                    if activity.isEmpty {
-                        Text("No eligible posted purchases or categorized refunds in this period.").foregroundStyle(Color.textSecondary)
-                    } else {
-                        HStack { Caption("Purchase"); Spacer(); Caption("Cashback estimate") }
-                        ForEach(Array(activity.prefix(8)), id: \.transaction.id) { item in
-                            Button { state.openLedger(transaction: item.transaction) } label: {
-                                HStack(spacing: 12) {
-                                    Text(item.transaction.date.formatted(.dateTime.month(.abbreviated).day())).font(.role(.caption))
-                                    Text(item.transaction.merchant).font(.role(.bodyStrong)).lineLimit(2)
-                                    Spacer()
-                                    Text(money(item.transaction.amount, state.currency, cents: true)).foregroundStyle(Color.textSecondary)
-                                    Text(money(item.reward, state.currency, cents: true)).monospacedDigit().frame(minWidth: 62, alignment: .trailing)
-                                    RowDisclosure()
-                                }.contentShape(Rectangle())
-                            }.buttonStyle(.plain).accessibilityIdentifier("card-entry-" + item.transaction.id)
-                            PlanningRule()
+                    if let account {
+                        PlanningRule()
+                        PlanningHeading(title: "Reward activity") {
+                            PlanAction(text: "Open ledger", icon: Destination.transactions.symbol, id: "card-ledger") {
+                                state.openLedger(accountID: account.id, month: state.selectionDate)
+                            }
+                        }
+                        if activity.isEmpty {
+                            Text("No eligible posted purchases or categorized refunds in this period.").foregroundStyle(Color.textSecondary)
+                        } else {
+                            HStack { Caption("Purchase"); Spacer(); Caption("Cashback estimate") }
+                            if activity.count > 8 {
+                                Caption("The 8 most recent of \(activity.count) entries. The total above counts all \(activity.count).")
+                            }
+                            ForEach(Array(activity.prefix(8)), id: \.transaction.id) { item in
+                                Button { state.openLedger(transaction: item.transaction) } label: {
+                                    HStack(spacing: Space.x3) {
+                                        Text(item.transaction.date.formatted(.dateTime.month(.abbreviated).day())).font(.role(.caption))
+                                        Text(item.transaction.merchant).font(.role(.bodyStrong)).lineLimit(2)
+                                        Spacer()
+                                        Text(money(item.transaction.amount, state.currency, cents: true)).foregroundStyle(Color.textSecondary)
+                                        Text(money(item.reward, state.currency, cents: true)).monospacedDigit().frame(minWidth: 62, alignment: .trailing)
+                                        RowDisclosure()
+                                    }.contentShape(Rectangle())
+                                }.buttonStyle(.row).accessibilityIdentifier("card-entry-" + item.transaction.id)
+                                PlanningRule()
+                            }
                         }
                     }
                 }

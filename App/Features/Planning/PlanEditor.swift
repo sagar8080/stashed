@@ -5,13 +5,14 @@ private let standardCategories = ["Groceries", "Dining", "Shopping", "Housing", 
 
 @MainActor
 func planningCategories(state: AppState, selected: String) -> [String] {
-    let ids = Set(state.snapshot.accounts.filter { $0.currency.uppercased() == state.currency }.map(\.id))
-    let names = standardCategories + state.preferences.budgets.filter { $0.currency == state.currency }.map(\.category) +
-        state.snapshot.transactions.filter { ids.contains($0.accountID) && !SpendingCategory.isTransfer($0.category) && ($0.amount < 0 || !SpendingCategory.isIncome($0.category)) }.map(\.category)
+    let names = standardCategories + state.preferences.budgets.filter { $0.isInCurrency(state.currency) }.map(\.category) +
+        state.planningCategoryNames
     var choices = [SpendingCategory.key(selected): selected]
-    for name in names {
+    // A group can be budgeted as a whole, so spending groups are offered beside their categories.
+    let groups = state.categoryGroups.map(\.name).filter { !["Income", "Transfers", "Adjustments", CategoryCatalog.customGroup].contains($0) }
+    for name in groups + names {
         let key = SpendingCategory.key(name)
-        if !key.isEmpty, choices[key] == nil { choices[key] = name.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if !key.isEmpty, choices[key] == nil, state.overlay.hiddenCategories[key] == nil { choices[key] = name.trimmingCharacters(in: .whitespacesAndNewlines) }
     }
     return choices.values.sorted()
 }
@@ -49,7 +50,7 @@ struct PlanEditorView: View {
         planningCategories(state: state, selected: category)
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: Space.x5) {
             Text(editor.title).font(PlanningType.title).foregroundStyle(Color.text)
             Form {
                 switch editor {
@@ -81,7 +82,7 @@ struct PlanEditorView: View {
                 Button("Cancel") { dismiss() }.accessibilityIdentifier("plan-cancel").keyboardShortcut(.cancelAction)
                 Button("Save") { save() }.accessibilityIdentifier("plan-save").keyboardShortcut(.defaultAction).disabled(!valid)
             }
-        }.padding(24).frame(width: 440).background(Color.canvas).tint(Color.accent)
+        }.padding(Space.x6).frame(width: 440).background(Color.canvas).tint(Color.accent)
         .onAppear { populate() }
         .confirmationDialog("Delete this item?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) { delete() }.accessibilityIdentifier("plan-confirm-delete")
@@ -97,12 +98,13 @@ struct PlanEditorView: View {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         switch editor {
         case .budget(let prior):
-            return first > 0 && !state.preferences.budgets.contains { $0.currency == state.currency && SpendingCategory.key($0.category) == SpendingCategory.key(category) && $0.id != prior?.id }
+            return parsedMoney(value, currency: state.currency) != nil && first > 0 && !state.preferences.budgets.contains { $0.isInCurrency(state.currency) && SpendingCategory.key($0.category) == SpendingCategory.key(category) && $0.id != prior?.id }
         case .goal:
-            guard let saved = parsedDecimal(second), let monthly = parsedDecimal(third) else { return false }
+            guard parsedMoney(value, currency: state.currency) != nil, let saved = parsedMoney(second, currency: state.currency),
+                  let monthly = parsedMoney(third, currency: state.currency) else { return false }
             return !trimmed.isEmpty && first > 0 && saved >= 0 && monthly >= 0
         case .card(let prior):
-            guard let bonus = parsedDecimal(second), let annual = parsedDecimal(fee) else { return false }
+            guard let bonus = parsedDecimal(second), let annual = parsedMoney(fee, currency: state.currency) else { return false }
             return !trimmed.isEmpty && (0...100).contains(first) && (0...100).contains(bonus) && annual >= 0 &&
                 (accountID.isEmpty || !state.preferences.cards.contains { $0.accountID == accountID && $0.id != prior?.id })
         }
@@ -117,7 +119,7 @@ struct PlanEditorView: View {
             if let x { category = x.category; value = str(x.limit) }
             else {
                 let available = categories.filter { item in
-                    !state.preferences.budgets.contains { $0.currency == state.currency && SpendingCategory.key($0.category) == SpendingCategory.key(item) }
+                    !state.preferences.budgets.contains { $0.isInCurrency(state.currency) && SpendingCategory.key($0.category) == SpendingCategory.key(item) }
                 }
                 category = available.contains("Groceries") ? "Groceries" : available.first ?? category
             }
@@ -144,12 +146,13 @@ struct PlanEditorView: View {
                 if let i = prefs.budgets.firstIndex(where: { $0.id == item.id }) { prefs.budgets[i] = item }
                 else { prefs.budgets.append(item) }
             case .goal(let x):
-                guard let saved = parsedDecimal(second), let monthly = parsedDecimal(third) else { return }
+                guard let saved = parsedMoney(second, currency: state.currency),
+                      let monthly = parsedMoney(third, currency: state.currency) else { return }
                 let item = SavingsPlan(id: x?.id ?? UUID(), name: title, target: first, saved: saved, monthly: monthly, currency: state.currency)
                 if let i = prefs.goals.firstIndex(where: { $0.id == item.id }) { prefs.goals[i] = item }
                 else { prefs.goals.append(item) }
             case .card(let x):
-                guard let bonus = parsedDecimal(second), let annual = parsedDecimal(fee) else { return }
+                guard let bonus = parsedDecimal(second), let annual = parsedMoney(fee, currency: state.currency) else { return }
                 let item = CardPreference(id: x?.id ?? UUID(), name: title, baseRate: first, category: category, bonusRate: bonus, accountID: accountID.isEmpty ? nil : accountID, annualFee: annual, currency: state.currency)
                 if let i = prefs.cards.firstIndex(where: { $0.id == item.id }) { prefs.cards[i] = item }
                 else { prefs.cards.append(item) }

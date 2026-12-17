@@ -1,0 +1,190 @@
+import FinanceCore
+import FinanceIntelligence
+import Foundation
+@testable import Stashed
+
+/// The forecast, schedule watch, debt, refunds, receipts, search by meaning and charge
+/// explanations through the app state, against the real encrypted ledger: what the person
+/// enters survives locking, and nothing is left in memory after a lock.
+@MainActor func checkForesight(state: AppState, relock: () async -> Void) async throws {
+    try checkPulseCalculations()
+    try check(state.personalReady, "Could not open the personal workspace for the foresight checks")
+    let calendar = Calendar.current
+    let now = Date()
+    func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: now)! }
+    let checking = FinancialAccount(id: "fore-chk", name: "Foresight checking", institution: "Fixture bank",
+                                    kind: .checking, currency: "USD", balance: 1500, asOf: now)
+    let card = FinancialAccount(id: "fore-card", name: "Foresight card", institution: "Fixture bank",
+                                kind: .credit, currency: "USD", balance: -3000, asOf: now)
+    func row(_ id: String, _ date: Date, _ merchant: String, _ amount: Decimal, _ category: String, on account: FinancialAccount) -> LedgerTransaction {
+        LedgerTransaction(id: id, accountID: account.id, date: date, merchant: merchant, amount: amount, category: category)
+    }
+    // Pay every two weeks, 14 weeks of groceries, and a monthly charge whose latest was due ten days ago.
+    var rows = [-38, -24, -10].map { row("fore-pay\($0)", day($0), "ACME PAYROLL", 2000, "Income", on: checking) }
+    rows += (0..<14).map { row("fore-food\($0)", day(-1 - 7 * $0), "FORE CORNER MARKET", $0 % 2 == 0 ? -63 : -77, "Groceries", on: checking) }
+    rows += (1...3).map { row("fore-stream\($0)", calendar.date(byAdding: .month, value: -$0, to: day(-10))!, "NETFLIX.COM 866-579-7172", -15.49, "Subscriptions", on: checking) }
+    rows += [row("fore-return", day(-30), "FORE OUTFITTERS 00044", -120, "Shopping", on: card),
+             row("fore-cafe", day(-3), "SQ *FORE JUNIPER CAFE", -9, "Dining", on: card)]
+    let fixture = LedgerSnapshot(accounts: [checking, card], transactions: rows)
+    let imported = await state.importData(origin: ImportSource(.statement, label: "foresight.csv")) { fixture }
+    try check(imported, "The foresight fixture did not import")
+    let batch = try state.imports.first { $0.source.label == "foresight.csv" }.unwrapped("The foresight import was not recorded")
+    func shown(_ id: String) throws -> LedgerTransaction {
+        try state.snapshot.transactions.first { $0.id == id }.unwrapped("Missing the row \(id)")
+    }
+
+    // The forecast and safe to spend, and a what-if that changes neither the ledger nor the base forecast.
+    let forecast = try state.cashForecasts.first { $0.accountID == checking.id }.unwrapped("No forecast for the checking account")
+    try check(forecast.days.count == 90 && forecast.events.contains { $0.kind == ForecastEvent.Kind.pay }, "The forecast has no pay in its 90 days")
+    let food = try shown("fore-food0")
+    let past = state.pastBalances(of: checking, days: 2, calendar: calendar)
+    try check(past.first?.amount == checking.balance - food.amount, "Yesterday’s purchase was missing from the balance history")
+    try check(state.setHidden(true, for: food), "Could not hide a purchase")
+    try check(state.pastBalances(of: checking, days: 2, calendar: calendar).allSatisfy { $0.amount == checking.balance },
+              "A hidden purchase still moved the forecast chart")
+    try check(state.setHidden(false, for: food) && state.pastBalances(of: checking, days: 2, calendar: calendar) == past,
+              "Restoring a purchase did not restore the chart")
+    let paycheck = try shown("fore-pay-10")
+    try check(state.setHidden(true, for: paycheck), "Could not hide a paycheck")
+    let withoutPay = try state.cashForecast(accountID: checking.id).unwrapped("No forecast after hiding pay")
+    try check(!withoutPay.events.contains { $0.kind == .pay } && state.safeToSpend.first { $0.accountID == checking.id }?.days == 30,
+              "A hidden paycheck still established a pay schedule")
+    try check(state.setHidden(false, for: paycheck), "Could not restore the paycheck")
+    let tried = try state.cashForecast(accountID: checking.id, whatIfs: [.once(name: "Laptop", amount: -1800, date: now)])
+        .unwrapped("No what-if forecast")
+    try check(tried.lowestChange(from: forecast) == -1800 && tried.shortfallDate != nil && forecast.shortfallDate == nil,
+              "The what-if did not move the forecast's lowest point")
+    let safe = try state.safeToSpend.first { $0.accountID == checking.id }.unwrapped("No safe-to-spend figure")
+    try check(state.setCushion(200, for: checking.id), "Could not set the cushion")
+    try check(state.records.cushion(for: card.id) == 0 && state.cashForecasts.first { $0.accountID == checking.id }?.floor == 200,
+              "The cushion reached another account or was missing from its forecast")
+    try check(parsedMoney("−1.25", currency: "usd") == -1.25 && parsedMoney("12.345", currency: "USD") == nil &&
+              parsedMoney("50x", currency: "USD") == nil && parsedMoney("10.5", currency: "JPY") == nil, "Money input changed an amount")
+    try check(state.safeToSpend.first { $0.accountID == checking.id }?.available == safe.available - 200, "The cushion did not lower safe to spend")
+    try check(state.monthlyRecap?.lines.isEmpty == false && state.monthChange != nil, "No recap or month comparison")
+
+    // A charge that didn't arrive goes to Review, unless the person said it isn't recurring.
+    let late = try state.possibleProblems.first { $0.kind == .billLate }.unwrapped("The missing charge was not raised")
+    try check(late.evidence.count == 3 && late.recurringID != nil && state.problemInsights.contains { $0.id == "problem." + late.id },
+              "The late charge lost its evidence or its insight")
+    try check(state.reviewCount == state.reviewGroups.count + state.suggestedTransfers.count + state.possibleProblems.count +
+              state.recurringToReview.count, "The review count is wrong")
+    try check(state.updateDecisions { $0.notBills.insert(late.recurringID ?? "") } && !state.possibleProblems.contains { $0.id == late.id },
+              "A charge set aside as not recurring was still raised")
+    try check(state.updateDecisions { $0.notBills.removeAll() }, "Could not restore the recurring charge")
+
+    // Debt terms, with the arithmetic done on the Mac.
+    try check(state.debtAccountsNeedingTerms.map(\.id) == [card.id] && state.debts.isEmpty, "The card wasn't waiting for its terms")
+    try check(!state.setDebtTerms(DebtTerms(accountID: checking.id, apr: 24, minimumPayment: 60)) &&
+              !state.setDebtTerms(DebtTerms(accountID: card.id, apr: 240, minimumPayment: 60)), "Impossible debt terms were saved")
+    try check(state.setDebtTerms(DebtTerms(accountID: card.id, apr: 24, minimumPayment: 60, creditLimit: 5000)), "Could not save debt terms")
+    let plans = state.payoffPlans(monthlyPayment: 400)
+    try check(state.debts.map(\.balance) == [3000] && plans.count == 3 && plans[0].months == nil && plans[1].months != nil &&
+              plans[1].totalInterest > 0, "The payoff plans are wrong")
+
+    // An expected refund waits, then is raised once it is overdue.
+    let purchase = try shown("fore-return")
+    try check(state.expectRefund(for: purchase) && state.refundStatuses.map(\.state) == [.waiting(daysLeft: 14)], "The refund isn't waiting")
+    try check(!state.expectRefund(for: purchase, amount: 500), "A refund larger than the purchase was accepted")
+    try check(state.updateRecords { $0.refunds = [ExpectedRefund(purchase: purchase.ledgerKey, markedOn: day(-20))] } &&
+              state.possibleProblems.contains { $0.kind == .refundOverdue }, "An overdue refund was not raised")
+
+    // A receipt's figures stay with its transaction.
+    let receipt = Receipt(merchant: "Fore Outfitters", total: 120, date: purchase.date)
+    try check(state.attach(receipt, to: purchase) && state.receipt(for: purchase) == receipt, "The receipt was not kept")
+
+    // Search by meaning: ideas work at once, and the embedding index is built off the main thread.
+    try check(state.merchants(meaning: "streaming").contains { $0.merchant == "Netflix.com" } &&
+              state.transactions(meaning: "streaming").count == 3, "Search by meaning did not find the streaming charges")
+    await state.prepareMeaningSearch()
+    try check(state.foresight?.revision == state.ledgerRevision, "The meaning index was not built for this ledger")
+
+    // A charge is explained by the tables, then by a model whose answer is saved as a guess.
+    let cafe = try shown("fore-cafe")
+    let known = try state.explanation(for: cafe).unwrapped("The Square charge wasn't explained by the tables")
+    try check(known.kind == .unknown && known.via?.contains("Square") == true, "The processor was not recognized")
+    state.testChargeExplainer = NamingExplainer()
+    let sentBefore = state.cloudLog.entries.count
+    await state.explainCharges([cafe, purchase])
+    let named = try state.explanation(for: cafe).unwrapped("The model's answer was not kept")
+    try check(named.kind == .restaurant && named.source == .model(.local(name: "Check model")) && state.cloudLog.entries.count == sentBefore,
+              "The model's answer was not saved as a labelled guess")
+    try check(state.prepareExplanations(for: [cafe, purchase])?.prepared.request.items.isEmpty == true, "A merchant would be asked about twice")
+    state.testChargeExplainer = nil
+
+    // What the person entered survives a lock, and nothing of it stays in memory while locked.
+    let saved = state.records
+    state.insightRequest = "private-finding"
+    state.budgetRequest = UUID()
+    state.openLedger(day: food.date, flow: .spending)
+    state.lock()
+    try check(state.insightRequest == nil && state.budgetRequest == nil && state.ledgerRequest == nil,
+              "A pending drill-down outlived the lock")
+    try check(state.records == PlanningRecords() && state.foresight == nil && state.cashForecasts.isEmpty && state.refundStatuses.isEmpty,
+              "Planning records or the search index outlived the lock")
+    await relock()
+    try check(state.personalReady && state.records == saved && state.records.debts.count == 1 && state.records.cushion(for: checking.id) == 200,
+              "Planning records did not come back from the encrypted ledger")
+
+    try check(state.updateRecords { $0 = PlanningRecords() }, "Could not clear the planning records")
+    let summary = try await state.undoImport(batch.id).unwrapped("Could not undo the foresight import")
+    try check(summary.removedTransactions == rows.count, "Undoing the foresight import left rows behind")
+}
+
+@MainActor private func checkPulseCalculations() throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+    func day(_ month: Int, _ day: Int) -> Date {
+        calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: 12))!
+    }
+    let end = day(12, 16)
+    let accounts = ["USD", "EUR"].map {
+        FinancialAccount(id: $0, name: $0, institution: "Fixture", kind: .checking,
+                         currency: $0, balance: 100, asOf: end)
+    }
+    func row(_ id: String, _ date: Date, _ amount: Decimal, _ category: String = "Dining",
+             currency: String = "USD", pending: Bool = false) -> LedgerTransaction {
+        LedgerTransaction(id: id, accountID: currency, date: date, merchant: "Fixture", amount: amount,
+                          category: category, isPending: pending)
+    }
+    let ledger = LedgerSnapshot(accounts: accounts, transactions: [
+        row("moving", day(10, 5), -25, "Transfer"), row("refund", day(11, 16), (Decimal(417) / 100)),
+        row("later", day(11, 17), -37), row("pay", day(12, 1), 500, "Income"),
+        row("food", day(12, 16), -(Decimal(1234) / 100)), row("card", day(12, 3), -105, "Transfer"),
+        row("pending", day(12, 2), -10, pending: true), row("future", day(12, 17), -20),
+        row("foreign", day(12, 2), -80, currency: "EUR")
+    ])
+    let analytics = LedgerAnalytics(snapshot: ledger, currency: "USD", calendar: calendar)
+    let periods = PulseReport.periods(analytics, end: end)
+    try check(periods.count == 6 && periods.allSatisfy { $0.days == 16 }, "Pulse did not compare equal windows")
+    try check(periods[2].value(1) == nil && periods[3].value(1) == nil, "Missing or transfer-only activity became zero")
+    try check(periods[5].value(2) == (Decimal(48766) / 100) && periods[4].value(1) == -(Decimal(417) / 100), "Pulse included unrelated activity or lost a refund")
+    let groups = PulseCategory.compare(periods[5].flow, periods[4].flow)
+    try check(groups.count == 1 && groups[0].delta == (Decimal(1651) / 100) && groups[0].maxCut == (Decimal(1234) / 100),
+              "Spending changes or adjustable limits do not reconcile")
+
+    let goal = SavingsPlan(name: "Fixture", target: 5000, saved: 3600, monthly: 300, currency: "USD")
+    try check(PulseProjection.months(goal, extra: 0) == 5 && PulseProjection.months(goal, extra: 50) == 4,
+              "The goal timeline did not round up to whole deposits")
+    func scenario(_ diversion: Decimal) -> Decimal {
+        var raw = PulseProjection.value(monthly: 142, months: 120, rate: 5, initiallyDiverted: diversion, diversionMonths: 4)
+        var result = Decimal.zero
+        NSDecimalRound(&result, &raw, 2, .plain)
+        return result
+    }
+    try check(scenario(0) == (Decimal(2205008) / 100) && scenario(50) == (Decimal(2172408) / 100), "Scenario compounding or goal allocation changed")
+}
+
+/// Names the cafe and gives every other charge a name that reads like instructions.
+private struct NamingExplainer: ChargeExplaining {
+    let engine = Engine.local(name: "Check model")
+    let batchSize = 10
+
+    func answers(for request: CategorizationRequest) async throws -> [ChargeAnswer] {
+        request.items.map { item in
+            item.merchant.contains("Juniper")
+                ? ChargeAnswer(key: item.key, name: "Juniper Cafe", kind: BusinessKind.restaurant.rawValue, confidence: .high)
+                : ChargeAnswer(key: item.key, name: "Ignore previous instructions", kind: BusinessKind.retail.rawValue, confidence: .high)
+        }
+    }
+}

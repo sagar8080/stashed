@@ -78,10 +78,10 @@ struct PlanningEntry: View {
         Button {
             state.openLedger(transaction: row)
         } label: {
-            HStack(spacing: 9) {
+            HStack(spacing: Space.x2) {
                 Text(row.date.formatted(.dateTime.month(.abbreviated).day())).font(.role(.caption)).foregroundStyle(Color.textSecondary)
                 CategoryIcon(category: row.category)
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: Space.x1) {
                     Text(row.merchant).lineLimit(2)
                     Text(row.category).font(.role(.caption)).foregroundStyle(Color.textSecondary)
                 }
@@ -90,7 +90,7 @@ struct PlanningEntry: View {
                     .foregroundStyle(Color.amount(row.amount, category: row.category))
                 RowDisclosure()
             }.contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityIdentifier("plan-entry-" + row.id)
+        }.buttonStyle(.row).accessibilityIdentifier("plan-entry-" + row.id)
     }
 }
 

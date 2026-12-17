@@ -2,6 +2,83 @@ import XCTest
 
 final class PlanningUITests: XCTestCase {
     @MainActor
+    func testTodayForecastBudgetAndLedger() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-personalWorkspace", "NO", "-ApplePersistenceIgnoreState", "YES", "-menuBarEnabled", "NO",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        app.navigateToArea("1")
+        func item(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
+        func click(_ id: String, line: UInt = #line) {
+            XCTAssertTrue(item(id).waitForExistence(timeout: 8), id, line: line)
+            item(id).click()
+        }
+        func capture(_ name: String) {
+            let shot = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+            shot.name = name
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        XCTAssertTrue(item("today-budget-groceries").waitForExistence(timeout: 10))
+        capture("Today")
+        click("forecast-next")
+        XCTAssertTrue(item("forecast-lowest").isEnabled)
+        click("forecast-lowest")
+        XCTAssertFalse(item("forecast-lowest").isEnabled)
+        click("today-budget-groceries")
+        XCTAssertTrue(item("budget-move").waitForExistence(timeout: 6))
+        XCTAssertTrue(item("budget-category-groceries").isSelected)
+        capture("Budgets")
+        click("budget-move")
+        click("budget-move-amount")
+        app.typeText("9999")
+        XCTAssertFalse(item("budget-move-save").isEnabled)
+        app.typeKey("a", modifierFlags: .command)
+        app.typeText("20")
+        XCTAssertTrue(item("budget-move-preview-to").waitForExistence(timeout: 5))
+        capture("Preview")
+        click("budget-move-save")
+        XCTAssertTrue(app.staticTexts["$720"].waitForExistence(timeout: 5))
+        click("budget-ledger")
+        XCTAssertTrue(item("ledger-clear-filters").waitForExistence(timeout: 6))
+        let expected = [("ledger-count", "4 entries"), ("ledger-spending", "$620")].map { id, text in
+            XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", text, text), object: item(id))
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: expected, timeout: 6), .completed)
+        capture("Budget transactions")
+        click("ledger-clear-filters")
+        XCTAssertFalse(item("ledger-clear-filters").exists)
+    }
+
+    @MainActor
+    func testRecurringPickerTracksForecastMonthIndependentlyOfLedger() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-personalWorkspace", "NO", "-ApplePersistenceIgnoreState", "YES", "-menuBarEnabled", "NO",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        func element(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
+        func expectMonth(_ name: String, ids: [String] = ["month", "recurring-calendar-month"]) {
+            let predicate = NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@ OR title CONTAINS %@", name, name, name)
+            let matches = ids.map { XCTNSPredicateExpectation(predicate: predicate, object: element($0)) }
+            XCTAssertEqual(XCTWaiter.wait(for: matches, timeout: 6), .completed)
+        }
+        app.navigateToArea("4")
+        expectMonth("December 2026")
+        element("month-next").click()
+        expectMonth("January 2027")
+        element("month-previous").click()
+        element("month-previous").click()
+        expectMonth("November 2026")
+        XCTAssertFalse(element("month-previous").isEnabled)
+        element("month-next").click()
+        expectMonth("December 2026")
+        app.navigateToArea("3")
+        expectMonth("November 2026", ids: ["month"])
+    }
+
+    @MainActor
     func testGoalChangesRewardsAndSupportingEntries() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -32,7 +109,14 @@ final class PlanningUITests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [expected], timeout: 6), .completed, line: line)
         }
 
-        click("destination-savings")
+        func screen(_ title: String, line: UInt = #line) {
+            let segment = app.radioButtons[title].firstMatch
+            XCTAssertTrue(segment.waitForExistence(timeout: 8), "Missing the \(title) screen", line: line)
+            segment.click()
+        }
+
+        app.navigateToArea("3")
+        screen("Savings")
         click("goal-new")
         fill("plan-name", "Fixture bicycle")
         fill("plan-value", "800")
@@ -53,7 +137,7 @@ final class PlanningUITests: XCTestCase {
         click("plan-confirm-delete")
         hasValue("goal-picker", "Emergency fund")
 
-        click("destination-shopping")
+        screen("Shopping")
         fill("shop-amount", "100")
         let reward = app.descendants(matching: .any).matching(NSPredicate(
             format: "identifier BEGINSWITH %@ AND (value == %@ OR label == %@ OR title == %@)",
@@ -61,9 +145,17 @@ final class PlanningUITests: XCTestCase {
         )).firstMatch
         XCTAssertTrue(reward.waitForExistence(timeout: 6))
         reward.click()
-        click("shop-detail-close")
-
-        click("destination-insights")
+        // A sheet's controls enter the accessibility tree before the presentation
+        // animation has settled. Wait for the actual hit target on both sides of dismissal.
+        let close = element("shop-detail-close")
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"), object: close)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed)
+        close.click()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 8))
+        let insights = app.radioButtons["Insights"].firstMatch
+        let restored = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"), object: insights)
+        XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 8), .completed)
+        insights.click()
         click("insight-subscriptions.detected")
         let receipt = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "plan-entry-")).firstMatch
         XCTAssertTrue(receipt.waitForExistence(timeout: 6))
