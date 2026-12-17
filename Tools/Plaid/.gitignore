@@ -1,0 +1,7 @@
+.venv/
+.test-deps/
+__pycache__/
+*.sqlite*
+*.db*
+.env*
+simulator-*/
