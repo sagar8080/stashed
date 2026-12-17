@@ -85,7 +85,7 @@ private struct ChatGPTSettings: View {
                 }
             }
             if state.chatGPTProfiles.isEmpty || state.activeChatGPT == nil {
-                Text("Use an eligible Plus or Pro plan. Sign in with OpenAI in your browser. Stashed keeps account details in this workspace and sign-in tokens in Keychain. No financial records are shared when you connect.")
+                Text("Use an eligible Plus or Pro plan. Sign in with OpenAI in your browser. Your sign-in is protected by this Mac’s Keychain. No financial records are shared when you connect.")
                     .font(.role(.caption)).foregroundStyle(.textSecondary).fixedSize(horizontal: false, vertical: true)
             }
             if !state.chatGPTProfiles.isEmpty {

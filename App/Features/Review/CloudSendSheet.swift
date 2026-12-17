@@ -24,7 +24,7 @@ struct CloudSendSheet: View {
         let items = pending.prepared.request.items.sorted { $0.merchant.localizedStandardCompare($1.merchant) == .orderedAscending }
         let sending = items.count - excluded.count
         return VStack(alignment: .leading, spacing: Space.x4) {
-            Text("Send to \(pending.engine.name)?").font(.role(.heading))
+            Text("Send to \(pending.engine.name)?").font(PS.heading)
             if pending.provider == .chatGPT, let profile = state.activeChatGPT {
                 HStack(spacing: Space.x2) {
                     Text("Using ChatGPT plan with \(profile.label)").font(.role(.caption)).foregroundStyle(.textSecondary)
@@ -65,14 +65,11 @@ struct CloudSendSheet: View {
                     }
                 }
             }.frame(maxHeight: 320)
-            Text("Merchants you uncheck are added to Never send. Every request is kept in Settings › Sent to the cloud.")
+            Text("Merchants you uncheck are added to Never send. Every request is kept in Settings › Sharing history.")
                 .font(.role(.caption)).foregroundStyle(.textSecondary).fixedSize(horizontal: false, vertical: true)
-            DisclosureGroup("The request, exactly as sent") {
-                ScrollView {
-                    Text(pending.prepared.excluding(excluded).request.preview).font(.role(.code)).textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }.frame(maxHeight: 160)
-            }.font(.role(.body))
+            if sending > 0 {
+                SharingDetails(content: pending.prepared.excluding(excluded).request.preview)
+            }
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)

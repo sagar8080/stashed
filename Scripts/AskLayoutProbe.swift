@@ -5,17 +5,35 @@ import FinanceServices
 import SwiftUI
 @testable import Stashed
 
-/// Use the real approval route without a provider, token or writable ledger.
-private struct PreviewOnly: AssistantEngine, AssistantConversation {
+/// Exercise the real approval route and local calculations without a provider or token.
+private struct OfflineAssistant: AssistantEngine {
     let engine = Engine.openAI
-    func conversation(instructions: String, toolbox: AssistantToolbox) -> any AssistantConversation { self }
-    func send(_ prompt: String) -> AsyncThrowingStream<String, any Error> {
-        AsyncThrowingStream { $0.finish(throwing: CancellationError()) }
+    let stalls: Bool
+    func conversation(instructions: String, toolbox: AssistantToolbox) -> any AssistantConversation {
+        Conversation(toolbox: toolbox, stalls: stalls)
+    }
+    private struct Conversation: AssistantConversation {
+        let toolbox: AssistantToolbox
+        let stalls: Bool
+        func send(_ prompt: String) -> AsyncThrowingStream<String, any Error> {
+            AsyncThrowingStream { stream in
+                let worker = Task {
+                    do {
+                        if stalls { try await Task.sleep(for: .seconds(30)) }
+                        // Use a month in the fictional ledger, independent of the Mac clock.
+                        _ = try await toolbox.totals(AssistantFilter(from: "2026-11", to: "2026-11"), by: .none)
+                        stream.yield("Recorded spending was [F1].")
+                        stream.finish()
+                    } catch { stream.finish(throwing: error) }
+                }
+                stream.onTermination = { _ in worker.cancel() }
+            }
+        }
     }
 }
 
 private enum Failure: String, Error {
-    case fixture, window, splitOverflow, resized, trigger, approval, cancel, unexpectedSend
+    case fixture, window, splitOverflow, resized, trigger, approval, cancel, unexpectedSend, stop, completed, editor, press, calculation, rendering
 }
 
 @main private enum AskLayoutProbe {
@@ -68,6 +86,10 @@ private enum Failure: String, Error {
             try Layout.check(child: child, trigger: existing ? "Ask Again" : "Why did my spending change", size: size)
             try input.fileHandleForWriting.write(contentsOf: Data([10]))
         }
+        print(existing ? "Checking Stop on a stalled retry" : "Checking a completed offline answer")
+        try Layout.check(child: child, trigger: existing ? "Ask Again" : "Why did my spending change",
+                         size: sizes.last!, send: true)
+        try input.fileHandleForWriting.write(contentsOf: Data([10]))
         child.waitUntilExit()
         guard child.terminationStatus == 0 else { throw Failure.fixture }
     }
@@ -79,10 +101,15 @@ private enum Failure: String, Error {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let vault = LedgerVault(location: .init(folder: folder), device: TestingKeyProtector(), legacy: .none)
-        let state = AppState(defaults: defaults, vault: vault, models: ModelLibrary(directory: nil))
+        defaults.setVolatileDomain(["autoSync": false, "paymentReminders": false], forName: UserDefaults.argumentDomain)
+        let state = AppState(defaults: defaults, vault: vault, models: ModelLibrary(directory: nil), ownerCheck: { _ in true })
         state.openSample()
-        state.isSample = false // Allow the approval sheet only in this in-memory fixture.
-        state.testAssistant = PreviewOnly()
+        let example = state.snapshot
+        try await state.activatePersonal()
+        defer { state.lock() }
+        state.pendingRecoveryKey = nil
+        state.present(example)
+        state.testAssistant = OfflineAssistant(stalls: existing)
         let previous = Workbook.Entry(question: "How much did I spend this month?", asked: state.reference,
             answer: .claude(.init(text: "", tables: [], steps: [], removedFigure: false,
                                  problem: "Please try again.", currency: "USD", engine: .openAI)))
@@ -116,6 +143,18 @@ private enum Failure: String, Error {
             guard state.workbook.page(page.id) == page, state.cloudLog.entries.isEmpty,
                   state.assistantChats[page.id]?.turns.isEmpty == true else { throw Failure.unexpectedSend }
         }
+        guard await Task.detached(operation: { readLine() != nil }).value,
+              let chat = state.assistantChats[page.id], !chat.isWriting, chat.turns.count == 1,
+              let entries = state.workbook.page(page.id)?.entries, entries.count == (existing ? 2 : 1),
+              let entry = entries.last, case .claude(let answer) = entry.answer else { throw Failure.completed }
+        if existing {
+            guard entry.id == previous.id, answer.problem?.hasPrefix("Stopped") == true,
+                  state.cloudLog.entries.count == 1 else { throw Failure.stop }
+        } else {
+            guard answer.tables.count == 1, state.cloudLog.entries.count == 2 else { throw Failure.calculation }
+            guard answer.problem == nil, answer.text.hasPrefix("Recorded spending was "), !answer.removedFigure,
+                  !answer.text.contains("[F1]") else { throw Failure.rendering }
+        }
     }
 }
 
@@ -127,17 +166,23 @@ private struct Layout {
     private var buttons = [String: AXUIElement]()
     private static let actions = ["ask-approval-cancel", "ask-send", "ask-approval-local"]
 
-    static func check(child: Process, trigger: String, size: CGSize) throws {
+    static func check(child: Process, trigger: String, size: CGSize, send: Bool = false) throws {
         let app = AXUIElementCreateApplication(child.processIdentifier)
         AXUIElementSetMessagingTimeout(app, 2)
         var original: CGSize?
-        var draftChecked = false
-        for phase in [Failure.trigger, .approval, .cancel] {
+        var draftChecked = send // The cancellation pass already filled the editor.
+        var phases: [Failure] = [.trigger, .approval]
+        if send && trigger == "Ask Again" { phases.append(.stop) }
+        phases.append(send ? .completed : .cancel)
+        for phase in phases {
             let deadline = ContinuousClock.now.advanced(by: .seconds(6))
             var failure = Failure.window
             var stable = 0
             while true {
-                guard child.isRunning, ContinuousClock.now < deadline else { throw failure }
+                guard child.isRunning, ContinuousClock.now < deadline else {
+                    print("Timed out waiting for", phase.rawValue)
+                    throw failure
+                }
                 Thread.sleep(forTimeInterval: 0.10)
                 guard let window = (attribute(app, "AXWindows") as? [AXUIElement])?.first,
                       let frame = rect(window) else { continue }
@@ -151,7 +196,12 @@ private struct Layout {
                         return bounds.contains(box) && enabled(button)
                     }
                 } else {
-                    ready = layout.buttons.isEmpty && layout.trigger.map(enabled) == true
+                    let closed = actions.allSatisfy { layout.buttons[$0] == nil }
+                    switch phase {
+                    case .stop: ready = closed && layout.buttons["ask-stop"].map(enabled) == true
+                    case .completed: ready = closed && layout.buttons["ask-stop"] == nil && layout.buttons["ask-history"].map(enabled) == true
+                    default: ready = closed && layout.trigger.map(enabled) == true
+                    }
                 }
                 if abs(frame.width - size.width) > 2 || !(size.height...size.height + 64).contains(frame.height)
                     || (original != nil && frame.size != original) {
@@ -163,18 +213,21 @@ private struct Layout {
                         if stable < 3 { continue }
                         original = frame.size
                         if phase == .trigger, !draftChecked, trigger == "Ask Again" {
-                            guard let editor = layout.editor else { throw Failure.trigger }
+                            guard let editor = layout.editor else { throw Failure.editor }
                             var owner: pid_t = 0
                             let draft = "Synthetic draft\nSecond line\nThird line\nFourth line\nFifth line"
                             guard AXUIElementGetPid(editor, &owner) == .success, owner == child.processIdentifier,
                                   AXUIElementSetAttributeValue(editor, "AXValue" as CFString, draft as CFString) == .success
-                            else { throw Failure.trigger }
+                            else { throw Failure.editor }
                             draftChecked = true
                             stable = 0
                             continue
                         }
-                        if phase == .trigger { try press(layout.trigger, child: child, failure: .trigger) }
-                        if phase == .approval { try press(layout.buttons["ask-approval-cancel"], child: child, failure: .cancel) }
+                        if phase == .trigger { try press(layout.trigger, child: child, failure: .press) }
+                        if phase == .approval {
+                            try press(layout.buttons[send ? "ask-send" : "ask-approval-cancel"], child: child, failure: .approval)
+                        }
+                        if phase == .stop { try press(layout.buttons["ask-stop"], child: child, failure: .stop) }
                         break
                     }
                 } else { failure = .splitOverflow }
@@ -188,7 +241,7 @@ private struct Layout {
         switch role {
         case "AXSplitGroup": split = node
         case "AXButton":
-            if let id = Self.attribute(node, "AXIdentifier") as? String, Self.actions.contains(id) { buttons[id] = node }
+            if let id = Self.attribute(node, "AXIdentifier") as? String, Self.actions.contains(id) || id == "ask-stop" || id == "ask-history" { buttons[id] = node }
             if ["AXTitle", "AXDescription"].contains(where: {
                 (Self.attribute(node, $0) as? String)?.hasPrefix(title) == true
             }) { trigger = node }

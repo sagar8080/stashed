@@ -43,6 +43,9 @@ rule "Raw spacing (use Space.x1 to Space.x12)" \
 rule "Plain button (use .pressable for a link or icon, .row for a row or card)" 'buttonStyle\(\.plain\)'
 rule "Middle-dot string or glued arrow" '·|→|->"'
 
+rule "Internal assistant message displayed as user-facing text" \
+    'Text\((verbatim: )?(privacy\.display\()?(step\.sent|entry\.preview|item\.prompt|pending\.prepared.*request\.preview|preview\)\.font\(\.role\(\.code\))'
+
 if [ "$failed" -ne 0 ]; then
     echo "Design check failed. DESIGN.md § The Floor explains each rule."
     exit 1

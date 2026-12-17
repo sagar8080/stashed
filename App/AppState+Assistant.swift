@@ -159,9 +159,15 @@ final class AssistantChat {
             input = text
         } else { input = question }
         let prompt = conversation == nil ? await book.opening(question: input) : await book.followUp(question: input)
-        guard current, !isWriting else { return "" }
+        guard current, !isWriting, !Task.isCancelled else { return "" }
         pending = (question, prompt, input)
         return prompt
+    }
+
+    /// Bind the readable preview to the exact pending request, including redactions.
+    func reviewQuestion(for prompt: String) -> String? {
+        guard current, let pending, pending.prompt == prompt else { return nil }
+        return pending.scrubbed.replacingOccurrences(of: "\"", with: "'")
     }
 
     @discardableResult

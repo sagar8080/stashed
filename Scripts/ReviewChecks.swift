@@ -405,7 +405,11 @@ import Synchronization
     stalled.setTestDeadline(.milliseconds(100))
     let stalledQuestion = "Show my spending by category."
     let preview = await stalled.prompt(for: stalledQuestion)
+    try check(stalled.reviewQuestion(for: preview) == stalledQuestion &&
+              stalled.reviewQuestion(for: preview + "!") == nil,
+              "Readable approval was not bound to the prepared request")
     try check(stalled.send(stalledQuestion, prompt: preview), "Could not start stalled turn")
+    try check(stalled.reviewQuestion(for: preview) == nil, "An already used approval remained visible")
     try await waitForChat("Stalled turn never timed out") { !stalled.isWriting }
     try check(stalled.activeTurn == nil && stalled.turns.last?.problem?.contains("timed out") == true &&
               state.workbook.page(stalledPage)?.entries.count == 1, "Timeout left a live row")

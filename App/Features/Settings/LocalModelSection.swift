@@ -31,7 +31,7 @@ struct LocalModelSection: View {
                 Button("Other Model…") { addingModel = true }
                 Spacer()
             }
-            Text("Models run in a sealed helper with no network access and no access to your ledger. Before each load it checks every file against its SHA-256, and it stops when Stashed locks.")
+            Text("Models run offline. Stashed checks their files before each use and stops them when you lock your workspace.")
                 .font(.role(.caption)).foregroundStyle(.textSecondary).fixedSize(horizontal: false, vertical: true)
         }
         .task { await library.refresh() }
@@ -113,7 +113,7 @@ private struct AddModelSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.x4) {
             Text("Add a Model").font(.role(.heading))
-            Text("Stashed runs MLX-format models from Hugging Face or a folder. It takes only safetensors weights and JSON, Jinja and text configuration files, never code or pickled weights, records each file’s SHA-256, and refuses changed files after that. Models outside the list haven’t been tried with Stashed.")
+            Text("Choose a compatible MLX model from Hugging Face or a folder. Stashed checks the files before use and blocks later changes. Only add models you trust. Models outside the list are untested.")
                 .font(.role(.body)).foregroundStyle(.textSecondary).fixedSize(horizontal: false, vertical: true)
             Form {
                 TextField("Repository", text: $repository, prompt: Text("mlx-community/Qwen3-4B-4bit"))

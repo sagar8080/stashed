@@ -161,7 +161,7 @@ extension AppState {
     func cloudStatus(_ provider: IntelligenceSettings.CloudProvider) -> CloudEngines.Status {
         switch provider {
         case .chatGPT:
-            chatGPTSelection == nil ? .unavailable("Connect ChatGPT in Intelligence settings.") : .available
+            chatGPTSelection == nil ? .unavailable("Connect ChatGPT in the Assistants tab of Settings.") : .available
         case .privateCloudCompute:
             CloudEngines.privateCloudComputeEntitled ? .available : .unavailable("Unavailable in this build.")
         case .claude: CloudEngines.claudeStatus(clientID: Self.claudeClientID)
@@ -288,7 +288,7 @@ extension AppState {
         defer { if session == opened { suggesting = nil; reviewTask = nil } }
         do {
             guard let engine = try await approvedEngine(for: approved), engine.engine == approved.engine else {
-                if session == opened { errorMessage = "Check your connection in Intelligence settings." }
+                if session == opened { errorMessage = "Check your connection in the Assistants tab of Settings." }
                 return
             }
             guard previewIsCurrent(approved), !Task.isCancelled else { return }

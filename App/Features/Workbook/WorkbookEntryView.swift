@@ -48,6 +48,7 @@ struct WorkbookEntryView: View {
                     Button("Delete", role: .destructive) { state.removeWorkbookEntry(entry.id, from: page) }
                 } label: { Label("Answer actions", systemImage: "ellipsis.circle") }
                 .labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize().accessibilityLabel("Answer actions")
+                .disabled(isBusy)
             }
             Label("Stashed",systemImage:"sparkles").font(PS.strong).foregroundStyle(PS.accent)
             if case .search = entry.answer { Caption(meta).fixedSize(horizontal: false, vertical: true) }
@@ -68,9 +69,9 @@ struct WorkbookEntryView: View {
         let day = entry.asked.formatted(.dateTime.month(.abbreviated).day().year())
         switch entry.answer {
         case .search(_, nil):
-            return "Searched for the words you typed on \(day). Worked out from your ledger as it is now."
+            return "Searched for the words you typed on \(day). Calculated from your current records."
         case .search(_, let engine?):
-            return "Read by \(engine.name), \(day). Worked out from your ledger as it is now."
+            return "Read by \(engine.name), \(day). Calculated from your current records."
         case .claude(let result):
             if result.problem != nil {
                 return result.tables.isEmpty ? "Question from \(day)" : "Calculated on this Mac on \(day)"
@@ -288,17 +289,22 @@ struct WorkbookEntryView: View {
 
     private func claude(_ answer: Workbook.ClaudeAnswer) -> some View {
         VStack(alignment: .leading, spacing: Space.x4) {
-            let visual = answer.tables.contains { $0.presentation(currency: answer.currency) != nil }
+            let presentations = answer.tables.map { $0.presentation(currency: answer.currency) }
+            let visual = presentations.contains { $0 != nil }
+            if !answer.text.isEmpty {
+                answerText(answer)
+            }
             if !visual { Caption(meta).fixedSize(horizontal: false, vertical: true) }
-            ForEach(Array(answer.tables.enumerated()), id: \.offset) { _, table in
+            ForEach(Array(answer.tables.enumerated()), id: \.offset) { index, table in
                 VStack(alignment: .leading, spacing: Space.x3) {
-                    Caption(privacy.display(table.title) + "   /   " + answer.currency)
-                    if evidenceInPanel && table.presentation(currency: answer.currency) != nil {
-                        EmptyView()
-                    } else if let result = table.presentation(currency: answer.currency) {
+                    let presentation = presentations[index]
+                    if !evidenceInPanel || presentation == nil {
+                        Caption(privacy.display(table.title) + "   /   " + answer.currency)
+                    }
+                    if let result = presentation, !evidenceInPanel {
                         AnswerVisual(state: state, result: result, columns: table.columns, currency: answer.currency,
                                      privacy: privacy, snapshot: answer.snapshot)
-                    } else if table.isMonthly, table.rows.count > 1 {
+                    } else if presentation == nil, table.isMonthly, table.rows.count > 1 {
                         WorkbookBars(bars: table.rows.enumerated().compactMap { index, row in
                             guard case .text(let label) = row.first, row.count > 1, case .money(let amount) = row[1] else { return nil }
                             return WorkbookBars.Bar(id: index, label: privacy.display(label), amount: amount)
@@ -314,11 +320,6 @@ struct WorkbookEntryView: View {
                 }
                 .accessibilityIdentifier("workbook-working")
             }
-            if !answer.text.isEmpty {
-                if visual && !evidenceInPanel && answer.engine?.isCloud != true {
-                    DisclosureGroup("Explanation") { answerText(answer) }.font(.role(.body))
-                } else { answerText(answer) }
-            }
             if visual && state.answerSnapshot != answer.snapshot {
                 HStack(spacing: Space.x3) {
                     Caption(meta + ". Recalculate before opening entries.")
@@ -326,7 +327,7 @@ struct WorkbookEntryView: View {
                 }
             }
             if answer.removedFigure {
-                Text("Stashed left out a sentence with a figure it couldn’t check against your ledger.")
+                Text("A figure couldn’t be verified, so Stashed left it out.")
                     .font(.role(.caption)).foregroundStyle(.textSecondary).fixedSize(horizontal: false, vertical: true)
             }
             if let problem = answer.problem {
@@ -338,7 +339,7 @@ struct WorkbookEntryView: View {
                 let storageFailure = answer.engine == .openAI &&
                     (problem == CloudMerchantError.keychain.localizedDescription ||
                      problem.hasPrefix("ChatGPT is paused because secure storage is unavailable"))
-                Text(storageFailure ? CloudMerchantError.keychain.localizedDescription : privacy.display(problem))
+                Text(storageFailure ? "Stashed couldn’t access your saved sign-in for this question. Try again or reconnect ChatGPT." : privacy.display(problem))
                     .font(.role(.body)).foregroundStyle(.attention).fixedSize(horizontal: false, vertical: true)
                 if storageFailure, let profile = state.activeChatGPT {
                     Button("Reconnect ChatGPT…") { state.connectChatGPT(profile, reconnect: true) }
@@ -352,7 +353,7 @@ struct WorkbookEntryView: View {
                             .disabled(isBusy || privacy.display(entry.question) != entry.question)
                             .help("Start a local conversation with this question. No cloud request is made.")
                     }
-                    if answer.engine == .openAI { PlanUsageLink() }
+                    if answer.engine == .openAI && !storageFailure { PlanUsageLink() }
                 }
             }
             if visual {
@@ -391,9 +392,7 @@ struct WorkbookEntryView: View {
                         ForEach(Array(answer.steps.enumerated()), id: \.offset) { _, step in
                             VStack(alignment: .leading, spacing: Space.x1) {
                                 Caption(privacy.display(step.title))
-                                Text(privacy.display(step.sent)).font(.role(.code)).textSelection(.enabled)
-                                    .frame(maxWidth: .infinity, alignment: .leading).padding(Space.x2)
-                                    .background(.well, in: RoundedRectangle(cornerRadius: Radius.element))
+                                SharingDetails(content: privacy.display(step.sent))
                             }
                         }
                     }

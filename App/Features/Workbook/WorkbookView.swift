@@ -83,8 +83,13 @@ struct WorkbookView: View {
     let state: AppState
 
     var body: some View {
-        // Keep building the alias index out of the composer's keystroke and streaming updates.
-        WorkbookContent(state: state, privacy: HistoricalMerchantPrivacy(state))
+        // Decide where to put the chart before laying it out. Rendering inline first
+        // and moving it to the side afterwards builds a second copy on wide windows.
+        let privacy = HistoricalMerchantPrivacy(state)
+        GeometryReader { geometry in
+            WorkbookContent(state: state, privacy: privacy, availableWidth: geometry.size.width)
+        }
+        .frame(maxWidth: Metrics.contentWidth + 2 * Metrics.screenInset).frame(maxWidth: .infinity)
     }
 }
 
@@ -96,11 +101,13 @@ private struct WorkbookContent: View {
     let privacy: HistoricalMerchantPrivacy
     @State private var selected: UUID?
     @State private var history = false
-    @State private var availableWidth: CGFloat = 0
+    let availableWidth: CGFloat
     @State private var search = ""
     @State private var drafts: [UUID: String] = [:]
     @State private var text = ""
-    @State private var preparing = false
+    @State private var preparation: Task<Void, Never>?
+    @State private var preparationID: UUID?
+    private var preparing: Bool { preparationID != nil }
     @State private var choosingProvider = false
     @State private var pendingChat: ChatPrompt?
     @State private var problem: String?
@@ -115,6 +122,7 @@ private struct WorkbookContent: View {
         let engine: Engine
         let question: String
         let prompt: String
+        let reviewedQuestion: String
         var replacing: UUID?
     }
 
@@ -128,7 +136,7 @@ private struct WorkbookContent: View {
     }
 
     private var canAsk: Bool {
-        !isBusy && !text.trimmingCharacters(in: .whitespaces).isEmpty && !state.snapshot.accounts.isEmpty
+        !isBusy && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !state.snapshot.accounts.isEmpty
     }
 
     private var showEvidence: Bool {
@@ -153,7 +161,12 @@ private struct WorkbookContent: View {
                         .frame(maxWidth: .infinity)
                     }
                     .defaultScrollAnchor(.bottom, for: .initialOffset)
-                    .defaultScrollAnchor(.bottom, for: .sizeChanges)
+                    .onAppear {
+                        // A saved conversation should open at the answer, above the supporting charts.
+                        guard chat?.activeTurn == nil, let last = page?.entries.last else { return }
+                        if case .claude(let answer) = last.answer, answer.problem != nil { return }
+                        proxy.scrollTo(last.id, anchor: .top)
+                    }
                     .onChange(of: availableWidth) {
                         // A long previous answer can reflow by several screens. Keep the
                         // latest failed turn's retry controls in reach through that reflow.
@@ -199,15 +212,16 @@ private struct WorkbookContent: View {
                             }
                         }.id(last.id)
                         Divider()
-                        Button("View ledger") { state.openLedger(allTime: true) }.buttonStyle(.pressable).foregroundStyle(PS.accent)
+                        Button("View transactions") { state.openLedger(allTime: true) }.buttonStyle(.pressable).foregroundStyle(PS.accent)
                     }.pulseCard().frame(width: min(485, availableWidth * 0.36))
                 }
             }
             .padding(.horizontal, Metrics.screenInset).padding(.bottom, Space.x6)
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { availableWidth = $0 }
-        .frame(maxWidth: Metrics.contentWidth + 2 * Metrics.screenInset).frame(maxWidth: .infinity)
+        .onDisappear { stopPreparing() }
+        .onChange(of: state.currency) { stopPreparing(); pendingChat = nil }
         .onChange(of: state.isLocked) {
+            stopPreparing()
             text = ""; drafts = [:]; pendingChat = nil; search = ""; selected = nil; history = false
         }
         .onChange(of: isStart) { focused = true }
@@ -252,7 +266,7 @@ private struct WorkbookContent: View {
                 deleting = nil
             }
         } message: {
-            Text("Its questions and answers are removed from this Mac. Anything already sent stays listed in Settings, under Sent to the Cloud.")
+            Text("Its questions and answers are removed from this Mac. Anything already sent stays listed in Settings, under Sharing history.")
         }
     }
 
@@ -260,12 +274,13 @@ private struct WorkbookContent: View {
 
     private var header: some View {
         HStack(spacing: Space.x3) {
-            Text("Ask Stashed").font(PS.title).accessibilityAddTraits(.isHeader)
-            if let page, !isStart {
+            Text("Ask Stashed").font(availableWidth < 620 ? PS.amount : PS.title).lineLimit(1).minimumScaleFactor(0.75).layoutPriority(1).accessibilityAddTraits(.isHeader)
+            if let page, !isStart, availableWidth > 780 {
                 Text(privacy.title(page)).font(.role(.body)).foregroundStyle(.textSecondary).lineLimit(1)
             }
             Spacer(minLength: 0)
             Button { history = true } label: { Label("History", systemImage: "clock.arrow.circlepath") }
+                .buttonStyle(.pressable).foregroundStyle(PS.secondary)
                 .disabled(isBusy).accessibilityIdentifier("ask-history")
                 .popover(isPresented: $history) { historyList }
             Button { newPage() } label: { Label("New chat", systemImage: "plus") }.buttonStyle(PulseAction())
@@ -345,7 +360,7 @@ private struct WorkbookContent: View {
                                 .id("live-\(turn.id)")
                         } else {
                             WorkbookEntryView(state: state, entry: entry, page: page.id, privacy: privacy, isBusy: isBusy,
-                                              evidenceInPanel: showEvidence && entry.id == page.entries.last?.id,
+                                              evidenceInPanel: entry.id == page.entries.last?.id && showEvidence,
                                               askAgain: { askAgain(entry, on: page.id) },
                                               askHere: { askAgain(entry, on: page.id, local: true) })
                         }
@@ -430,7 +445,7 @@ private struct WorkbookContent: View {
                         Text(privacy.display(table.title)).lineLimit(1).truncationMode(.middle)
                             .help(privacy.display(table.title))
                         Spacer()
-                        Button("Clear context") {
+                        Button("Start fresh") {
                             if let page { state.assistantChats.removeValue(forKey: page.id)?.end() }
                         }.buttonStyle(.pressable).foregroundStyle(.accent)
                     }.font(.role(.caption)).foregroundStyle(.textSecondary)
@@ -460,7 +475,7 @@ private struct WorkbookContent: View {
             if let chat, chat.isWriting {
                 stopButton { chat.stop() }
             } else if preparing {
-                ProgressView().controlSize(.small)
+                stopButton { stopPreparing() }
             }
             Button { ask() } label: {
                 Image(systemName: state.assistantEngine?.engine.isCloud == true ? "eye" : "arrow.up").font(.role(.bodyStrong))
@@ -496,7 +511,7 @@ private struct WorkbookContent: View {
             Text(engine?.isCloud == true ? "Preview before sending" : "Calculated locally").lineLimit(1)
             Spacer(minLength: 0)
             if state.cloudModelsAllowed {
-                Button("Change model…") { choosingProvider = true }
+                Button("Choose assistant…") { choosingProvider = true }
                     .buttonStyle(.pressable).foregroundStyle(Color.accentColor).fixedSize()
                     .disabled(isBusy).accessibilityIdentifier("ask-choose-provider")
             }
@@ -516,32 +531,49 @@ private struct WorkbookContent: View {
         problem = nil
         guard let pageID = pageID ?? page?.id ?? state.addWorkbookPage() else { return }
         selected = pageID
-        preparing = true
+        let id = UUID()
+        preparationID = id
         let opened = state.session
-        Task {
-            defer { preparing = false }
+        preparation = Task {
+            let deadline = Task {
+                try await Task.sleep(for: .seconds(30))
+                guard preparationID == id else { return }
+                stopPreparing()
+                problem = "That took too long. Your question wasn’t sent. Please try again."
+            }
+            defer {
+                deadline.cancel()
+                if preparationID == id { preparationID = nil; preparation = nil }
+            }
             guard opened == state.session else { return }
             guard let chat = await state.assistantChat(for: pageID, local: local) else {
-                if state.session == opened, page?.id == pageID, !state.isLocked {
-                    problem = "The question couldn’t be prepared. Check your answer provider and currency, then try again."
+                if preparationID == id, state.session == opened, page?.id == pageID, !state.isLocked {
+                    problem = "The question couldn’t be prepared. Check your assistant and currency, then try again."
                 }
                 return
             }
+            guard preparationID == id, !Task.isCancelled else { return }
             let prompt = await chat.prompt(for: question)
-            guard opened == state.session, page?.id == pageID, !state.isLocked else { return }
+            guard preparationID == id, !Task.isCancelled, opened == state.session, page?.id == pageID, !state.isLocked else { return }
             guard state.assistantChats[pageID] === chat else {
                 problem = "Your records or settings changed. Ask again to use the latest data."
                 return
             }
-            if prompt.isEmpty {
-                problem = "This question can’t be shared safely. Remove private details or choose This Mac in Intelligence settings."
+            guard !prompt.isEmpty, let reviewed = chat.reviewQuestion(for: prompt) else {
+                problem = "This question can’t be shared safely. Remove private details or choose This Mac in the Assistants tab of Settings."
                 return
             }
             let item = ChatPrompt(page: pageID, chatID: chat.id, engine: chat.engine,
-                                  question: question, prompt: prompt, replacing: entry)
+                                  question: question, prompt: prompt, reviewedQuestion: reviewed, replacing: entry)
             if chat.engine.isCloud { pendingChat = item }
             else { sendChat(item) }
         }
+    }
+
+    private func stopPreparing() {
+        preparationID = nil
+        preparation?.cancel()
+        preparation = nil
     }
 
     private func askAgain(_ entry: Workbook.Entry, on page: UUID, local: Bool = false) {
@@ -562,16 +594,22 @@ private struct WorkbookContent: View {
 
     private func chatPreview(_ item: ChatPrompt) -> some View {
         VStack(alignment: .leading, spacing: Space.x4) {
-            Text("Preview for " + item.engine.name).font(.role(.heading))
-            Text("Check the message for private details. \(item.engine.name) can also receive recent questions on this page, rounded results, counts and aliases.")
-                .font(.role(.body)).foregroundStyle(.textSecondary)
+            Label("Ask \(item.engine.name)?", systemImage: "sparkles")
+                .font(PS.heading).accessibilityAddTraits(.isHeader)
             ScrollView {
-                Text(verbatim: item.prompt).font(.role(.code)).textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(Space.x3)
+                Text(verbatim: item.reviewedQuestion).font(PS.text).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true).pulseTile(PS.tint)
             }
-            .frame(height: 200)
-            .background(.well, in: RoundedRectangle(cornerRadius: Radius.element))
-            .accessibilityLabel("Message preview").accessibilityIdentifier("ask-preview")
+            .frame(height: 96)
+            .accessibilityLabel("Question to send").accessibilityIdentifier("ask-preview")
+            PulseNote("Check your words for personal details. \(item.engine.name) can use recent questions in this chat, dates, currency, categories and account types.")
+            Label("Stashed calculates on this Mac", systemImage: "lock.shield").font(PS.strong)
+            PulseNote("The assistant can receive rounded results, counts and changes. Account names, merchants and custom categories use substitute labels in calculations.")
+            Menu {
+                SharingDetails(content: item.prompt)
+            } label: {
+                Label("Sharing options", systemImage: "hand.raised")
+            }.menuStyle(.borderlessButton).fixedSize().foregroundStyle(PS.accent)
             HStack {
                 Button("Answer on This Mac") {
                     guard pendingChat?.id == item.id else { return }
@@ -590,7 +628,7 @@ private struct WorkbookContent: View {
                 .accessibilityIdentifier("ask-send")
             }
         }
-        .padding(Space.x6).frame(width: 520)
+        .padding(PS.inset).frame(width: 520).foregroundStyle(PS.ink).background(PS.panel).tint(PS.accent)
     }
 }
 

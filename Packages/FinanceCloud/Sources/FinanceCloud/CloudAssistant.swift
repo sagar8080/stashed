@@ -174,7 +174,7 @@ private actor CloudConversation: AssistantConversation {
                 priorLookup = nil
                 switch action.action {
                 case .recurring: return "Stashed found no recurring charges in the recorded activity."
-                case .findMerchants: return "I couldn’t match that merchant. Try the name shown in Activity."
+                case .findMerchants: return "I couldn’t match that merchant. Try the name shown in Transactions."
                 case .compare: return "Stashed needs recorded activity in both periods to calculate a change."
                 case .largest where report.hasSuffix("None."): return "Stashed found no matching transactions in the recorded activity."
                 default: return "There isn’t enough recorded activity to answer that question for the selected period."

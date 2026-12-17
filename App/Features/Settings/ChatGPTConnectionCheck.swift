@@ -51,20 +51,18 @@ struct ChatGPTConnectionSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var preview = ""
     @State private var operation: Task<Void, Never>?
+    @State private var runID: UUID?
     @State private var result: String?
     @State private var code = "idle"
     @State private var calculating = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.x4) {
-            Text("Test ChatGPT").font(.role(.heading))
-            Text("Stashed will ask about one fictional grocery purchase. It uses your selected model and plan. Your accounts, questions and ledger stay out of this test.")
-                .font(.role(.body)).fixedSize(horizontal: false, vertical: true)
-            Text(preview).font(.role(.code)).fixedSize(horizontal: false, vertical: true)
-                .padding(Space.x3).frame(maxWidth: .infinity, alignment: .leading)
-                .background(.well, in: RoundedRectangle(cornerRadius: Radius.element))
-            Text("The model can request a rounded result and a count. Stashed checks the final answer against the exact amount. The test appears in your cloud log and leaves your workbook unchanged.")
-                .font(.role(.caption)).foregroundStyle(.textSecondary).fixedSize(horizontal: false, vertical: true)
+            Label("Test ChatGPT", systemImage: "sparkles").font(PS.heading)
+            PulseNote("Try a made-up grocery purchase using your ChatGPT plan. Your accounts and conversations stay out of this test.")
+            Text(ChatGPTConnectionCheck.question).font(PS.text).pulseTile(PS.tint)
+            PulseNote("ChatGPT can ask for a rounded total and count. Stashed checks the answer and saves the test in your sharing history.")
+            SharingDetails(content: preview).disabled(preview.isEmpty)
             if let result {
                 Label(result, systemImage: code == "passed" ? "checkmark.circle" : "exclamationmark.circle")
                     .font(.role(.bodyStrong)).fixedSize(horizontal: false, vertical: true)
@@ -88,7 +86,17 @@ struct ChatGPTConnectionSheet: View {
         }
         .padding(Space.x6).frame(width: 490)
         .task { preview = await ChatGPTConnectionCheck.example().opening(question: ChatGPTConnectionCheck.question) }
-        .onDisappear { operation?.cancel() }
+        .task(id: runID) {
+            guard let id = runID else { return }
+            do { try await Task.sleep(for: .seconds(75)) } catch { return }
+            guard id == runID, !Task.isCancelled else { return }
+            operation?.cancel()
+            operation = nil
+            runID = nil
+            code = "timeout"
+            result = "ChatGPT took too long to respond. You can close this test and try later."
+        }
+        .onDisappear { runID = nil; operation?.cancel() }
         .onChange(of: state.chatGPTSelection) { if state.chatGPTSelection != plan { operation?.cancel(); dismiss() } }
     }
 
@@ -96,21 +104,25 @@ struct ChatGPTConnectionSheet: View {
         guard operation == nil, result == nil, state.chatGPTSelection == plan else { return }
         let opened = state.session
         let engine = CloudEngines.chatGPTAssistant(model: plan.model, accessToken: state.planToken(for: plan, use: .connectionTest))
+        let id = UUID()
+        runID = id
         operation = Task {
-            defer { operation = nil }
+            defer {
+                if runID == id { operation = nil; runID = nil }
+            }
             do {
                 try await ChatGPTConnectionCheck.run(engine: engine) { step in
                     try await MainActor.run {
-                        guard !Task.isCancelled, state.session == opened, state.chatGPTSelection == plan else { throw CancellationError() }
+                        guard !Task.isCancelled, runID == id, state.session == opened, state.chatGPTSelection == plan else { throw CancellationError() }
                         try state.recordCloud(.init(sentAt: .now, engine: .openAI, step: step), session: opened)
                         if step.title == "Connection test calculation" { calculating = true }
                     }
                 }
-                guard !Task.isCancelled, state.session == opened, state.chatGPTSelection == plan else { return }
+                guard !Task.isCancelled, runID == id, state.session == opened, state.chatGPTSelection == plan else { return }
                 code = "passed"
                 result = "Connected. ChatGPT requested the calculation and Stashed verified the amount."
             } catch {
-                guard !Task.isCancelled, state.session == opened, state.chatGPTSelection == plan else { return }
+                guard !Task.isCancelled, runID == id, state.session == opened, state.chatGPTSelection == plan else { return }
                 if error as? CloudMerchantError == .credentials { state.chatGPTAccess.clear() }
                 let stage = (error as? ChatGPTAnswerError)?.rawValue ?? (error as? CloudMerchantError)?.rawValue ?? "unavailable"
                 code = (calculating ? "answer-" : "first-") + stage

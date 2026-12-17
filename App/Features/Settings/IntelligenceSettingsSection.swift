@@ -15,7 +15,7 @@ struct IntelligenceSettingsSection: View {
         let memory = Measurement(value: Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824, unit: UnitInformationStorage.gibibytes)
         let ready = state.isReady && !state.isLocked
         VStack(alignment: .leading, spacing: Space.x3) {
-            Caption("Intelligence")
+            Label("Assistants and suggestions", systemImage: "sparkles").font(PS.heading)
             if state.intelligence.privacySettingsUnavailable {
                 Text("Saved privacy preferences could not be read. Model requests are disabled. Restore a trusted workspace backup to recover your settings.")
                     .font(.role(.body)).foregroundStyle(Color.attention)
@@ -79,7 +79,7 @@ struct IntelligenceSettingsSection: View {
                 }
             }
             HStack {
-                Button("Sent to the Cloud…") { showingLog = true }.disabled(!ready)
+                Button("Sharing history…") { showingLog = true }.disabled(!ready)
                 Button("Forget Suggestions") { state.clearModelSuggestions() }
                     .disabled(!ready || state.modelSuggestions == ModelSuggestionCache())
                     .help("Model suggestions are kept so each merchant is asked about once. Forgetting them lets Stashed ask again.")
@@ -160,12 +160,12 @@ struct AnswersConsentSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.x4) {
             Text("Answer questions with \(provider.title)?").font(.role(.heading))
-            Text("Stashed calculates figures on this Mac. The model can request read-only comparisons and explain the results. It cannot edit your ledger or move money.")
+            Text("Stashed calculates figures on this Mac. The model can request read-only comparisons and explain the results. It cannot change your records or move money.")
                 .font(.role(.body)).fixedSize(horizontal: false, vertical: true)
             CloudConsentSheet.section("What you share", [
                 "Each question after a preview. Check for personal details in your own words.",
                 "Today’s date, currency, available months, standard categories and account types.",
-                "Rounded totals, counts, changes and aliases for accounts, merchants and custom categories."
+                "Rounded totals, counts, changes and substitute names for accounts, merchants and custom categories."
             ])
             CloudConsentSheet.section("Follow-up questions", [
                 provider != .chatGPT ? "The model uses this page’s active conversation." :
@@ -240,17 +240,17 @@ struct CloudLogSheet: View {
     var body: some View {
         let privacy = HistoricalMerchantPrivacy(state)
         VStack(alignment: .leading, spacing: Space.x4) {
-            Text("Sent to the Cloud").font(.role(.heading))
+            Text("Sharing history").font(.role(.heading))
             if state.cloudLog.entries.isEmpty {
-                Text("Nothing has been sent from this ledger.").font(.role(.body)).foregroundStyle(.textSecondary)
+                Text("Nothing has been shared from this workspace.").font(.role(.body)).foregroundStyle(.textSecondary)
             } else {
                 Text(state.overlay.privateMerchants.isEmpty
-                     ? "Each request as it left this Mac. The time is recorded here only. Requests carry no timestamp."
+                     ? "Review what Stashed prepared for each assistant. A request can appear here even if it failed."
                      : "Private merchant names are masked here. Hiding a name doesn’t change what was already sent.")
                     .font(.role(.body)).foregroundStyle(.textSecondary).fixedSize(horizontal: false, vertical: true)
                 List(state.cloudLog.entries) { entry in
                     DisclosureGroup {
-                        Text(privacy.display(entry.preview)).font(.role(.code)).textSelection(.enabled)
+                        SharingDetails(content: privacy.display(entry.preview))
                             .frame(maxWidth: .infinity, alignment: .leading)
                     } label: {
                         HStack {

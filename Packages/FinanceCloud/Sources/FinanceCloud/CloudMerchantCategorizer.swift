@@ -15,7 +15,7 @@ public enum CloudMerchantError: String, LocalizedError, Sendable, Equatable {
     public var errorDescription: String? {
         switch self {
         case .input: "This request could not be sent safely. Review the preview."
-        case .credentials: "ChatGPT did not accept this session. Sign out in Intelligence settings and reconnect to check access."
+        case .credentials: "ChatGPT did not accept this session. Sign out in the Assistants tab of Settings and reconnect to check access."
         case .keychain: "Stashed couldn’t read the ChatGPT sign-in from Keychain. Unlock your Mac and try again. If this continues, reconnect ChatGPT."
         case .restricted: "Your ChatGPT account or workspace does not allow this request."
         case .unsupported: "This model or request is unavailable with your ChatGPT plan. Check the selected model."

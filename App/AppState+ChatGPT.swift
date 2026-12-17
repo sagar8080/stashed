@@ -107,7 +107,7 @@ extension AppState {
         catch ChatGPTSignInError.reauthenticate {
             if session == opened {
                 forgetSession(reference, registration: registration)
-                let message = "ChatGPT needs a new sign-in. Choose Continue with ChatGPT in Intelligence settings."
+                let message = "ChatGPT needs a new sign-in. Choose Continue with ChatGPT in the Assistants tab of Settings."
                 chatGPTMessage = message
                 if !chatGPTBusy { errorMessage = message }
             }
