@@ -2,7 +2,7 @@
 import PackageDescription
 
 // The cloud engines, kept apart so only this package can reach a model outside the Mac.
-// Every request it makes is a `CategorizationRequest` that has passed the privacy gate.
+// Only approved categorization payloads and scrubbed conversation context leave the Mac.
 let package = Package(
     name: "FinanceCloud",
     platforms: [.macOS("27.0"), .iOS("27.0")],

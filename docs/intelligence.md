@@ -1,6 +1,8 @@
 # Making Stashed intelligent, privately
 
-A plan, December 3, 2026. Parts are built; "Progress" below says which.
+This document records the original December 3, 2026 plan. See the [current intelligence guide](guide.md#intelligence) for the shipping behavior and permissions.
+
+**December 15 update.** Ask supports local answers and optional in-app ChatGPT conversations on any supported Mac. The ChatGPT integration uses [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source/sign-in). Credentials stay in Keychain. The app previews questions, discloses the context for follow-ups and logs approved requests locally. The provider can request a limited set of read-only calculations. Stashed validates the response and supplies exact figures from the ledger. Merchant review requires separate permission. Automatic categorization stays local.
 
 Stashed's promise is an encrypted ledger that stays on the Mac. This plan adds intelligence that helps every day without breaking that promise. It rests on three things:
 
@@ -19,10 +21,10 @@ Sources are at the end.
 - **Good machinery with no screen.** Category rules, transfer suggestions, `LedgerQuery` search, undo import and CSV export exist in code but have no interface.
 - **Recurring detection is brittle.** It groups charges by the exact lowercased merchant text (`Recurring.swift:72`), so "NETFLIX.COM 866-579-7172" and "NETFLIX.COM LOS GATOS CA" are two series. Detections can't be confirmed or dismissed.
 - **Insights are good and checkable.** Nine rules, each finding carrying the transactions behind it (`FinanceIntelligence/Insights.swift`).
-- **No machine learning and almost no network.** Vision reads scanned statements; SimpleFIN sync is the only network traffic.
+- **No machine learning and almost no network.** Vision reads scanned statements. Optional bank sync contacts SimpleFIN or Plaid.
 - **The security core is strong:**
   - SQLCipher encryption;
-  - a Secure Enclave key behind Touch ID or the password;
+  - a Secure Enclave key protected by the Touch ID unlock,
   - relock on sleep and when idle;
   - no logging;
   - generic notifications.
@@ -280,6 +282,36 @@ As of December 3, 2026, on the `design/system` branch, uncommitted:
   - Receipts and the monthly recap.
   - Security work items 5 to 9.
 
+### Engines added December 4, 2026
+
+Built and tested in the packages and wired into `AppState` (`App/AppState+Foresight.swift`), with no screen of their own yet. Each follows the seven rules: figures from code, a rules path without a model, and nothing changed without a click.
+
+| Engine | Where | What it gives |
+| --- | --- | --- |
+| Recurring cadences | `FinanceCore/Recurring.swift` | Yearly charges from two occurrences, quarterly and twice-monthly schedules, `lapsedRecurring` (late or stopped) and `renewals`. |
+| Schedule watch | `FinanceIntelligence/ScheduleWatch.swift` | Late bills, stopped charges and renewals as `PossibleProblem`s for Review. |
+| Cash forecast | `FinanceIntelligence/Forecast.swift` | `CashForecaster`: a day-by-day balance range for 90 days, what-ifs (`WhatIf`) and `SafeToSpend`. |
+| Why spending changed | `FinanceCore/SpendingChange.swift` | Change by category and merchant, split into more purchases and higher prices. |
+| Suggested budgets | `FinanceCore/BudgetSuggestions.swift` | Limits from the median of whole months, and limits that most months miss. |
+| Debt payoff | `FinanceCore/Debt.swift` | `DebtPlanner`: payoff date and interest for minimums, avalanche and snowball; interest charged so far. |
+| Refund tracking | `FinanceIntelligence/Refunds.swift` | `RefundTracker`: expected refunds matched to credits, overdue ones for Review. |
+| Search by meaning | `FinanceIntelligence/MeaningSearch.swift` | Merchants ranked by words, a list of everyday ideas, then Apple's on-device sentence embedding. |
+| What is this charge? | `FinanceIntelligence/ChargeExplainer.swift` | A table of statement abbreviations and processors, then a model through the privacy gate, its answer checked in code. |
+| Monthly recap | `FinanceIntelligence/Recap.swift` | `MonthlyRecap`: figures and fixed neutral sentences. |
+| Receipts | `FinanceCore/Receipt.swift`, `FinanceIntegrations/ReceiptReader.swift` | Total, date and merchant read on the Mac, matched to a charge. |
+
+Still to do for these:
+
+What the person enters (debt terms, expected refunds, a receipt's figures, the cushion) and each model answer about a charge are saved as one document, `planning.records.v1`, in the encrypted ledger's `setting` table. It is cleared from memory on lock, and `Scripts/ForesightChecks.swift` checks that against a real encrypted ledger. Late bills, stopped charges, renewals and overdue refunds already show in Review, because they join `possibleProblems`.
+
+Still to do for these:
+
+- **Give the rest screens.** Today shows safe to spend, the forecast, one what-if (a purchase today) and the Review findings. Renewals, the month comparison and recap, budget suggestions, debt plans, refunds, search by meaning, charge explanations and receipts are still reachable only from `AppState`.
+- **Run the UI tests.** Recurring detection finds more schedules and Review lists more findings, so UI tests that count either need a run.
+- **Open models for charge explanations.** The sealed helper has no call for it, so Macs with 24 GB or more use Apple's on-device model for this one task.
+- **Try the models.** The charge explainer ran only against a scripted engine, and Apple's embedding hasn't been scored on real merchant names.
+- **Receipt images aren't kept.** Only the total, date and merchant read from one are saved with its transaction.
+
 The cloud providers need setup outside the code before they work in a signed build; the [guide](guide.md#intelligence) lists it.
 
 ### What changed from the plan while building
@@ -313,8 +345,7 @@ Apple's model varied between runs. Requests are shuffled with new random keys ea
 Items 1 to 3 should land before any engine ships.
 
 1. **Bank credentials into the encrypted ledger.**
-   - Today the SimpleFIN access URL, which contains the credentials, sits in the login Keychain with no access control on macOS (`KeychainVault.swift:96`).
-   - The ledger's encrypted `setting` table (`LedgerStore.swift:128`) can hold it. Sync only runs while the ledger is unlocked, so nothing is lost.
+   - **Done.** The SimpleFIN access URL, which contains the credentials, lives in the encrypted ledger (`AppState+Bank.swift`). A copy left in the login Keychain by an earlier release is moved there on the first unlock and deleted (`LegacyBankAccess`).
 2. **Wipe on lock.** `LedgerStore` keeps the key bytes for its whole life (`LedgerStore.swift:8`). On lock, Stashed should:
    - close the database and zero the key;
    - drop the learned categorizer;
@@ -331,12 +362,19 @@ Items 1 to 3 should land before any engine ships.
     - The categorizer has five expectations.
     - A lock check should confirm that no intelligence state survives locking.
 
+## Plaid with your own keys
+
+Stashed uses a private macOS service for new connections. It handles Hosted Link, token exchange, account reads, incremental updates and revocation. Developers enter their own client ID and matching secret in Stashed. The form clears on submission. Long-lived Plaid tokens and Item IDs stay inside the helper.
+
+The local helper runs on the same computer as the desktop client. Review this deployment with Plaid before live distribution under [Plaid’s API guidance](https://plaid.com/docs/api/). See the [security review](plaid-security.md) for account permissions, credential storage and outstanding checks.
+
 ## What Stashed won't do
 
 - **Send anything identifying.**
   - No statements, balances, accounts, dates, exact amounts, notes or people's names.
   - Cloud help is off until the person turns it on.
   - The local tier uses the network only to download a model.
+  - Bank sync is the person's own choice of provider. The built-in Plaid helper only requests transaction data and reads the linked accounts and balances.
 - **Expose transactions to Spotlight, Siri or Shortcuts.**
 - **Advise.** No investments, specific products, lenders or credit scores, and never the word "advisor".
 - **Move money or act alone.**
@@ -352,6 +390,16 @@ Items 1 to 3 should land before any engine ships.
 - **Larger and newer open models** on Stashed's test set. Debug builds run it with `Stashed -modelBenchmark <model id> apple`, removing any model they downloaded; results so far are under "Progress".
 
 ## Sources
+
+**Plaid, read December 7, 2026**
+- Developer Policy: https://plaid.com/developer-policy/
+- Developer Terms of Use (sandbox and development): https://plaid.com/legal/terms-of-use/
+- Pricing: https://plaid.com/pricing/
+- Billing and Trial plans: https://plaid.com/docs/account/billing/
+- Link overview: https://plaid.com/docs/link/
+- Hosted Link: https://plaid.com/docs/link/hosted-link/
+- OAuth guide: https://plaid.com/docs/link/oauth/
+- Link API: https://plaid.com/docs/api/link/
 
 **Engines**
 
