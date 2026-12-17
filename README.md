@@ -8,7 +8,7 @@ Built with SwiftUI and Swift Charts. Your ledger lives in an encrypted database 
 
 **Apple silicon** · **macOS 27+** · **Swift 6** · **[MIT license](LICENSE)**
 
-[Get started](#get-started) · [Explore the charts](#explore-the-charts) · [Privacy](#privacy-and-recovery) · [Build from source](#build-from-source) · [Contribute](CONTRIBUTING.md)
+[Watch the demo](https://sagardas.info/products/stashed/#video) · [Get started](#get-started) · [Explore the charts](#explore-the-charts) · [Privacy](#privacy-and-recovery) · [Build from source](#build-from-source) · [Contribute](CONTRIBUTING.md)
 
 ## Why did spending go up by $60?
 
