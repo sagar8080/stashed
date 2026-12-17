@@ -92,3 +92,45 @@ import FinanceCore
         #expect(PaydayForecaster.forecasts(snapshot: ledger(rows), bills: [], asOf: today, calendar: calendar).isEmpty)
     }
 }
+
+extension ProblemAndPaydayTests {
+    @Test func calendarPayrollKeepsAnUnmatchedOccurrenceAndClearsOnPosting() {
+        func date(_ year: Int, _ month: Int, _ day: Int) -> Date {
+            calendar.date(from: DateComponents(year: year, month: month, day: day))!
+        }
+        func postings(_ dates: [Date]) -> [LedgerTransaction] {
+            dates.enumerated().map { i, date in
+                LedgerTransaction(id: "\(i)", accountID: "chk", date: date, merchant: "Example Payroll",
+                                  amount: Decimal(250 + i), category: "Salary")
+            }
+        }
+        var dates = [date(2026, 10, 15), date(2026, 10, 30), date(2026, 11, 13), date(2026, 11, 30)]
+        let now = date(2026, 12, 16)
+        let missing = PaydayForecaster.missedPay(in: ledger(postings(dates)), asOf: now, calendar: calendar)
+        #expect(missing.map(\.day) == [date(2026, 12, 15)])
+        dates.append(date(2026, 12, 30))
+        #expect(PaydayForecaster.missedPay(in: ledger(postings(dates)), asOf: date(2027, 1, 2), calendar: calendar).first?.day == date(2026, 12, 15))
+        dates.append(date(2026, 12, 15))
+        #expect(PaydayForecaster.missedPay(in: ledger(postings(dates)), asOf: now, calendar: calendar).isEmpty)
+        let winter = postings([date(2023, 12, 15), date(2023, 12, 30), date(2024, 1, 15), date(2024, 1, 30), date(2024, 2, 15)])
+        #expect(PaydayForecaster.missedPay(in: ledger(winter), asOf: date(2024, 3, 1), calendar: calendar).first?.day == date(2024, 2, 29))
+        #expect(PaydayForecaster.missedPay(in: ledger(winter), asOf: date(2024, 3, 1), calendar: calendar,
+                                           holidays: [date(2024, 2, 29)]).isEmpty)
+    }
+
+    @Test func biweeklyPayUsesWeeks() {
+        let rows = [-57, -43, -29, -15].map { row(String($0), $0, "Example Payroll", 200, "Salary") }
+        let missing = PaydayForecaster.missedPay(in: ledger(rows), asOf: today, calendar: calendar)
+        #expect(missing.map(\.day) == [calendar.startOfDay(for: day(-1))])
+    }
+}
+
+extension ProblemAndPaydayTests {
+    @Test func reserveBankCalendarDistinguishesSaturdayAndSundayClosures() {
+        let days = PaydayForecaster.usBankHolidays(around: today, calendar: calendar)
+        #expect(days.contains(calendar.date(from: DateComponents(year: 2026, month: 5, day: 25))!))
+        #expect(days.contains(calendar.date(from: DateComponents(year: 2026, month: 11, day: 26))!))
+        #expect(!days.contains(calendar.date(from: DateComponents(year: 2026, month: 7, day: 3))!))
+        #expect(days.contains(calendar.date(from: DateComponents(year: 2027, month: 7, day: 5))!))
+    }
+}

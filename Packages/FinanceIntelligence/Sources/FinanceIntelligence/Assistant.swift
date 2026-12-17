@@ -4,8 +4,7 @@ import FoundationModels
 
 // MARK: Engines
 
-/// A model that answers questions by calling Stashed's tools. Only Claude is offered for
-/// this; Apple's on-device model can run it in debug builds to check the plumbing.
+/// A model that answers questions through the same local ledger tools.
 public protocol AssistantEngine: Sendable {
     var engine: Engine { get }
     func conversation(instructions: String, toolbox: AssistantToolbox) -> any AssistantConversation
@@ -65,7 +64,9 @@ public enum AssistantInstructions {
 
     Figures: every amount, count and percentage in a tool's reply has an id such as [F4]. Write that id in square brackets wherever the figure belongs and never write the figure itself, even rounded. The id stands for the whole figure, including its currency sign or percent sign. Stashed puts the exact figure in its place. Don't add, subtract or average figures yourself: use the compare tool for changes and the totals tool for averages. Each id means exactly what its line in the reply says, so a transaction count is never an amount or a date.
 
-    Filter only by what the question names, and leave every other filter empty. Each reply says what it covers; check it before you answer.
+    Follow-ups inherit the previous period, measure, accounts, categories, merchant IDs and exclusions unless the person changes them. Run tools again for each answer. Use excludedCategories for "without", "except" or "leave out". Keep other filters empty. Check the scope returned by the tool before answering.
+
+    Report incomplete coverage as recorded activity only. An unknown month is not zero. A negative spending total means refunds exceeded purchases. If a filter cannot be resolved, ask for clarification instead of dropping it. Spending excludes transfers and is net of refunds. Never combine different figures or calculate missing months.
 
     Months are written yyyy-MM. "Last month" is the previous calendar month and "this year" starts in January. Today's date is in the first message. The current month is still in progress, so say so when it matters.
 
@@ -116,6 +117,14 @@ public struct AssistantToolbox: Sendable {
         try await send(book.largest(filter, limit: limit))
     }
 
+    func localBalances() async throws -> Bool {
+        let reply = await book.reportedBalance()
+        guard reply.table != nil else { return false }
+        try Task.checkCancellation()
+        try await report(reply)
+        return true
+    }
+
     public func recurringCharges() async throws -> String {
         try await send(book.recurringCharges())
     }
@@ -163,6 +172,8 @@ struct TotalsTool: Tool {
         var to: String
         @Guide(description: "Category names or ids such as C2 to include. Empty for every category")
         var categories: [String]
+        @Guide(description: "Category names or IDs to exclude. Empty for no exclusions")
+        var excludedCategories: [String]
         @Guide(description: "Merchant ids such as M3 to include. Empty for every merchant")
         var merchants: [String]
         @Guide(description: "Account ids such as A1 to include. Empty for every account")
@@ -171,7 +182,8 @@ struct TotalsTool: Tool {
 
     @concurrent func call(arguments: Arguments) async throws -> String {
         try await toolbox.totals(AssistantFilter(measure: arguments.measure.measure, from: arguments.from, to: arguments.to,
-                                                 categories: arguments.categories, merchants: arguments.merchants, accounts: arguments.accounts),
+                                                 categories: arguments.categories, excludedCategories: arguments.excludedCategories,
+                                                 merchants: arguments.merchants, accounts: arguments.accounts),
                                  by: arguments.breakdown.breakdown)
     }
 }
@@ -200,6 +212,8 @@ struct CompareTool: Tool {
         var secondTo: String
         @Guide(description: "Category names or ids such as C2 to include. Empty for every category")
         var categories: [String]
+        @Guide(description: "Category names or IDs to exclude. Empty for no exclusions")
+        var excludedCategories: [String]
         @Guide(description: "Merchant ids such as M3 to include. Empty for every merchant")
         var merchants: [String]
         @Guide(description: "Account ids such as A1 to include. Empty for every account")
@@ -208,6 +222,7 @@ struct CompareTool: Tool {
 
     @concurrent func call(arguments: Arguments) async throws -> String {
         try await toolbox.compare(AssistantFilter(measure: arguments.measure.measure, categories: arguments.categories,
+                                                  excludedCategories: arguments.excludedCategories,
                                                   merchants: arguments.merchants, accounts: arguments.accounts),
                                   first: (arguments.firstFrom, arguments.firstTo), second: (arguments.secondFrom, arguments.secondTo),
                                   by: arguments.breakdown.breakdown)
@@ -248,13 +263,20 @@ struct LargestTool: Tool {
         var to: String
         @Guide(description: "Category names or ids such as C2 to include. Empty for every category")
         var categories: [String]
+        @Guide(description: "Category names or IDs to exclude. Empty for no exclusions")
+        var excludedCategories: [String]
+        @Guide(description: "Merchant IDs to include. Empty for every merchant")
+        var merchants: [String]
+        @Guide(description: "Account IDs to include. Empty for every account")
+        var accounts: [String]
         @Guide(description: "How many, from 1 to 10")
         var limit: Int
     }
 
     @concurrent func call(arguments: Arguments) async throws -> String {
         try await toolbox.largest(AssistantFilter(measure: arguments.measure.measure, from: arguments.from, to: arguments.to,
-                                                  categories: arguments.categories), limit: arguments.limit)
+                                                  categories: arguments.categories, excludedCategories: arguments.excludedCategories,
+                                                  merchants: arguments.merchants, accounts: arguments.accounts), limit: arguments.limit)
     }
 }
 
@@ -289,6 +311,21 @@ public struct AssistantRendering: Equatable, Sendable {
 }
 
 extension AssistantSlots {
+    /// Only a checked response referring to fresh evidence can complete a model
+    /// turn. Unknown IDs and unverified amounts invalidate the entire answer.
+    public func validates(_ raw: String, since factCount: Int = 0) -> Bool {
+        guard factCount >= 0, factCount < facts.count, raw.utf8.count <= 16_384 else { return false }
+        // The streaming renderer tolerates a single small list count. A final
+        // model answer must source every number except a calendar year.
+        let prose = raw.replacing(/\[[FMCA][1-9][0-9]{0,8}\]/, with: " ")
+        for token in prose.matches(of: /\d+/) {
+            guard token.output.count == 4, token.output.hasPrefix("19") || token.output.hasPrefix("20") else { return false }
+        }
+        var used = [Int]()
+        guard render(sentence: raw, currency: "USD", used: &used) != nil else { return false }
+        return used.contains { $0 > factCount }
+    }
+
     /// Renders an answer. While it is still being written (`isComplete` false), an unfinished
     /// last sentence shows only if it holds no unchecked figure, and a half-written id is hidden.
     public func render(_ raw: String, currency: String, isComplete: Bool) -> AssistantRendering {
@@ -300,10 +337,12 @@ extension AssistantSlots {
         let sentences = Self.sentences(in: text)
         for (offset, sentence) in sentences.enumerated() {
             let finished = isComplete || offset < sentences.count - 1
-            guard let rendered = render(sentence: sentence, currency: currency, used: &used) else {
+            var accepted = used
+            guard let rendered = render(sentence: sentence, currency: currency, used: &accepted) else {
                 if finished { removed = true }
                 continue
             }
+            used = accepted
             output += rendered
         }
         let figures = used.map { index in
@@ -314,7 +353,7 @@ extension AssistantSlots {
 
     /// One sentence with its ids replaced, or nil if it holds an unchecked figure or an unknown id.
     private func render(sentence: String, currency: String, used: inout [Int]) -> String? {
-        let pattern = /\[([FMCA])(\d{1,4})\]/
+        let pattern = /\[([FMCA])([1-9][0-9]{0,8})\]/
         var output = ""
         var rest = Substring(sentence)
         while let match = rest.firstMatch(of: pattern) {
@@ -322,12 +361,28 @@ extension AssistantSlots {
             guard Self.hasNoFigures(before), let index = Int(match.output.2), index > 0 else { return nil }
             var prefix = String(before)
             var after = rest[match.range.upperBound...]
+            let trimmed = prefix.trimmingCharacters(in: .whitespacesAndNewlines)
+            let signed = trimmed.last.map { "+-−".contains($0) } ?? false
+            if signed || after.first?.isNumber == true || prefix.last?.isNumber == true { return nil }
             switch match.output.1 {
             case "F":
                 guard index <= facts.count else { return nil }
                 let fact = facts[index - 1]
-                if case .money = fact.value, let last = prefix.last, "$€£¥".contains(last) { prefix.removeLast() }
-                if case .percent = fact.value, after.first == "%" { after = after.dropFirst() }
+                if trimmed.unicodeScalars.last?.properties.generalCategory == .currencySymbol {
+                    guard case .money = fact.value else { return nil }
+                    while prefix.last?.isWhitespace == true { prefix.removeLast() }
+                    prefix.removeLast()
+                    if let sign = prefix.trimmingCharacters(in: .whitespacesAndNewlines).last, "+-−".contains(sign) { return nil }
+                }
+                if case .count = fact.value,
+                   trimmed.range(of: #"\b(?:spent|earned|paid|cost|saved|total was|income was|spending was)$"#,
+                                 options: [.regularExpression, .caseInsensitive]) != nil {
+                    return nil
+                }
+                if after.first == "%" {
+                    guard case .percent = fact.value else { return nil }
+                    after = after.dropFirst()
+                }
                 if !used.contains(index) { used.append(index) }
                 output += prefix + Self.format(fact.value, currency: currency)
             case "M":
@@ -349,12 +404,19 @@ extension AssistantSlots {
     /// True when the text holds no number except a year or a single digit that isn't money or
     /// a percentage ("3 categories" is fine; "$4" and "40" are not).
     static func hasNoFigures(_ text: Substring) -> Bool {
+        guard !text.contains("["), !text.contains("]") else { return false }
         for match in text.matches(of: /\d+(?:[.,]\d+)*/) {
             let digits = match.output
+            let before = text[..<match.range.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+            let after = text[match.range.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+            if before.unicodeScalars.last?.properties.generalCategory == .currencySymbol ||
+                after.unicodeScalars.first?.properties.generalCategory == .currencySymbol || after.first == "%" { return false }
+            if before.range(of: #"\b(?:USD|EUR|GBP|JPY|CAD|AUD|INR)$"#, options: [.regularExpression, .caseInsensitive]) != nil ||
+                after.range(of: #"^(?:USD|EUR|GBP|JPY|CAD|AUD|INR|dollars?|euros?|pounds?|cents?|percent)\b"#,
+                            options: [.regularExpression, .caseInsensitive]) != nil { return false }
             if digits.count == 4, digits.hasPrefix("19") || digits.hasPrefix("20") { continue }
-            let before = text[..<match.range.lowerBound].last
-            let after = text[match.range.upperBound...].first
-            if digits.count == 1, !(before.map { "$€£¥".contains($0) } ?? false), after != "%" { continue }
+            if digits.count == 1, text[..<match.range.lowerBound].last?.isLetter != true,
+               text[match.range.upperBound...].first?.isLetter != true { continue }
             return false
         }
         return true

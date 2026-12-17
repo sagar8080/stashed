@@ -10,6 +10,24 @@ import FoundationModels
 /// is why only Claude is offered for this.
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["STASHED_LIVE_MODEL"] == "1"))
 struct LiveAssistantTests {
+    @Test func purchaseFallbackRunsOnDevice() async throws {
+        try #require(SystemLanguageModel.default.isAvailable)
+        let engine = FoundationModelsCategorizer(model: SystemLanguageModel.default, engine: .appleOnDevice, batchSize: 8)
+        let request = PrivacyGate.prepare([
+            .init(merchant: "Fictional Valley Dental Clinic", amount: -40),
+            .init(merchant: "Fictional Town Coffee Shop", amount: -10),
+            .init(merchant: "Payment Thank You", amount: 50)
+        ], categories: LocalSpendingCategory.allowed, destination: .mac)
+        #expect(request.request.items.count == 2)
+        let results = try await ModelCategorization.run(request, with: engine)
+        #expect(!results.isEmpty)
+        #expect(results.values.allSatisfy { !$0.engine.isCloud && LocalSpendingCategory.allowed.contains($0.category) })
+        // A model may abstain. Flag any confident answer outside the intended group.
+        for (merchant, result) in results where result.confidence == .high {
+            #expect(CategoryCatalog.group(of: result.category) == (merchant.contains("dental") ? "Health" : "Food"))
+        }
+    }
+
     @Test func toolsRunThroughARealSession() async throws {
         try #require(SystemLanguageModel.default.isAvailable, "Apple's on-device model is unavailable")
         let fixture = AssistantTests()

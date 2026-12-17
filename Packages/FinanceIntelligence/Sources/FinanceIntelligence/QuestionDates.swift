@@ -19,8 +19,12 @@ public enum QuestionDates {
 
         // From one month to another: "from September to November", "between May and July 2026".
         if let match = first(#" (?:from|between) (\#(monthPattern))(?: (\d{4}))? (?:to|and|through|until|till) (\#(monthPattern))(?: (\d{4}))? "#, in: text),
-           let first = month(match[1], year: match[2], today: today, calendar: calendar),
+           var first = month(match[1], year: match[2], today: today, calendar: calendar),
            var last = month(match[3], year: match[4], today: today, calendar: calendar) {
+            // A year given once, at the end, is the year of both months; the range then runs up to it.
+            if match[2] == nil, match[4] != nil, let named = month(match[1], year: match[4], today: today, calendar: calendar) {
+                first = named > last ? calendar.date(byAdding: .year, value: -1, to: named)! : named
+            }
             if last < first, match[4] == nil { last = calendar.date(byAdding: .year, value: 1, to: last)! }
             if last >= first { return Range(start: first, end: calendar.date(byAdding: .month, value: 1, to: last)) }
         }
@@ -35,6 +39,28 @@ public enum QuestionDates {
         }
         if text.contains(" this year ") || text.contains(" year to date ") || text.contains(" ytd ") {
             return Range(start: thisYear, end: tomorrow)
+        }
+        // Days and weeks, and a count of them: worked out here, since a model's date arithmetic is not trusted.
+        let startOfToday = calendar.startOfDay(for: today)
+        if text.contains(" yesterday ") {
+            return Range(start: calendar.date(byAdding: .day, value: -1, to: startOfToday)!, end: startOfToday)
+        }
+        if text.contains(" today ") { return Range(start: startOfToday, end: tomorrow) }
+        if let week = calendar.dateInterval(of: .weekOfYear, for: today)?.start {
+            if text.contains(" last week ") || text.contains(" previous week ") {
+                return Range(start: calendar.date(byAdding: .day, value: -7, to: week)!, end: week)
+            }
+            if text.contains(" this week ") { return Range(start: week, end: tomorrow) }
+        }
+        // "The last 3 months" is the three months up to today, and the answer names both days.
+        if let match = first(#" (?:last|past) (\d{1,3}) (day|week|month|year)s? "#, in: text), let count = match[1].flatMap({ Int($0) }), count > 0 {
+            let unit: Calendar.Component = match[2] == "day" ? .day : match[2] == "week" ? .weekOfYear : match[2] == "month" ? .month : .year
+            if let start = calendar.date(byAdding: unit, value: -count, to: tomorrow) { return Range(start: start, end: tomorrow) }
+        }
+        // A whole year: "in 2025".
+        if let match = first(#" (?:in|during|for|of|over) (\d{4}) "#, in: text), let year = match[1].flatMap({ Int($0) }), (1900...2200).contains(year),
+           let start = calendar.date(from: DateComponents(year: year, month: 1, day: 1)) {
+            return Range(start: start, end: min(calendar.date(byAdding: .year, value: 1, to: start)!, max(tomorrow, start)))
         }
         // Since a month: "since September", "since March 2025".
         if let match = first(#" since (\#(monthPattern))(?: (\d{4}))? "#, in: text),

@@ -10,6 +10,7 @@ public enum Engine: Codable, Equatable, Hashable, Sendable {
     case privateCloudCompute
     /// Claude, from Anthropic.
     case claude
+    case openAI
     /// An open model running in Stashed's sealed helper on this Mac.
     case local(name: String)
 
@@ -18,6 +19,7 @@ public enum Engine: Codable, Equatable, Hashable, Sendable {
         case .appleOnDevice: "Apple’s on-device model"
         case .privateCloudCompute: "Apple Private Cloud Compute"
         case .claude: "Claude, from Anthropic"
+        case .openAI: "ChatGPT"
         case .local(let name): name + " on this Mac"
         }
     }
@@ -25,7 +27,7 @@ public enum Engine: Codable, Equatable, Hashable, Sendable {
     /// True when the request leaves the Mac, so it must pass consent and be logged.
     public var isCloud: Bool {
         switch self {
-        case .privateCloudCompute, .claude: true
+        case .privateCloudCompute, .claude, .openAI: true
         case .appleOnDevice, .local: false
         }
     }

@@ -6,6 +6,8 @@ import FinanceCore
 public struct PossibleProblem: Identifiable, Equatable, Sendable {
     public enum Kind: String, Codable, Sendable {
         case duplicate, trialEnded, unusualCharge, fees
+        /// From `ScheduleWatch` and `RefundTracker`.
+        case billLate, chargeStopped, renewalDue, refundOverdue
     }
 
     /// Stable while the evidence is the same, so a "Not a problem" decision sticks.
@@ -15,10 +17,13 @@ public struct PossibleProblem: Identifiable, Equatable, Sendable {
     public let detail: String
     /// Newest first.
     public let evidence: [LedgerTransaction]
+    /// For a finding about a recurring charge, its `RecurringPayment.id`.
+    public let recurringID: String?
 
     public var date: Date { evidence.first?.date ?? .distantPast }
 
-    init(id: String, kind: Kind, title: String, detail: String, evidence: [LedgerTransaction]) {
+    init(id: String, kind: Kind, title: String, detail: String, evidence: [LedgerTransaction], recurringID: String? = nil) {
+        self.recurringID = recurringID
         self.id = id
         self.kind = kind
         self.title = title
@@ -35,7 +40,7 @@ public enum ProblemFinder {
         let currencies = Dictionary(snapshot.accounts.map { ($0.id, $0.currency.uppercased()) }, uniquingKeysWith: { first, _ in first })
         let names = Dictionary(snapshot.accounts.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         let rows = snapshot.transactions.filter {
-            !$0.isPending && $0.transferPeer == nil && !SpendingCategory.isTransfer($0.category) && $0.date <= asOf
+            !$0.isPending && $0.transferPeer == nil && $0.contributesToEarningsOrSpending && $0.date <= asOf
         }
         let start = calendar.date(byAdding: .day, value: -days, to: calendar.startOfDay(for: asOf)) ?? asOf
         let context = Context(rows: rows, start: start, calendar: calendar, currencies: currencies, accountNames: names,
@@ -68,7 +73,7 @@ public enum ProblemFinder {
         }
 
         func isRecurring(_ row: LedgerTransaction) -> Bool {
-            recurring.contains(Series(accountID: row.accountID, merchantKey: MerchantName.key(row.merchant)))
+            recurring.contains(Series(accountID: row.accountID, merchantKey: row.merchantMatchKey))
         }
     }
 
@@ -86,9 +91,9 @@ public enum ProblemFinder {
             let amount: Decimal
         }
         let outflows = context.rows.filter { $0.amount < 0 && $0.splitParentID == nil }
-        let byCharge = Dictionary(grouping: outflows) { Charge(accountID: $0.accountID, merchantKey: MerchantName.key($0.merchant), amount: $0.amount) }
+        let byCharge = Dictionary(grouping: outflows) { Charge(accountID: $0.accountID, merchantKey: $0.merchantMatchKey, amount: $0.amount) }
         let refunds = Dictionary(grouping: context.rows.filter { $0.amount > 0 }) {
-            Charge(accountID: $0.accountID, merchantKey: MerchantName.key($0.merchant), amount: -$0.amount)
+            Charge(accountID: $0.accountID, merchantKey: $0.merchantMatchKey, amount: -$0.amount)
         }
         var found: [PossibleProblem] = []
         for (charge, group) in byCharge where group.count >= 2 {
@@ -96,18 +101,27 @@ public enum ProblemFinder {
             let distinctDays = Set(group.map { context.calendar.startOfDay(for: $0.date) })
             guard distinctDays.count < 4 else { continue }
             let sorted = group.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
-            for (earlier, later) in zip(sorted, sorted.dropFirst()) where later.date >= context.start {
-                let gap = context.days(from: earlier.date, to: later.date)
-                guard gap <= 2 else { continue }
-                let refunded = refunds[charge]?.contains { $0.date >= earlier.date && context.days(from: later.date, to: $0.date) <= 30 } ?? false
-                guard !refunded else { continue }
+            // Charges within two days of the one before are one run: three identical charges are one
+            // finding about three charges, not two findings about two.
+            var runs: [[LedgerTransaction]] = []
+            for row in sorted {
+                if let last = runs.last?.last, context.days(from: last.date, to: row.date) <= 2 { runs[runs.count - 1].append(row) }
+                else { runs.append([row]) }
+            }
+            for run in runs where run.count >= 2 {
+                guard let earlier = run.first, let later = run.last, later.date >= context.start else { continue }
+                let refunded = refunds[charge]?.filter { $0.date >= earlier.date && context.days(from: later.date, to: $0.date) <= 30 }.count ?? 0
+                // Each refund answers one of the extra charges.
+                guard refunded < run.count - 1 else { continue }
                 let name = MerchantName.display(later.merchant)
                 let account = context.accountNames[later.accountID] ?? "one account"
-                let when = gap == 0 ? "on the same day" : gap == 1 ? "a day apart" : "two days apart"
+                let gap = context.days(from: earlier.date, to: later.date)
+                let when = gap == 0 ? "on the same day" : gap == 1 ? "a day apart" : "within \(gap) days"
+                let count = run.count == 2 ? "Two" : run.count == 3 ? "Three" : "\(run.count)"
                 found.append(PossibleProblem(
-                    id: "duplicate|" + rowID(earlier) + "|" + rowID(later), kind: .duplicate, title: "Possible duplicate charge",
-                    detail: "Two charges of \(context.money(-charge.amount, later)) from \(name) on \(account), \(when). If you paid once, the bank may have charged twice.",
-                    evidence: [earlier, later]))
+                    id: "duplicate|" + run.map(rowID).joined(separator: "|"), kind: .duplicate, title: "Possible duplicate charge",
+                    detail: "\(count) charges of \(context.money(-charge.amount, later)) from \(name) on \(account), \(when). If you paid once, the bank may have charged \(run.count == 2 ? "twice" : "more than once").",
+                    evidence: run))
             }
         }
         return found
@@ -119,7 +133,7 @@ public enum ProblemFinder {
     /// that account 7 to 31 days later.
     static func trials(_ context: Context) -> [PossibleProblem] {
         let outflows = context.rows.filter { $0.amount <= 0 && $0.splitParentID == nil }
-        let bySeries = Dictionary(grouping: outflows) { Series(accountID: $0.accountID, merchantKey: MerchantName.key($0.merchant)) }
+        let bySeries = Dictionary(grouping: outflows) { Series(accountID: $0.accountID, merchantKey: $0.merchantMatchKey) }
         var found: [PossibleProblem] = []
         for (_, group) in bySeries {
             let sorted = group.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
@@ -148,7 +162,7 @@ public enum ProblemFinder {
         var byCategory: [String: [Decimal]] = [:]
         var found: [PossibleProblem] = []
         for row in outflows {
-            let merchant = MerchantName.key(row.merchant)
+            let merchant = row.merchantMatchKey
             let category = SpendingCategory.key(row.category) + "|" + (context.currencies[row.accountID] ?? "")
             let earlier = byCategory[category, default: []]
             defer {
@@ -183,8 +197,11 @@ public enum ProblemFinder {
 
     /// Fees and interest charged each month, one finding per month and currency.
     static func fees(_ context: Context) -> [PossibleProblem] {
+        // From the first of the month the window opens in, so a month is never reported in part; and fees
+        // given back come off, so a waived fee is not reported as one to ask about.
+        let opening = context.calendar.dateInterval(of: .month, for: context.start)?.start ?? context.start
         let charges = context.rows.filter { row in
-            row.amount < 0 && row.date >= context.start &&
+            row.amount != 0 && row.date >= opening &&
                 (feeCategories.contains(SpendingCategory.key(row.category)) ||
                  row.merchant.uppercased().range(of: feePattern, options: .regularExpression) != nil)
         }
@@ -193,13 +210,16 @@ public enum ProblemFinder {
             return String(format: "%04d-%02d", month.year ?? 0, month.month ?? 0) + "|" + (context.currencies[row.accountID] ?? "")
         }
         return byMonth.compactMap { key, rows in
-            guard let newest = rows.max(by: { $0.date < $1.date }) else { return nil }
+            let debits = rows.filter { $0.amount < 0 }
+            guard let newest = debits.max(by: { $0.date < $1.date }) else { return nil }
             let total = rows.reduce(Decimal.zero) { $0 - $1.amount }
+            guard total > 0 else { return nil }
+            let back = rows.filter { $0.amount > 0 }.reduce(Decimal.zero) { $0 + $1.amount }
             let month = newest.date.formatted(.dateTime.month(.wide))
-            let count = rows.count == 1 ? "1 charge" : "\(rows.count) charges"
+            let count = debits.count == 1 ? "1 charge" : "\(debits.count) charges"
             // The count is part of the ID, so a new fee in a month already looked at shows again.
-            return PossibleProblem(id: "fees|\(key)|\(rows.count)", kind: .fees, title: "Fees and interest in \(month)",
-                                   detail: "\(context.money(total, newest)) across \(count). Banks sometimes waive a fee when asked.",
+            return PossibleProblem(id: "fees|\(key)|\(debits.count)", kind: .fees, title: "Fees and interest in \(month)",
+                                   detail: "\(context.money(total, newest)) across \(count)\(back > 0 ? ", after \(context.money(back, newest)) given back" : ""). Banks sometimes waive a fee when asked.",
                                    evidence: rows)
         }
     }

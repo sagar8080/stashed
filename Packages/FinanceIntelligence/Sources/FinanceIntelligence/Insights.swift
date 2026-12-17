@@ -33,10 +33,12 @@ public struct FinancialContext: Sendable {
     public let availableCards: [RewardCard]
 
     public init(snapshot: LedgerSnapshot, currency: String = "USD", asOf: Date = .now,
-                calendar: Calendar = .current, goals: [SavingsGoal] = [], cards: [String: RewardCard] = [:], availableCards: [RewardCard] = []) {
+                calendar: Calendar = .current, goals: [SavingsGoal] = [], cards: [String: RewardCard] = [:], availableCards: [RewardCard] = [],
+                notRecurring: Set<String> = []) {
         self.analytics = LedgerAnalytics(snapshot: snapshot, currency: currency, calendar: calendar)
         self.asOf = asOf
-        self.recurring = analytics.recurring(asOf: asOf)
+        // Charges the person has said are not recurring stay out of every finding, as they do on Recurring.
+        self.recurring = analytics.recurring(asOf: asOf).filter { !notRecurring.contains($0.id) }
         self.goals = goals
         let accountIDs = Set(snapshot.accounts.filter { $0.currency.caseInsensitiveCompare(currency) == .orderedSame }.map(\.id))
         self.cards = cards.filter { accountIDs.contains($0.key) }
@@ -49,7 +51,7 @@ public struct FinancialContext: Sendable {
         return payments.flatMap { payment in
             rows.filter {
                 $0.accountID == payment.accountID && $0.amount < 0 &&
-                MerchantName.key($0.merchant) == payment.merchantKey
+                $0.merchantMatchKey == payment.merchantKey
             }.sorted { $0.date > $1.date }.prefix(3)
         }
     }
@@ -66,7 +68,7 @@ public struct FinancialContext: Sendable {
     func postedTransactions(since date: Date) -> [LedgerTransaction] {
         let ids = Set(analytics.snapshot.accounts.filter { $0.currency.uppercased() == analytics.currency }.map(\.id))
         return analytics.snapshot.transactions.filter {
-            ids.contains($0.accountID) && !$0.isPending && $0.date >= date && $0.date <= asOf && !SpendingCategory.isTransfer($0.category)
+            ids.contains($0.accountID) && !$0.isPending && $0.date >= date && $0.date <= asOf && $0.contributesToEarningsOrSpending
         }
     }
 }
@@ -127,8 +129,12 @@ public struct BillIncreaseRule: FinancialInsightRule {
     public let id = "bills.increase"
     public init() {}
 
+    // These descriptors identify the billing platform. Two charges may be for different services.
+    private static let sharedBilling: Set<String> = ["apple.com", "itunes.com", "apple", "apple services", "apl", "apl itunes"]
+
     public func evaluate(context: FinancialContext) async throws -> [FinancialInsight] {
         context.recurring.compactMap { payment in
+            guard payment.merchant != LedgerOverlay.privateLabel, !Self.sharedBilling.contains(payment.merchantKey) else { return nil }
             let change = payment.amount - payment.previousAmount
             guard change >= 1, change >= payment.previousAmount / 20 else { return nil }
             return FinancialInsight(id: id + "." + payment.id, title: "\(payment.merchantName) charged more",
@@ -143,8 +149,7 @@ public struct OverspendingRule: FinancialInsightRule {
 
     public func evaluate(context: FinancialContext) async throws -> [FinancialInsight] {
         let analytics = context.analytics
-        let previous = (1...3).compactMap { analytics.calendar.date(byAdding: .month, value: -$0, to: context.asOf) }
-            .map { analytics.month(containing: $0) }
+        let previous = analytics.wholeMonths(before: context.asOf, count: 3)
         guard previous.count == 3 else { return [] }
         let current = analytics.cashFlow(containing: context.asOf, through: context.asOf)
         return current.breakdown(for: "Spent").compactMap { category in
@@ -153,7 +158,7 @@ public struct OverspendingRule: FinancialInsightRule {
             let average = amounts.reduce(0, +) / 3
             guard category.amount > average * 5 / 4, category.amount - average >= 50 else { return nil }
             return FinancialInsight(id: id + "." + category.category, title: "\(category.category) is above its usual level",
-                                    detail: "This month's \(context.money(category.amount)) exceeds the prior three-month average of \(context.money(average)).",
+                                    detail: "\(context.asOf.formatted(.dateTime.month(.wide)))'s \(context.money(category.amount)) exceeds the prior three-month average of \(context.money(average)).",
                                     evidence: analytics.budgetActivity(category: category.category, month: context.asOf, through: context.asOf).rows)
         }
     }

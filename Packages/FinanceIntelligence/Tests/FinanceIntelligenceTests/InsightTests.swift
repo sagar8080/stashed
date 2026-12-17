@@ -44,6 +44,25 @@ import FinanceIntelligence
     #expect(results.filter { $0.id.hasPrefix("subscriptions.duplicate.") }.count == 1)
 }
 
+@Test func sharedAppleBillingDoesNotImplyAServicePriceIncrease() async throws {
+    let cal = Calendar.current
+    let ref = cal.date(from: DateComponents(year: 2026, month: 4, day: 1))!
+    var ledger = LedgerSnapshot(accounts: [.init(id: "a", name: "A", institution: "Test", kind: .checking,
+                                                 currency: "USD", balance: 500, asOf: ref)])
+    for month in 1...3 {
+        let day = cal.date(from: DateComponents(year: 2026, month: month, day: 10))!
+        for merchant in ["APPLE.COM/BILL 866-712-7753 CA", "Apple TV+"] {
+            ledger.transactions.append(.init(id: merchant + String(month), accountID: "a", date: day, merchant: merchant,
+                                              amount: month == 3 ? -12 : -10, category: "Subscriptions"))
+        }
+    }
+    let context = FinancialContext(snapshot: ledger, asOf: ref)
+    #expect(context.recurring.count == 2)
+    let findings = try await BillIncreaseRule().evaluate(context: context)
+    #expect(findings.count == 1)
+    #expect(findings.first?.evidence.map(\.merchant) == Array(repeating: "Apple TV+", count: 3))
+}
+
 @Test func cardRulesRequireMappedPostedPurchasesAndYearOfActivity() async throws {
     let cal = Calendar.current
     let ref = cal.date(from: DateComponents(year: 2026, month: 5, day: 10))!
@@ -78,6 +97,10 @@ import FinanceIntelligence
         ledger.transactions.append(.init(id: String(month), accountID: "a", date: day, merchant: "Store", amount: month == 5 ? -120 : -40, category: month == 5 ? "Shopping" : "shopping"))
     }
     #expect(try await OverspendingRule().evaluate(context: .init(snapshot: ledger, asOf: ref)).count == 1)
+    ledger.transactions[0].date = cal.date(from: DateComponents(year: 2026, month: 2, day: 16))!
+    ledger.transactions.append(.init(id: "early", accountID: "a", date: cal.date(from: DateComponents(year: 2026, month: 2, day: 1))!,
+                                     merchant: "Transfer", amount: -100, category: "Transfer"))
+    #expect(try await OverspendingRule().evaluate(context: .init(snapshot: ledger, asOf: ref)).isEmpty)
     ledger.transactions.removeFirst()
     #expect(try await OverspendingRule().evaluate(context: .init(snapshot: ledger, asOf: ref)).isEmpty)
 }

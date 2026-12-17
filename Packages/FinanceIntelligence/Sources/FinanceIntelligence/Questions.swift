@@ -302,7 +302,7 @@ public struct LedgerQuestion: Codable, Equatable, Sendable {
         return values.filter { seen.insert($0.lowercased()).inserted }
     }
 
-    static func day(_ text: String, calendar: Calendar) -> Date? {
+    public static func day(_ text: String, calendar: Calendar) -> Date? {
         let parts = text.trimmingCharacters(in: .whitespaces).split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3, (1900...2200).contains(parts[0]), (1...12).contains(parts[1]), (1...31).contains(parts[2]),
               let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])),
@@ -327,10 +327,12 @@ public struct LedgerQuestion: Codable, Equatable, Sendable {
     /// The search behind the question. Merchant words widen it (any word matches), so each runs as its own query.
     func queries(currencyAccounts: Set<String>) -> [LedgerQuery] {
         let accounts = accountIDs.isEmpty ? currencyAccounts : Set(accountIDs).intersection(currencyAccounts)
+        // An empty account set means "any account" to a query, so a scope that matches no account must stop here.
+        guard !accounts.isEmpty else { return [] }
+        // Spending takes refunds too, so the total is net, as it is everywhere else in the app.
         let direction: CategoryRule.Direction? = switch intent {
-        case .spending: .outflow
         case .income: .inflow
-        case .count, .list, .largest: nil
+        case .spending, .count, .list, .largest: nil
         }
         let base = LedgerQuery(accountIDs: accounts, categories: Set(categories), start: start, end: end,
                                minimum: minimum, maximum: maximum, direction: direction, includesPending: false)
@@ -362,17 +364,21 @@ public enum LedgerAnswering {
     /// Runs a question against the ledger, in one currency, leaving out transfers between the
     /// person's own accounts unless the question names the Transfer category.
     public static func answer(_ question: LedgerQuestion, in snapshot: LedgerSnapshot, currency: String,
-                              calendar: Calendar = .current) -> LedgerAnswer {
+                              asOf: Date = .now, calendar: Calendar = .current) -> LedgerAnswer {
         let accounts = snapshot.accounts.filter { $0.currency.caseInsensitiveCompare(currency) == .orderedSame }
         let names = Dictionary(accounts.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         let wantsTransfers = question.categories.contains { SpendingCategory.isTransfer($0) }
         var seen = Set<String>()
         var rows: [LedgerTransaction] = []
         for query in question.queries(currencyAccounts: Set(accounts.map(\.id))) {
-            for row in query.results(in: snapshot) where wantsTransfers || (row.transferPeer == nil && !SpendingCategory.isTransfer(row.category)) {
+            for row in query.results(in: snapshot) where wantsTransfers || (row.transferPeer == nil && row.contributesToEarningsOrSpending) {
                 if seen.insert("\(row.accountID.utf8.count):\(row.accountID)\(row.id)").inserted { rows.append(row) }
             }
         }
+        // The same line between income and spending as the monthly totals: a refund is not money earned,
+        // and it comes off what was spent.
+        if question.intent == .income { rows = rows.filter { CashTotals.isIncome($0) } }
+        if question.intent == .spending { rows = rows.filter { !CashTotals.isIncome($0) } }
         if question.intent == .largest {
             // The same split as the assistant's largest tool: purchases, or payments in.
             rows = rows.filter { question.ranksMoneyIn ? CashTotals.isIncome($0) && $0.amount > 0 : !CashTotals.isIncome($0) && $0.amount < 0 }
@@ -383,34 +389,46 @@ public enum LedgerAnswering {
         let outflow = question.intent == .spending || (question.intent == .largest && !question.ranksMoneyIn)
         let size: (LedgerTransaction) -> Decimal = { outflow ? -$0.amount : $0.amount }
         let total = rows.reduce(Decimal.zero) { $0 + size($1) }
-        let groups = group(rows, by: question.grouping, size: size, calendar: calendar)
-        let sentence = describe(question, rows: rows, total: total, currency: currency, accountNames: names, calendar: calendar)
+        // A period that runs past today is only known up to today.
+        let underWay = question.end.map { $0 > asOf } ?? true
+        let groups = group(rows, by: question.grouping, size: size, calendar: calendar, soFar: underWay ? asOf : nil)
+        let sentence = describe(question, rows: rows, total: total, currency: currency, accountNames: names, asOf: asOf, calendar: calendar)
         return LedgerAnswer(sentence: sentence, rows: rows, groups: groups, total: total)
     }
 
     static func group(_ rows: [LedgerTransaction], by grouping: LedgerQuestion.Grouping, size: (LedgerTransaction) -> Decimal,
-                      calendar: Calendar) -> [LedgerAnswer.Group] {
+                      calendar: Calendar, soFar: Date? = nil) -> [LedgerAnswer.Group] {
         guard grouping != .none else { return [] }
         var order: [String] = []
         var totals: [String: (Decimal, Int)] = [:]
+        var newest: [String: Date] = [:]
+        var spellings: [String: String] = [:]
         for row in rows {
+            let key = SpendingCategory.key(row.category)
+            if spellings[key] == nil { spellings[key] = row.category.trimmingCharacters(in: .whitespaces) }
             let name: String = switch grouping {
+            // The month still under way is part of a month, and is named as one beside whole months.
             case .month: row.date.formatted(.dateTime.month(.wide).year())
-            case .category: row.category
+                + (soFar.map { calendar.isDate($0, equalTo: row.date, toGranularity: .month) } == true ? ", so far" : "")
+            // "Dining" and "dining" are one category, under the first spelling seen.
+            case .category: spellings[SpendingCategory.key(row.category), default: row.category.trimmingCharacters(in: .whitespaces)]
             case .merchant: MerchantName.display(row.merchant)
             case .none: ""
             }
             if totals[name] == nil { order.append(name) }
+            newest[name] = max(newest[name] ?? row.date, row.date)
             totals[name, default: (0, 0)].0 += size(row)
             totals[name, default: (0, 0)].1 += 1
         }
         let groups = order.map { LedgerAnswer.Group(name: $0, total: totals[$0]!.0, count: totals[$0]!.1) }
-        return grouping == .month ? groups : groups.sorted { ($0.total, $1.name) > ($1.total, $0.name) }
+        // Months run newest first whatever order the rows came in.
+        if grouping == .month { return groups.sorted { (newest[$0.name] ?? .distantPast) > (newest[$1.name] ?? .distantPast) } }
+        return groups.sorted { ($0.total, $1.name) > ($1.total, $0.name) }
     }
 
     /// One sentence from a template, in neutral words, with every figure computed above.
     static func describe(_ question: LedgerQuestion, rows: [LedgerTransaction], total: Decimal, currency: String,
-                         accountNames: [String: String], calendar: Calendar) -> String {
+                         accountNames: [String: String], asOf: Date = .distantFuture, calendar: Calendar) -> String {
         let money = { (value: Decimal) in value.formatted(.currency(code: currency)) }
         var scope = ""
         if !question.categories.isEmpty { scope += " in " + list(question.categories) }
@@ -420,10 +438,13 @@ public enum LedgerAnswering {
         if let minimum = question.minimum, let maximum = question.maximum { scope += " between \(money(minimum)) and \(money(maximum))" }
         else if let minimum = question.minimum { scope += " of \(money(minimum)) or more" }
         else if let maximum = question.maximum { scope += " of \(money(maximum)) or less" }
-        scope += period(question, calendar: calendar)
+        scope += period(question, asOf: asOf, calendar: calendar)
         let count = rows.count == 1 ? "1 transaction" : "\(rows.count.formatted()) transactions"
         switch question.intent {
-        case .spending: return rows.isEmpty ? "No spending found\(scope)." : "You spent \(money(total))\(scope), across \(count)."
+        case .spending:
+            if rows.isEmpty { return "No spending found\(scope)." }
+            let refunds = rows.filter { $0.amount > 0 }.reduce(Decimal.zero) { $0 + $1.amount }
+            return "You spent \(money(total))\(scope), across \(count)." + (refunds > 0 ? " That is after \(money(refunds)) in refunds." : "")
         case .income: return rows.isEmpty ? "No money in found\(scope)." : "You received \(money(total))\(scope), across \(count)."
         case .count: return "\(count.prefix(1).uppercased() + count.dropFirst())\(scope)."
         case .list: return rows.isEmpty ? "No transactions found\(scope)." : "\(count.prefix(1).uppercased() + count.dropFirst())\(scope)."
@@ -434,11 +455,15 @@ public enum LedgerAnswering {
         }
     }
 
-    static func period(_ question: LedgerQuestion, calendar: Calendar) -> String {
+    static func period(_ question: LedgerQuestion, asOf: Date = .distantFuture, calendar: Calendar) -> String {
         let day = { (date: Date) in date.formatted(.dateTime.month(.abbreviated).day().year()) }
-        let last = question.end.flatMap { calendar.date(byAdding: .day, value: -1, to: $0) }
+        var last = question.end.flatMap { calendar.date(byAdding: .day, value: -1, to: $0) }
+        // "In December", asked on the 15th, is December 1 to 15: the rest has not happened.
+        let today = calendar.startOfDay(for: asOf)
+        var soFar = ""
+        if let end = last, end > today, (question.start ?? .distantPast) <= today { last = today; soFar = ", so far" }
         switch (question.start, last) {
-        case let (start?, last?): return start == last ? " on \(day(start))" : " from \(day(start)) to \(day(last))"
+        case let (start?, last?): return (start == last ? " on \(day(start))" : " from \(day(start)) to \(day(last))") + soFar
         case let (start?, nil): return " since \(day(start))"
         case let (nil, last?): return " through \(day(last))"
         case (nil, nil): return ""

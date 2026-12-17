@@ -61,8 +61,11 @@ extension RewardCard {
         rows.compactMap { row in
             let key = SpendingCategory.key(row.category)
             guard row.accountID == accountID, !row.isPending, row.amount != 0,
-                  !SpendingCategory.isTransfer(key),
-                  !["income", "salary", "payroll", "interest", "investment income", "fee", "fees", "cash advance", "cash advances"].contains(key),
+                  row.contributesToEarningsOrSpending, !CashTotals.isIncome(row),
+                  !["income", "salary", "payroll", "investment income", "cash advance", "cash advances"].contains(key),
+                  !ProblemFinder.feeCategories.contains(key),
+                  // A statement credit is not a purchase returned: it takes no cashback back.
+                  key != "card credit",
                   row.amount < 0 || !SpendingCategory.isIncome(key) else { return nil }
             return RecordedReward(transaction: row, reward: cashback(on: -row.amount, category: key, fractionDigits: fractionDigits))
         }

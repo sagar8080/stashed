@@ -12,6 +12,22 @@ import Testing
         QuestionDates.resolve(question, today: date ?? today, calendar: calendar)
     }
 
+
+    @Test func aYearGivenOnceCoversBothMonthsOfARange() {
+        let asked = day(2026, 12, 15)
+        #expect(range("Spending from January to March 2025", on: asked) == .init(start: day(2025, 1, 1), end: day(2025, 4, 1)))
+        #expect(range("between November and February 2026", on: asked) == .init(start: day(2025, 11, 1), end: day(2026, 3, 1)))
+    }
+
+    @Test func readsDaysWeeksCountsAndWholeYears() {
+        let asked = day(2026, 12, 15)   // a Tuesday
+        #expect(range("What did I spend yesterday?", on: asked) == .init(start: day(2026, 12, 14), end: day(2026, 12, 15)))
+        #expect(range("Dining in the last 3 months", on: asked) == .init(start: day(2026, 9, 16), end: day(2026, 12, 16)))
+        #expect(range("past 10 days", on: asked) == .init(start: day(2026, 12, 6), end: day(2026, 12, 16)))
+        #expect(range("How much did I spend in 2025?", on: asked) == .init(start: day(2025, 1, 1), end: day(2026, 1, 1)))
+        #expect(range("Income in 2026", on: asked) == .init(start: day(2026, 1, 1), end: day(2026, 12, 16)))
+    }
+
     @Test func readsRelativePeriods() {
         #expect(range("How much did I spend on Housing last month?") == .init(start: day(2026, 10, 1), end: day(2026, 11, 1)))
         #expect(range("What did I spend this month?") == .init(start: day(2026, 11, 1), end: day(2026, 12, 1)))

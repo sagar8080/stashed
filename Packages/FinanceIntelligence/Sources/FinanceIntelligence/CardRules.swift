@@ -26,7 +26,7 @@ public struct MissedRewardsRule: FinancialInsightRule {
         }
         guard difference > 0 else { return [] }
         return [FinancialInsight(id: id, title: "Compare card rewards",
-                                 detail: "Using the highest eligible cashback rate for each purchase this month could have earned \(context.money(difference)) more, based on your card rules.", evidence: evidence)]
+                                 detail: "Using the highest eligible cashback rate for each purchase in \(context.asOf.formatted(.dateTime.month(.wide))) could have earned \(context.money(difference)) more, based on your card rules.", evidence: evidence)]
     }
 }
 

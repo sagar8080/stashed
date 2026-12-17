@@ -24,6 +24,31 @@ import FoundationModels
         ])
     }
 
+    @Test func purposeChangesReachOverviewHistoryBudgetsAndAskTogether() throws {
+        var raw = ledger
+        let refund = LedgerTransaction(id: "refund", accountID: "chk", date: date(2026, 10, 16),
+                                       merchant: "Safeway refund", amount: 10, category: "Groceries")
+        raw.transactions.append(refund)
+        let cutoff = date(2026, 10, 31)
+        let month = try #require(calendar.dateInterval(of: .month, for: cutoff))
+        let question = LedgerQuestion(intent: .spending, start: month.start, end: month.end)
+        var edits = LedgerOverlay()
+        let key = TransactionKey(accountID: "chk", transactionID: "4")
+        for expected: Decimal in [75.25, -4.75] {
+            let projection = EconomicLedger(snapshot: raw, overlay: edits, calendar: calendar)
+            let analytics = LedgerAnalytics(journal: projection, currency: "USD", calendar: calendar)
+            let report = projection.report(.init(currency: "USD", through: cutoff, interval: month, calendar: calendar))
+            let history = analytics.history(ending: cutoff, months: 1)
+            let budgets = ["Groceries", "Dining"].map { analytics.budgetActivity(category: $0, month: cutoff, through: cutoff).spent }
+            let answer = LedgerAnswering.answer(question, in: projection.presented.snapshot, currency: "USD", calendar: calendar)
+            #expect(report.flow.netSpending == expected)
+            #expect(history.first?.spending == expected)
+            #expect(budgets.reduce(0, +) == expected)
+            #expect(answer.total == expected)
+            edits.evidence.overrides[key] = .savings
+        }
+    }
+
     @Test func checksEveryFieldOfAReading() {
         let reading = QuestionReading(intent: "Spending", categories: ["dining", "Crypto"], merchantWords: ["coffee", "", "Dining"],
                                       accounts: ["Everyday Checking", "Offshore"], start: "2026-09-01", end: "2026-02-30",
@@ -91,5 +116,37 @@ import FoundationModels
         #expect(QuestionScrubber.scrub("Charges over $1,200 at www.shop.example/x or call 555-123-4567") == "Charges over $1,200 at or call")
         #expect(QuestionScrubber.scrub("What did I pay John Smith in October?") == "What did I pay someone in October?")
         #expect(QuestionScrubber.scrub("Coffee at Trader Joe's") == "Coffee at Trader Joe's")
+    }
+
+    @Test func askAgreesWithTheMonthlyTotalsOnRefundsAndIncome() {
+        var book = ledger
+        book.transactions += [
+            .init(id: "r1", accountID: "chk", date: date(2026, 10, 20), merchant: "SAFEWAY", amount: 30, category: "Groceries"),
+        ]
+        // A refund is not money earned: income stays the one payroll deposit.
+        let income = LedgerAnswering.answer(LedgerQuestion(intent: .income), in: book, currency: "USD", calendar: calendar)
+        #expect(income.total == 2000 && income.rows.map(\.id) == ["5"])
+        // Spending is net of the refund, and says so. 6.5 + 5.25 + 7 + 80 - 30.
+        let spent = LedgerAnswering.answer(LedgerQuestion(intent: .spending), in: book, currency: "USD", calendar: calendar)
+        #expect(spent.total == Decimal(string: "68.75") && spent.sentence.contains("after $30.00 in refunds"))
+        let month = LedgerAnalytics(snapshot: book, currency: "USD", calendar: calendar).month(containing: date(2026, 10, 1))
+        var october = LedgerQuestion(intent: .spending)
+        october.start = date(2026, 10, 1); october.end = date(2026, 11, 1)
+        #expect(LedgerAnswering.answer(october, in: book, currency: "USD", calendar: calendar).total == month.expenses)
+    }
+
+    @Test func anAccountScopeThatMatchesNothingAnswersNothing() {
+        // A saved question about the dollar account, read again in euros, must not fall back to every account.
+        var question = LedgerQuestion(intent: .spending)
+        question.accountIDs = ["chk"]
+        let answer = LedgerAnswering.answer(question, in: ledger, currency: "EUR", calendar: calendar)
+        #expect(answer.rows.isEmpty && answer.total == 0)
+    }
+
+    @Test func monthsRunInDateOrderWhateverTheRowOrder() {
+        var question = LedgerQuestion(intent: .largest)
+        question.grouping = .month
+        let names = LedgerAnswering.answer(question, in: ledger, currency: "USD", calendar: calendar).groups.map(\.name)
+        #expect(names == ["October 2026", "September 2026", "August 2026"])
     }
 }
