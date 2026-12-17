@@ -8,38 +8,42 @@ struct OverviewLedgerView: View {
     let label: String
     @Binding var expanded: Bool
     let filtered: Bool
+    let allTime: Bool
     let showFullMonth: () -> Void
     @State private var selectedID: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button { expanded.toggle() } label: {
-                HStack(spacing: 9) {
+                HStack(spacing: Space.x2) {
                     Image(systemName: expanded ? "chevron.down" : "chevron.right")
                         .font(.role(.caption)).foregroundStyle(Color.text)
                     Text("Transaction ledger").font(.role(.heading))
                     Spacer()
                     Text(label + ", " + String(rows.count) + (rows.count == 1 ? " entry" : " entries"))
                         .font(.role(.body)).foregroundStyle(Color.textSecondary)
-                }.padding(.vertical, 12).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityIdentifier("overview-ledger-toggle")
+                }.padding(.vertical, Space.x3).contentShape(Rectangle())
+            }.buttonStyle(.row).accessibilityIdentifier("overview-ledger-toggle")
             Divider()
             if expanded {
                 HStack {
                     Text(label).font(.role(.bodyStrong))
                     Spacer()
                     if filtered {
-                        Button("Show full month", action: showFullMonth).accessibilityIdentifier("ledger-reset")
+                        Button(allTime ? "Show all entries" : "Show full month", action: showFullMonth).accessibilityIdentifier("ledger-reset")
                     }
-                    Button("Open Transactions") { state.destination = .transactions }
-                }.font(.role(.body)).padding(.vertical, 10)
+                    Button("Open Transactions") {
+                        let selection = filtered ? LedgerSelection(label: label, rows: rows) : nil
+                        state.openLedger(selection: selection, allTime: allTime)
+                    }.accessibilityIdentifier("overview-open-transactions")
+                }.font(.role(.body)).padding(.vertical, Space.x3)
                 if rows.isEmpty {
-                    Text("No entries for this selection.").foregroundStyle(Color.textSecondary).padding(.vertical, 10)
+                    Text("No entries for this selection.").foregroundStyle(Color.textSecondary).padding(.vertical, Space.x3)
                 } else {
                     let records = rows.map { LedgerRow(id: AppState.rowKey($0), transaction: $0, accountName: accounts[$0.accountID] ?? $0.accountID) }
                     Table(records, selection: $selectedID) {
-                        TableColumn("Date") { row in Text(row.transaction.date.formatted(.dateTime.month(.abbreviated).day())) }
-                            .width(min: 55, ideal: 65, max: 90)
+                        TableColumn("Date") { row in Text(row.transaction.date.formatted(.dateTime.month(.abbreviated).day().year())) }
+                            .width(min: 88, ideal: 108, max: 125)
                         TableColumn("Merchant") { row in Text(row.transaction.merchant).lineLimit(1) }
                             .width(min: 100, ideal: 220)
                         TableColumn("Category") { row in

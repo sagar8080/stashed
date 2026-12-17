@@ -2,6 +2,122 @@ import XCTest
 
 final class OverviewUITests: XCTestCase {
     @MainActor
+    func testCompatibleReaderKeepsOverviewAvailable() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-personalWorkspace", "NO", "-ApplePersistenceIgnoreState", "YES", "-legacyReports", "YES",
+                               "-menuBarEnabled", "NO", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        defer { app.terminate() }
+        app.activate()
+        let window = app.windows.firstMatch
+        app.navigateToArea("1")
+        let overview = window.radioButtons["Overview"].firstMatch
+        XCTAssertTrue(overview.waitForExistence(timeout: 10))
+        overview.click()
+        let income = window.descendants(matching: .any).matching(identifier: "overview-income").firstMatch
+        XCTAssertTrue(income.waitForExistence(timeout: 10))
+        XCTAssertFalse(window.radioButtons["Money movement"].firstMatch.exists)
+        income.click()
+        let count = window.descendants(matching: .any).matching(identifier: "ledger-count").firstMatch
+        XCTAssertTrue(count.waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    func testMovementSourcesFilterRoutesAndReturnToOperatingFlows() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-personalWorkspace", "NO", "-ApplePersistenceIgnoreState", "YES",
+                               "-menuBarEnabled", "NO", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        defer { app.terminate() }
+        app.activate()
+        let window = app.windows.firstMatch
+        app.navigateToArea("1")
+        let overview = window.radioButtons["Overview"].firstMatch
+        XCTAssertTrue(overview.waitForExistence(timeout: 10))
+        overview.click()
+        let movement = window.radioButtons["Money movement"].firstMatch
+        XCTAssertTrue(movement.waitForExistence(timeout: 10))
+        movement.click()
+        let source = window.descendants(matching: .any).matching(identifier: "movement-source").firstMatch
+        XCTAssertTrue(source.waitForExistence(timeout: 8))
+        source.click()
+        let reset = window.buttons["Show all routes"].firstMatch
+        XCTAssertTrue(reset.waitForExistence(timeout: 6))
+        reset.click()
+        window.radioButtons["Income & spending"].firstMatch.click()
+        XCTAssertFalse(source.exists)
+    }
+
+    @MainActor
+    func testAllTimeIncomeOpensEveryPostedMonth() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-personalWorkspace", "NO", "-ApplePersistenceIgnoreState", "YES",
+                               "-menuBarEnabled", "NO", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        defer { app.terminate() }
+        let window = app.windows.firstMatch
+        app.navigateToArea("1")
+        let overview = window.radioButtons["Overview"].firstMatch
+        XCTAssertTrue(overview.waitForExistence(timeout: 10))
+        overview.click()
+        let income = window.descendants(matching: .any).matching(identifier: "overview-income").firstMatch
+        XCTAssertTrue(income.waitForExistence(timeout: 8))
+        XCTAssertTrue(window.radioButtons["All Time"].firstMatch.exists)
+        XCTAssertFalse(window.descendants(matching: .any).matching(identifier: "overview-month").firstMatch.exists)
+        // Scrolling past the balance chart must leave All Time selected.
+        let sections = window.descendants(matching: .any).matching(identifier: "overview-sections").firstMatch
+        sections.click()
+        let ledger = app.menuItems.matching(identifier: "rail-ledger").firstMatch
+        XCTAssertTrue(ledger.waitForExistence(timeout: 5))
+        ledger.click()
+        let table = window.descendants(matching: .any).matching(identifier: "overview-ledger-table").firstMatch
+        XCTAssertTrue(table.waitForExistence(timeout: 6))
+        XCTAssertFalse(window.descendants(matching: .any).matching(identifier: "overview-month").firstMatch.exists)
+        overview.click()
+        income.click()
+        // Two posts per month across nine months and a single bonus.
+        let count = window.descendants(matching: .any).matching(identifier: "ledger-count").firstMatch
+        let expected = NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "19 entries", "19 entries")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: expected, object: count)],
+                                      timeout: 8), .completed)
+        let monthly = window.buttons["All Time (switch to monthly)"].firstMatch
+        XCTAssertTrue(monthly.waitForExistence(timeout: 5))
+        monthly.click()
+        let oneMonth = NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "2 entries", "2 entries")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: oneMonth, object: count)],
+                                      timeout: 8), .completed)
+    }
+
+    @MainActor
+    func testCalendarOpensOnlySpendingForTheSelectedDay() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-personalWorkspace", "NO", "-ApplePersistenceIgnoreState", "YES", "-menuBarEnabled", "NO",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-stashedScrollY", "810"]
+        app.launch()
+        let window = app.windows.firstMatch
+        app.navigateToArea("1")
+        func item(_ id: String) -> XCUIElement { window.descendants(matching: .any).matching(identifier: id).firstMatch }
+        let day = item("spend-day-26")
+        let visible = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"), object: day)
+        XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 12), .completed)
+        let chart = XCTAttachment(screenshot: window.screenshot())
+        chart.name = "November spending calendar"
+        chart.lifetime = .keepAlways
+        add(chart)
+        day.click()
+        // November 26 also contains both sides of a $1,250 savings transfer.
+        let expected = [("ledger-count", "1 entry"), ("ledger-spending", "$191")].map { id, text in
+            XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", text, text), object: item(id))
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: expected, timeout: 6), .completed)
+        XCTAssertTrue(app.staticTexts["Corner Market"].exists)
+    }
+
+    @MainActor
     func testSampleOverviewDrillsIntoLedgerAndRespondsToWindowSize() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -11,6 +127,7 @@ final class OverviewUITests: XCTestCase {
         ]
         app.launch()
         let window = app.windows.firstMatch
+        app.navigateToArea("1")
         XCTAssertTrue(window.waitForExistence(timeout: 15))
 
         func item(_ id: String) -> XCUIElement {
@@ -40,6 +157,20 @@ final class OverviewUITests: XCTestCase {
             add(attachment)
         }
 
+        func screen(_ title: String, line: UInt = #line) {
+            let segment = window.radioButtons[title].firstMatch
+            XCTAssertTrue(segment.waitForExistence(timeout: 6), "Missing the \(title) screen", line: line)
+            segment.click()
+        }
+
+        // The window opens on Today, with the sample's safe-to-spend figure and forecast.
+        XCTAssertTrue(item("today-safe").waitForExistence(timeout: 8))
+        XCTAssertTrue(item("today-forecast").exists)
+        capture("Stashed — Today")
+        screen("Overview")
+        XCTAssertTrue(window.radioButtons["All Time"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertFalse(item("overview-month").exists)
+        screen("Monthly")
         expectText("overview-month", "November 2026")
         expectText("overview-worth", "$48,250")
         capture("Stashed — November overview")
@@ -50,6 +181,29 @@ final class OverviewUITests: XCTestCase {
         expectText("overview-month", "November 2026")
 
         click("rail-flow")
+        click("balance-check-accounts")
+        XCTAssertTrue(item("balance-check-account").waitForExistence(timeout: 5))
+        click("balance-check-accounts")
+        click("balance-check-transfers")
+        expectText("flow-show-entries", "6 ledger entries")
+        click("flow-linked-transfer")
+        expectText("overview-ledger-toggle", "2 entries")
+        expectText("overview-ledger-toggle", "Everyday Cash Card")
+        click("rail-flow")
+        click("flow-show-entries")
+        expectText("overview-ledger-toggle", "Net transfers")
+        click("rail-flow")
+        // The smaller real categories stay available individually, with merchant evidence.
+        expectText("flow-remainder", "2 more")
+        click("flow-category-toggle")
+        XCTAssertFalse(item("flow-remainder").exists)
+        click("flow-subscriptions")
+        expectText("flow-show-entries", "3 ledger entries")
+        click("flow-merchant")
+        expectText("overview-ledger-toggle", "1 entry")
+        expectText("overview-ledger-toggle", "Subscriptions")
+        click("rail-flow")
+        click("flow-category-toggle")
         click("flow-groceries")
         expectText("flow-show-entries", "4 ledger entries")
         click("flow-show-entries")
@@ -70,12 +224,14 @@ final class OverviewUITests: XCTestCase {
         expectText("overview-ledger-toggle", "November 30")
         XCTAssertTrue(item("overview-ledger-table").waitForExistence(timeout: 6))
 
-        click("destination-accounts")
+        screen("Accounts")
         let checking = window.descendants(matching: .any).matching(
             NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@ OR title CONTAINS %@", "Everyday Checking", "Everyday Checking", "Everyday Checking")
         ).firstMatch
         XCTAssertTrue(checking.waitForExistence(timeout: 6))
-        click("rail-top")
+        // The sidebar also names the account, so wait for a control only Accounts has.
+        XCTAssertTrue(window.radioButtons["All accounts"].firstMatch.waitForExistence(timeout: 6))
+        screen("Overview")
         expectText("overview-worth", "$48,250")
         app.buttons["Add data"].firstMatch.click()
         let sheet = window.sheets.firstMatch
@@ -91,8 +247,40 @@ final class OverviewUITests: XCTestCase {
         XCTAssertGreaterThan(abs(window.frame.width - widthBefore), 20)
         click("rail-flow")
         XCTAssertTrue(item("flow-groceries").waitForExistence(timeout: 6))
-        click("rail-top")
+        screen("Overview")
+        XCTAssertTrue(window.radioButtons["All Time"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertFalse(item("overview-month").exists)
+        screen("Monthly")
         expectText("overview-month", "November 2026")
         capture("Stashed — resized overview")
+        click("overview-spending")
+        expectText("ledger-spending", "$3,850")
+        XCTAssertTrue(item("ledger-clear-filters").exists)
+    }
+}
+
+final class PulseUITests: XCTestCase {
+    @MainActor func testPulseLensesAndPrivacyCurtain() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-personalWorkspace", "NO", "-ApplePersistenceIgnoreState", "YES",
+                               "-menuBarEnabled", "NO", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        defer { app.terminate() }
+        let window = app.windows.firstMatch
+        XCTAssertTrue(window.staticTexts["Financial pulse"].waitForExistence(timeout: 12))
+        window.buttons["pulse-charts"].firstMatch.click()
+        for (lens, heading) in [("Drivers", "What moved spending?"), ("Timing", "Individual purchases"),
+                                ("Scenarios", "Monthly investment"), ("Momentum", "Monthly budget")] {
+            let tab = window.buttons[lens].firstMatch
+            XCTAssertTrue(tab.waitForExistence(timeout: 8))
+            tab.click()
+            XCTAssertTrue(window.staticTexts[heading].firstMatch.waitForExistence(timeout: 8), lens)
+        }
+        window.buttons["Hide numbers"].firstMatch.click()
+        XCTAssertTrue(window.buttons["Show workspace"].waitForExistence(timeout: 5))
+        XCTAssertFalse(window.staticTexts["Monthly budget"].exists)
+        window.buttons["Show workspace"].click()
+        XCTAssertTrue(window.staticTexts["Monthly budget"].firstMatch.waitForExistence(timeout: 8))
     }
 }

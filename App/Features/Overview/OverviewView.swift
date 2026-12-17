@@ -1,5 +1,6 @@
 import FinanceCore
 import SwiftUI
+import Charts
 
 struct OverviewView: View {
     let state: AppState
@@ -8,15 +9,18 @@ struct OverviewView: View {
     @State private var anchorMonth: Date?
     @State private var report: OverviewReport?
     @State private var loaded: Request?
-    @State private var selection = "Housing"
+    @State private var movement = false
+    @State private var selection: CashFlowBranch?
     @State private var scope = OverviewLedgerScope.month
     @State private var ledgerExpanded = false
-    @State private var mastheadWidth: CGFloat = 1000
+    @State private var contentWidth: CGFloat = 1000
 
-    private struct Request: Equatable {
+    private struct Request: Hashable {
+        var allTime: Bool
         var revision: UInt64
         var currency: String
         var windowEnd: Date
+        var connectedSince: [String: Date]
         var today: Date
     }
 
@@ -24,12 +28,13 @@ struct OverviewView: View {
     private func month(_ date: Date) -> Date {
         calendar.dateInterval(of: .month, for: date)!.start
     }
-    private var selectedMonth: Date { month(state.selectionDate) }
+    private var allTime: Bool { !state.overviewMonthly }
+    private var selectedMonth: Date { month(allTime ? state.reference : state.selectionDate) }
     private var request: Request {
-        let anchor = anchorMonth ?? month(state.reference)
+        let anchor = allTime ? month(state.reference) : anchorMonth ?? month(state.reference)
         let first = calendar.date(byAdding: .month, value: -5, to: anchor) ?? anchor
         let end = (first...anchor).contains(selectedMonth) ? anchor : selectedMonth
-        return Request(revision: state.ledgerRevision, currency: state.currency, windowEnd: end,
+        return Request(allTime: allTime, revision: state.ledgerRevision, currency: state.currency, windowEnd: end, connectedSince: state.bankHistoryStart,
                        today: calendar.startOfDay(for: state.reference))
     }
 
@@ -37,66 +42,157 @@ struct OverviewView: View {
         let query = request
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    // Measure the proposed column independently of the cards and charts
+                    // that change their own layout at different widths.
+                    Color.clear.frame(height: 0)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded(.down) } action: {
+                            if $0 > 0 { contentWidth = $0 }
+                        }
                     if state.snapshot.accounts.isEmpty {
                         firstAccount
-                    } else if let report, loaded?.currency == query.currency,
+                    } else if let report, loaded == query,
                        let period = report.months.first(where: { $0.date == selectedMonth }),
-                       let flow = report.cashFlows[selectedMonth] {
+                       let flow = report.lifetime ?? report.cashFlows[selectedMonth],
+                       let transfers = report.transferDetails[selectedMonth] {
+                        if let warning = state.bankWarning(currency: state.currency, month: allTime ? nil : selectedMonth) {
+                            HStack {
+                                Label(warning, systemImage: "clock").foregroundStyle(Color.attention)
+                                Button("Check bank activity") { state.add(.plaid) }
+                            }.font(.role(.caption)).padding(.bottom, Space.x3)
+                        }
+                        LedgerHealthView(state: state).padding(.bottom, Space.x4)
+                        if state.personalReady, state.plaid?.banks.contains(where: {
+                            $0.connected && $0.lastSync != nil && $0.needsCategoryRefresh
+                        }) == true {
+                            HStack(spacing: Space.x3) {
+                                Label(state.plaidCatchUpPending ? "Checking for earlier history and categories…" : "Earlier categories need a Plaid update.",
+                                      systemImage: "arrow.triangle.2.circlepath")
+                                    .foregroundStyle(Color.textSecondary)
+                                Spacer()
+                                Button("Manage Plaid") { state.add(.plaid) }
+                                    .accessibilityIdentifier("overview-refresh-plaid")
+                            }.font(.role(.body)).padding(.bottom, Space.x3)
+                        }
                         masthead(period, flow: flow, report: report).id(OverviewSection.top)
-                        // A forecast is about now, so it shows on the current month only.
-                        let forecasts = selectedMonth == month(state.reference) ? state.paydayForecasts : []
-                        if !forecasts.isEmpty { PaydayView(state: state, forecasts: forecasts) }
+                        if let financial = report.financial[selectedMonth] {
+                            StatementCoverageView(report: financial, names: report.accountNames, coverage: state.plaidCoverage,
+                                                  inspect: { openLedger($0, proxy: proxy) },
+                                                  review: { state.destination = .review },
+                                                  openPlaid: { state.add(.plaid) }, add: { state.add(.file) })
+                            #if DEBUG
+                            if ProcessInfo.processInfo.arguments.contains("-compareReports") {
+                                ReportComparison(state: state, report: financial).id(financial.scope)
+                            }
+                            #endif
+                        }
+                        if allTime {
+                            OverviewHighlights(trend: report.trend, flow: flow, wide: contentWidth >= 960,
+                                               openMonth: { date in
+                                state.showOverview(month: date)
+                                proxy.scrollTo(OverviewSection.top, anchor: .top)
+                            }, inspect: { branch in
+                                openLedger(.flow(branch, nil), proxy: proxy)
+                            }, openWorth: {
+                                state.selectionDate = state.reference
+                                state.destination = .netWorth
+                            })
+                            .padding(.top, Space.x5).id(OverviewSection.balance)
+                        }
                         let partial = report.priorToDate.flatMap { $0.month == selectedMonth ? $0 : nil }
                         let prior = partial?.flow ?? calendar.date(byAdding: .month, value: -1, to: selectedMonth).flatMap { report.cashFlows[$0] }
-                        CashFlowView(flow: flow, previous: prior?.transactions.isEmpty == false ? prior : nil,
+                        let financial = report.financial[selectedMonth]
+                        VStack(alignment: .leading, spacing: Space.x3) {
+                            if financial != nil {
+                                Picker("Cash flow view", selection: $movement) {
+                                    Text("Income & spending").tag(false)
+                                    Text("Money movement").tag(true)
+                                }.pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityIdentifier("flow-mode")
+                            }
+                            if movement, let financial {
+                                MovementRoutes(report: financial, names: report.accountNames) { id in
+                                    openLedger(.route(id), proxy: proxy)
+                                }
+                            } else {
+                                CashFlowView(flow: flow, width: contentWidth, previous: prior?.postings.isEmpty == false ? prior : nil,
                                      previousLabel: partial.map { "vs. " + $0.start.formatted(.dateTime.month(.abbreviated).day())
-                                         + "\u{2013}" + $0.through.formatted(.dateTime.day()) } ?? "vs. prior month",
-                                     accounts: report.accounts, selection: $selection) { key in
-                            selection = key
-                            openLedger(.flow, proxy: proxy)
+                                         + "\u{2013}" + $0.through.formatted(.dateTime.day()) }
+                                         ?? "vs. " + (calendar.date(byAdding: .month, value: -1, to: selectedMonth) ?? selectedMonth).formatted(.dateTime.month(.wide)),
+                                     selection: $selection, transfers: transfers,
+                                     showTransfer: { openLedger(.transfer($0), proxy: proxy) }) { branch, merchant in
+                                    selection = branch
+                                    openLedger(.flow(branch, merchant), proxy: proxy)
+                                }
+                                .id(query).id(selectedMonth)
+                            }
                         }
-                        .padding(.vertical, 22).id(OverviewSection.flow)
-                        BalanceMovementView(months: report.months, selectedMonth: selectedMonth, currency: state.currency,
-                                            onSelectMonth: { state.selectionDate = $0 },
-                                            onShowDay: { openLedger(.day($0), proxy: proxy) },
-                                            accountNames: report.accountNames,
-                                            onDayChange: { if case .day = scope { scope = .day($0) } })
-                        .id(OverviewSection.balance)
-                        let rows = scope.entries(in: report, month: period, selectedFlow: selection)
+                        .padding(.top, Space.x6).id(OverviewSection.flow)
+                        if let comparison = report.comparisons[selectedMonth] {
+                            BalanceCheckView(flow: flow, comparison: comparison, report: report.financial[selectedMonth], reviewTransfers: {
+                                movement = false
+                                selection = .netTransfers
+                                section = .flow
+                                proxy.scrollTo(OverviewSection.flow, anchor: .top)
+                            }) { next in
+                                openLedger(next, proxy: proxy)
+                            }
+                            .padding(.vertical, Space.x5)
+                        }
+                        // A forecast is about now, so it shows on the current month only.
+                        if selectedMonth == month(query.today), state.reviewIsPrepared {
+                            PaydayView(state: state)
+                        }
+                        if !allTime {
+                            TodayInsights(state: state, wide: contentWidth >= 860, period: (month: state.selectionDate, end: state.periodEnd)).padding(.bottom, Space.x6)
+                            BalanceMovementView(months: report.months, selectedMonth: selectedMonth, currency: state.currency,
+                                                availableWidth: contentWidth,
+                                                onSelectMonth: { state.selectionDate = $0 },
+                                                onShowDay: { openLedger(.day($0), proxy: proxy) },
+                                                accountNames: report.accountNames,
+                                                onDayChange: { if case .day = scope { scope = .day($0) } })
+                            .id(OverviewSection.balance)
+                        }
+                        let rows = scope.entries(in: report, month: period)
                         OverviewLedgerView(state: state, rows: rows, accounts: report.accountNames,
-                                           label: ledgerLabel, expanded: $ledgerExpanded, filtered: scope != .month,
+                                           label: ledgerLabel, expanded: $ledgerExpanded, filtered: scope != .month, allTime: allTime,
                                            showFullMonth: { scope = .month })
-                        .padding(.top, 13).id(OverviewSection.ledger)
+                        .padding(.top, Space.x3).id(OverviewSection.ledger)
                     } else {
-                        ProgressView("Preparing monthly overview").frame(maxWidth: .infinity).padding(65)
+                        ProgressView("Preparing overview").frame(maxWidth: .infinity).padding(Space.x12)
                     }
                 }
-                .padding(.horizontal, 27).padding(.bottom, 22)
-                .frame(maxWidth: 1600).frame(maxWidth: .infinity)
+                .padding(.horizontal, Metrics.screenInset).padding(.bottom, Space.x6)
+                .frame(maxWidth: Metrics.contentWidth + 2 * Metrics.screenInset).frame(maxWidth: .infinity)
             }
             .task(id: query) {
                 guard !state.snapshot.accounts.isEmpty else { report = nil; loaded = nil; return }
-                let ledger = state.snapshot, cal = calendar
-                let cutoff = min(state.reference, cal.dateInterval(of: .month, for: query.windowEnd)!.end.addingTimeInterval(-0.001))
-                let worker = Task.detached(priority: .userInitiated) {
-                    OverviewReport(snapshot: ledger, currency: query.currency, ending: cutoff, calendar: cal)
-                }
-                let result = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
-                guard !Task.isCancelled else { return }
+                let ledger = state.snapshot, hidden = state.hiddenTransactions, cal = calendar, journal = state.journal
+                let cutoff = min(state.throughToday, cal.dateInterval(of: .month, for: query.windowEnd)!.end.previousLedgerInstant)
+                let covered = state.recordsThrough
+                let raw = state.rawSnapshot
+                guard let result = try? await state.screenReport(for: query, build: {
+                    OverviewReport(snapshot: ledger, currency: query.currency, ending: cutoff, covered: covered, calendar: cal,
+                                   allTime: query.allTime, hidden: hidden, journal: journal, revision: query.revision,
+                                   raw: raw, connectedSince: query.connectedSince)
+                }), !Task.isCancelled, state.isReady, !state.isLocked, query == request else { return }
                 anchorMonth = query.windowEnd
                 report = result
                 loaded = query
                 if let jump { perform(jump, proxy: proxy) }
             }
-            .onChange(of: jump) { _, next in if let next, report != nil { perform(next, proxy: proxy) } }
-            .onChange(of: selectedMonth) { if case .day = scope { scope = .month } }
-            .onChange(of: state.currency) { selection = "Housing"; scope = .month; ledgerExpanded = false }
+            .onChange(of: jump) { _, next in if let next, loaded == query { perform(next, proxy: proxy) } }
+            .onChange(of: selection) { _, next in
+                if case .flow(let old, _) = scope, let next, next != old { scope = .flow(next, nil) }
+            }
+            .onChange(of: allTime) { selection = nil; scope = .month; ledgerExpanded = false; section = .top }
+            .onChange(of: selectedMonth) { selection = nil; scope = .month }
+            .onChange(of: state.currency) { selection = nil; scope = .month; ledgerExpanded = false }
+            .onChange(of: state.overlay.privateMerchants) { scope = .month; ledgerExpanded = false }
         }
     }
 
     private var firstAccount: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: Space.x4) {
             Caption("Personal workspace")
             Text("Your first account").font(.role(.title)).foregroundStyle(Color.text)
             Text("Connect a bank or import a statement to see your cash flow. You can also record an account balance manually.")
@@ -106,74 +202,85 @@ struct OverviewView: View {
                 Button("Import a statement") { state.add(.file) }
                 Button("Add a balance") { state.add(.manual) }
             }
-        }.padding(.vertical, 45).frame(maxWidth: .infinity, alignment: .leading)
+        }.padding(.vertical, Space.x12).frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func masthead(_ period: BalanceBridgeMonth, flow: MonthlyCashFlow, report: OverviewReport) -> some View {
-        // Net worth leads, with how far it moved this month. The month's income, spending and
-        // net cash flow sit beside it, each against last month and with its six-month trend,
-        // the way most finance dashboards open.
-        let cards = OverviewCards(period: period, flow: flow, report: report, state: state, calendar: calendar,
-                                  current: !state.isSample && period.date == month(state.reference))
+        let cards = OverviewCards(period: period, flow: flow, report: report, state: state, calendar: calendar)
+        let worth = linked(cards.worth, flow: nil)
+        let income = linked(cards.income, flow: .income)
+        let spending = linked(cards.spending, flow: .spending)
+        let net = linked(cards.net, flow: .all)
         return VStack(alignment: .leading, spacing: Space.x5) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Overview").font(.role(.title)).accessibilityAddTraits(.isHeader)
-                Spacer()
-                HStack(spacing: Space.x1) {
-                    step(-1)
-                    Menu {
-                        ForEach(state.months.filter { $0 <= month(state.reference) }, id: \.self) { date in
-                            Button(date.formatted(.dateTime.month(.wide).year())) { state.selectionDate = date }
-                        }
-                    } label: {
-                        Label(selectedMonth.formatted(.dateTime.month(.wide).year()), systemImage: "calendar")
-                            .font(.role(.body))
-                    }.fixedSize()
-                    .accessibilityLabel("Select month").accessibilityValue(selectedMonth.formatted(.dateTime.month(.wide).year()))
-                    .accessibilityIdentifier("overview-month")
-                    step(1)
+            ScreenHeader("Overview", subtitle: allTime ? coverage(flow) : nil) {
+                HStack(spacing: Space.x3) {
+                    if !allTime {
+                        MonthStepper(month: Binding(get: { state.selectionDate }, set: { state.selectionDate = $0 }),
+                                     months: state.months, latest: state.reference, identifier: "overview-month")
+                    }
+                    Picker("Overview period", selection: Binding(get: { state.overviewMonthly }, set: { state.overviewMonthly = $0 })) {
+                        Text("All Time").tag(false)
+                        Text("Monthly").tag(true)
+                    }.pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityIdentifier("overview-period")
                 }
             }
             Group {
-                if mastheadWidth >= 820 {
+                if contentWidth >= 820 {
                     // Net worth takes about a third, the three flows share the rest.
                     HStack(alignment: .top, spacing: Space.x3) {
-                        cards.worth.frame(width: min(380, max(250, mastheadWidth * 0.31)))
-                        cards.income
-                        cards.spending
-                        cards.net
+                        worth.frame(width: min(380, max(250, contentWidth * 0.31)))
+                        income
+                        spending
+                        net
                     }
                 } else {
                     VStack(alignment: .leading, spacing: Space.x3) {
-                        cards.worth
-                        HStack(alignment: .top, spacing: Space.x3) { cards.income; cards.spending; cards.net }
+                        worth
+                        HStack(alignment: .top, spacing: Space.x3) { income; spending; net }
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }.fixedSize(horizontal: false, vertical: true)
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { mastheadWidth = $0 }
         .padding(.top, Space.x6).padding(.bottom, Space.x2)
     }
 
-    private func step(_ offset: Int) -> some View {
-        let next = calendar.date(byAdding: .month, value: offset, to: selectedMonth) ?? selectedMonth
-        let earliest = state.months.last ?? selectedMonth
-        return Button { state.selectionDate = next } label: {
-            Image(systemName: offset < 0 ? "chevron.left" : "chevron.right")
-                .font(.role(.body)).frame(width: Metrics.minimumTarget, height: Metrics.minimumTarget).contentShape(Rectangle())
-        }
-        .buttonStyle(.borderless).foregroundStyle(Color.text)
-        .disabled(next < earliest || next > month(state.reference))
-        .accessibilityLabel(offset < 0 ? "Previous month" : "Next month")
-        .accessibilityIdentifier(offset < 0 ? "month-previous" : "month-next")
+    private func coverage(_ flow: MonthlyCashFlow) -> String {
+        guard let first = flow.postings.last, let last = flow.postings.first else { return "No posted activity" }
+        let style = Date.FormatStyle.dateTime.month(.abbreviated).day().year()
+        let range = calendar.isDate(first.date, inSameDayAs: last.date) ? first.date.formatted(style)
+            : first.date.formatted(style) + " – " + last.date.formatted(style)
+        return "Posted activity, " + range
+    }
+
+    private func linked(_ card: StatCard, flow: CashFlowFilter?) -> some View {
+        Button {
+            if let flow { state.openLedger(month: selectedMonth, flow: flow, allTime: allTime) }
+            else { state.selectionDate = selectedMonth; state.destination = .netWorth }
+        } label: { card }
+        .buttonStyle(.row)
+        .accessibilityIdentifier(card.identifier ?? "")
+        .accessibilityHint(flow == nil ? "Open net worth details" : "Open the posted entries in this total")
     }
 
     private var ledgerLabel: String {
-        let date = selectedMonth.formatted(.dateTime.month(.wide).year())
+        let date = allTime ? "All Time" : selectedMonth.formatted(.dateTime.month(.wide).year())
         switch scope {
+        case .excluded: return "Outside income and spending, " + date
+        case .excludedIn: return "Excluded inflows, " + date
+        case .excludedOut: return "Excluded outflows, " + date
+        case .unmatched: return "Unmatched transfers, " + date
+        case .route: return "Transfer details, including related posting dates"
         case .month: return date
-        case .flow: return (["Saved","Drawdown"].contains(selection) ? "Cash flow" : selection) + ", " + date
+        case .transfer(let id):
+            let group = report?.transferDetails[selectedMonth]?.group(id)
+            return [group?.title, group?.detail, date].compactMap { $0 }.joined(separator: ", ")
+        case .earlier: return "After the prior balance, before " + date
+        case .outside: return "Outside balance dates, " + date
+        case .account(let id): return (report?.accountNames[id] ?? "Account") + ", " + date
+        case .flow(let branch, let merchant):
+            let title = branch == .saved || branch == .drawdown ? "Cash flow" : branch.title
+            return [merchant?.name, title, date].compactMap { $0 }.joined(separator: ", ")
         case .day(let day): return day.formatted(.dateTime.month(.wide).day().year())
         }
     }
@@ -201,52 +308,99 @@ private struct OverviewCards {
     let net: StatCard
 
     init(period: BalanceBridgeMonth, flow: MonthlyCashFlow, report: OverviewReport, state: AppState,
-         calendar: Calendar, current: Bool) {
+         calendar: Calendar) {
         let currency = state.currency
+        let oneAccount = report.accounts.count == 1
+        let balanceLabel = oneAccount ? "Account balance" : "Net worth"
+        let netLabel = "Net cash flow"
+        if report.lifetime != nil {
+            let latest = report.balanceHistory.last
+            worth = StatCard(label: balanceLabel, value: latest.map { money($0.amount, currency) } ?? "—",
+                             change: nil, note: latest == nil ? "Missing balances" : (oneAccount ? report.accounts.first?.name : "Latest balances"),
+                             explanation: oneAccount ? "Only one account is included in this currency" : "Assets less debts at the latest available balances",
+                             trend: report.balanceHistory.map { $0.amount }, trendTint: .accent, lead: true, identifier: "overview-worth")
+            let observed = !flow.transactions.isEmpty || report.financial[period.date]?.partial == false
+            func total(_ label: String, _ value: Decimal, _ explanation: String, _ id: String, signed: Bool = false) -> StatCard {
+                StatCard(label: label, value: observed ? (signed ? signedMoney(value, currency) : money(value, currency)) : "—",
+                         tint: signed ? .change(value) : .text, change: nil, note: observed ? nil : "No posted activity",
+                         explanation: explanation, identifier: id)
+            }
+            income = total("Income", flow.netIncome, "Posted income after reversals", "overview-income")
+            spending = total("Spending", flow.netSpending, "Purchases after refunds, excluding transfers", "overview-spending")
+            net = total(netLabel, flow.netSavings, "Income less spending before transfers", "overview-net", signed: true)
+            return
+        }
         let history = report.months.filter { $0.date <= period.date }
-        let flows = history.map { month in report.cashFlows[month.date].flatMap { $0.transactions.isEmpty ? nil : $0 } }
+        let flows = history.map { month in
+            report.cashFlows[month.date].flatMap { $0.transactions.isEmpty && report.financial[month.date]?.partial != false ? nil : $0 }
+        }
         let priorDate = calendar.date(byAdding: .month, value: -1, to: period.date) ?? period.date
         let prior: MonthlyCashFlow?
         let versus: String
+        var noPrior = "No entries in " + priorDate.formatted(.dateTime.month(.wide))
+        var running = false
         if let partial = report.priorToDate, partial.month == period.date {
             // A month still running is compared with the same days of the month before.
+            running = true
             prior = partial.flow.transactions.isEmpty ? nil : partial.flow
-            versus = "vs " + partial.start.formatted(.dateTime.month(.abbreviated).day()) + "\u{2013}"
-                + partial.through.formatted(.dateTime.day())
+            let days = partial.start.formatted(.dateTime.month(.abbreviated).day()) + "\u{2013}" + partial.through.formatted(.dateTime.day())
+            versus = "vs " + days
+            noPrior = "No entries " + days
         } else {
             prior = report.cashFlows[priorDate].flatMap { $0.transactions.isEmpty ? nil : $0 }
             versus = "vs " + priorDate.formatted(.dateTime.month(.wide))
         }
-        let noPrior = "No entries in " + priorDate.formatted(.dateTime.month(.wide))
+        // Records that begin part-way through the month before make it a part-month: no comparison, and why.
+        var comparable = prior
+        if let first = report.firstRecord, calendar.isDate(first, equalTo: priorDate, toGranularity: .month),
+           calendar.component(.day, from: first) > 3 {
+            comparable = nil
+            noPrior = "Records start " + first.formatted(.dateTime.month(.abbreviated).day())
+        }
 
+        let hasActivity = !flow.transactions.isEmpty || report.financial[period.date]?.partial == false
+        if !hasActivity {
+            comparable = nil
+            noPrior = "No posted cash flow"
+        }
         func against(_ now: Decimal, _ before: Decimal?, risingIsGood: Bool, percent: Bool = true) -> Change? {
             guard let before else { return nil }
             return Change(amount: now - before, fraction: percent && before > 0 ? (now - before) / before : nil,
                           period: versus, currency: currency, risingIsGood: risingIsGood)
         }
 
+        // With nothing or a debt to start from, a percentage means nothing; the amount still shows.
+        let check = report.comparisons[period.date]
+        let span: String
+        if oneAccount, let first = check?.accounts.first?.first, first.date < period.date,
+           let last = check?.accounts.first?.last {
+            let format = Date.FormatStyle.dateTime.month(.abbreviated).day()
+            span = first.date.formatted(format) + " – " + last.date.formatted(format)
+        } else { span = "between reports" }
         let worthChange = period.change.flatMap { change in
-            period.opening.flatMap { $0 > 0 ? Change(amount: change, fraction: change / $0, period: "this month", currency: currency) : nil }
+            period.opening.map { Change(amount: change, fraction: $0 > 0 ? change / $0 : nil, period: span, currency: currency) }
         }
-        worth = StatCard(label: "Net worth", value: period.closing.map { money($0, currency) } ?? "—",
-                         change: worthChange, note: current ? "Latest balance" : "Month end",
-                         explanation: "Assets less debts at the end of the month",
+        // A trend line is of whole months: the month under way would always dip at the end.
+        let trendFlows = running ? Array(flows.dropLast()) : flows
+        worth = StatCard(label: balanceLabel, value: period.closing.map { money($0, currency) } ?? "—",
+                         change: worthChange, note: period.closing == nil ? "Missing balance reports" : "Latest reported balance",
+                         explanation: oneAccount ? "Only one account is included in this currency" : "Assets less debts at the end of the month",
                          trend: history.map(\.closing),
                          trendTint: worthChange.map { Color.change($0.amount) } ?? .accent,
                          lead: true, identifier: "overview-worth")
-        income = StatCard(label: "Income", value: money(flow.income, currency),
-                          change: against(flow.income, prior?.income, risingIsGood: true), note: noPrior,
-                          explanation: "Posted inflows, excluding transfers between your accounts",
-                          trend: flows.map { $0?.income }, trendTint: .gain, identifier: "overview-income")
-        spending = StatCard(label: "Spending", value: money(flow.spent, currency),
-                            change: against(flow.spent, prior?.spent, risingIsGood: false), note: noPrior,
+        income = StatCard(label: "Income", value: hasActivity ? money(flow.netIncome, currency) : "—",
+                          change: against(flow.netIncome, comparable?.netIncome, risingIsGood: true), note: noPrior,
+                          explanation: "Income after reversals, excluding transfers" + (running ? ". The trend line is of whole months" : ""),
+                          trend: trendFlows.map { $0?.netIncome }, trendTint: .gain, identifier: "overview-income")
+        spending = StatCard(label: "Spending", value: hasActivity ? money(flow.netSpending, currency) : "—",
+                            change: against(flow.netSpending, comparable?.netSpending, risingIsGood: false), note: noPrior,
                             explanation: "Purchases after refunds, excluding transfers",
-                            trend: flows.map { $0?.spent }, trendTint: .accent, identifier: "overview-spending")
-        net = StatCard(label: "Net cash flow", value: signedMoney(flow.netSavings, currency),
+                            trend: trendFlows.map { $0?.netSpending }, trendTint: .accent, identifier: "overview-spending")
+        net = StatCard(label: netLabel, value: hasActivity ? signedMoney(flow.netSavings, currency) : "—",
                        tint: .change(flow.netSavings),
-                       change: against(flow.netSavings, prior?.netSavings, risingIsGood: true, percent: false), note: noPrior,
-                       explanation: "Income less spending",
-                       trend: flows.map { $0?.netSavings }, trendTint: .change(flow.netSavings),
+                       change: against(flow.netSavings, comparable?.netSavings, risingIsGood: true, percent: false), note: noPrior,
+                       explanation: "Income less spending before transfers",
+                       trend: trendFlows.map { $0?.netSavings }, trendTint: .change(flow.netSavings),
                        trendCrossesZero: true, identifier: "overview-net")
     }
 }

@@ -1,25 +1,25 @@
 import FinanceCore
 import SwiftUI
 
-struct LedgerRow: Identifiable {
+struct LedgerRow: Identifiable, Sendable {
     let id: String
     let transaction: LedgerTransaction
     let accountName: String
 }
 
-private enum TransactionOrder: String, CaseIterable {
+enum TransactionOrder: String, CaseIterable {
     case newest = "Newest first", oldest = "Oldest first", largest = "Largest amount"
 }
 
-private enum TransactionScope: String, CaseIterable {
+enum TransactionScope: String, CaseIterable {
     case all = "All entries", inflows = "Credits", outflows = "Debits", transfer = "Transfers", pending = "Pending"
 
     func accepts(_ entry: LedgerTransaction) -> Bool {
         switch self {
         case .all: true
-        case .inflows: entry.amount > 0 && !SpendingCategory.isTransfer(entry.category)
-        case .outflows: entry.amount < 0 && !SpendingCategory.isTransfer(entry.category)
-        case .transfer: SpendingCategory.isTransfer(entry.category)
+        case .inflows: entry.amount > 0 && entry.contributesToEarningsOrSpending
+        case .outflows: entry.amount < 0 && entry.contributesToEarningsOrSpending
+        case .transfer: entry.isMovement
         case .pending: entry.isPending
         }
     }
@@ -35,78 +35,156 @@ private enum TransactionScope: String, CaseIterable {
     }
 }
 
+/// A view redraw (including focus or resize) never sorts rows or rebuilds a cash-flow diagram.
+struct TransactionList: Sendable {
+    let rows: [LedgerRow]
+    let categories: [String]
+    let totals: MonthSummary?
+}
+
+struct TransactionQuery: Equatable, Sendable {
+    let revision: UInt64
+    let currency: String
+    let month: Date
+    let periodEnd: Date
+    let through: Date
+    let allTime: Bool
+    let selection: LedgerSelection?
+    let scope: TransactionScope
+    let order: TransactionOrder
+    let query: String
+    let accountID: String?
+    let category: String?
+    let merchant: String?
+    let day: Date?
+    let budget: String?
+    let cashFilter: CashFlowFilter?
+
+    func evaluate(_ snapshot: LedgerSnapshot, placements: [String: String]) throws -> TransactionList {
+        let entries = AppState.entries(in: snapshot, currency: currency, month: month, through: through,
+                                       allTime: allTime, selection: selection)
+        let names = Dictionary(snapshot.accounts.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let budgetKeys = budget.map { name in
+            var analytics = LedgerAnalytics(snapshot: snapshot, currency: currency)
+            analytics.placements = placements
+            return Set(analytics.budgetActivity(category: name, month: month, through: periodEnd).rows.map(AppState.rowKey))
+        }
+        let merchantKey = merchant.map(MerchantName.key)
+        let categoryKey = category.map(SpendingCategory.key)
+        let calendar = Calendar.current
+        var filtered = try entries.compactMap { entry -> LedgerRow? in
+            try Task.checkCancellation()
+            guard scope.accepts(entry), cashFilter?.includes(entry) ?? true, accountID == nil || accountID == entry.accountID,
+                  categoryKey.map({ $0 == SpendingCategory.key(CashTotals.expenseName(entry)) }) ?? true,
+                  day.map({ calendar.isDate(entry.date, inSameDayAs: $0) }) ?? true,
+                  budgetKeys?.contains(AppState.rowKey(entry)) ?? true,
+                  merchantKey == nil || merchantKey == MerchantName.key(entry.merchant) else { return nil }
+            let name = names[entry.accountID] ?? entry.accountID
+            guard term.isEmpty || entry.merchant.localizedCaseInsensitiveContains(term) ||
+                    entry.category.localizedCaseInsensitiveContains(term) || name.localizedCaseInsensitiveContains(term) ||
+                    entry.note?.localizedCaseInsensitiveContains(term) == true ||
+                    NSDecimalNumber(decimal: entry.amount).stringValue.localizedCaseInsensitiveContains(term) else { return nil }
+            return LedgerRow(id: AppState.rowKey(entry), transaction: entry, accountName: name)
+        }
+        try Task.checkCancellation()
+        filtered.sort { lhs, rhs in
+            if order == .largest, abs(lhs.transaction.amount) != abs(rhs.transaction.amount) { return abs(lhs.transaction.amount) > abs(rhs.transaction.amount) }
+            if lhs.transaction.date == rhs.transaction.date { return lhs.id < rhs.id }
+            return order == .oldest ? lhs.transaction.date < rhs.transaction.date : lhs.transaction.date > rhs.transaction.date
+        }
+        try Task.checkCancellation()
+        let activity = filtered.compactMap { item -> LedgerTransaction? in
+            let row = item.transaction
+            return !row.isPending && !row.isMovement && row.contributesToEarningsOrSpending ? row : nil
+        }
+        return TransactionList(rows: filtered, categories: Set(entries.map(\.category)).sorted(),
+                               totals: activity.isEmpty ? nil : CashTotals(activity).summary)
+    }
+}
+
 struct TransactionsView: View {
     let state: AppState
     @State private var query = ""
     @State private var accountID: String?
     @State private var category: String?
     @State private var merchant: String?
+    @State private var showBreakdown = false
+    @State private var day: Date?
+    @State private var budget: String?
+    @State private var cashFilter: CashFlowFilter?
+    @State private var overviewSelection: LedgerSelection?
     @State private var scope = TransactionScope.all
     @State private var order = TransactionOrder.newest
     @State private var selectedID: String?
-    @State private var width: CGFloat = 850
+    @State private var showAccount = true
     @FocusState private var searchFocused: Bool
 
     private var accounts: [FinancialAccount] {
         state.snapshot.accounts.filter { $0.currency.caseInsensitiveCompare(state.currency) == .orderedSame }.sorted { $0.name < $1.name }
     }
-    private var hasFilter: Bool { accountID != nil || category != nil || merchant != nil || !query.isEmpty || scope != .all }
+    private var hasFilter: Bool {
+        overviewSelection != nil || day != nil || budget != nil || cashFilter != nil || accountID != nil ||
+            category != nil || merchant != nil || !query.isEmpty || scope != .all
+    }
 
-    private func rows(in entries: [LedgerTransaction]) -> [LedgerRow] {
-        let names = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0.name) })
-        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        var filtered = entries.compactMap { entry -> LedgerRow? in
-            guard scope.accepts(entry), accountID == nil || accountID == entry.accountID,
-                  category == nil || category == entry.category,
-                  merchant == nil || merchant?.localizedCaseInsensitiveCompare(entry.merchant) == .orderedSame else { return nil }
-            let name = names[entry.accountID] ?? entry.accountID
-            guard term.isEmpty || [entry.merchant, entry.category, name].contains(where: { $0.localizedCaseInsensitiveContains(term) }) else { return nil }
-            return LedgerRow(id: AppState.rowKey(entry), transaction: entry, accountName: name)
-        }
-        filtered.sort { lhs, rhs in
-            if order == .largest, abs(lhs.transaction.amount) != abs(rhs.transaction.amount) { return abs(lhs.transaction.amount) > abs(rhs.transaction.amount) }
-            if lhs.transaction.date == rhs.transaction.date { return lhs.id < rhs.id }
-            return order == .oldest ? lhs.transaction.date < rhs.transaction.date : lhs.transaction.date > rhs.transaction.date
-        }
-        return filtered
+    @State private var loaded: TransactionQuery?
+    @State private var result: TransactionList?
+
+    private var request: TransactionQuery {
+        TransactionQuery(revision: state.ledgerRevision, currency: state.currency, month: state.selectionDate,
+                         periodEnd: state.periodEnd, through: state.throughToday, allTime: state.transactionsAllTime,
+                         selection: overviewSelection, scope: scope, order: order, query: query, accountID: accountID,
+                         category: category, merchant: merchant, day: day, budget: budget, cashFilter: cashFilter)
     }
 
     var body: some View {
-        let entries = state.periodTransactions
-        let visible = rows(in: entries)
-        let snapshot = LedgerSnapshot(accounts: accounts, transactions: visible.map(\.transaction))
-        let summary = LedgerAnalytics(snapshot: snapshot, currency: state.currency).month(containing: state.selectionDate)
-        VStack(alignment: .leading, spacing: 17) {
+        let input = request
+        let list = loaded == input ? result : nil
+        let visible = list?.rows ?? []
+        let categories = list?.categories ?? []
+        let flow = list?.totals
+        let observed = flow != nil
+        VStack(alignment: .leading, spacing: Space.x4) {
             HStack(alignment: .bottom, spacing: Space.x10) {
-                Figure(label: "Posted income", value: money(summary.income, state.currency))
-                Figure(label: "Net spending", value: money(summary.expenses, state.currency))
-                Figure(label: "Net cash flow", value: signedMoney(summary.saved, state.currency),
-                       tint: .change(summary.saved))
+                // With a filter on, these cover only the entries listed, and say so.
+                Figure(label: hasFilter ? "Income in these entries" : "Posted income", value: flow.map { money($0.income, state.currency) } ?? "—")
+                Figure(label: hasFilter ? "Net spending in these entries" : "Net spending", value: flow.map { money($0.expenses, state.currency) } ?? "—", identifier: "ledger-spending")
+                Figure(label: hasFilter ? "Net of these entries" : "Net cash flow", value: flow.map { signedMoney($0.saved, state.currency) } ?? "—",
+                       tint: .change(flow?.saved ?? 0))
                 Spacer(minLength: 0)
             }.padding(.vertical, Space.x1)
+            if !hasFilter, observed, !state.transactionsAllTime {
+                DisclosureGroup("Spending breakdown", isExpanded: $showBreakdown) {
+                    SpendingShapeSection(state: state, category: $category).padding(.top, Space.x3)
+                }.accessibilityIdentifier("ledger-breakdown")
+            }
+            if !visible.isEmpty && !observed {
+                Caption("Only posted income, purchases and refunds through the selected period count toward these totals.")
+            }
             Rule()
-            HStack(spacing: 18) {
+            HStack(spacing: Space.x5) {
                 ForEach(TransactionScope.allCases, id: \.self) { item in
                     Button { scope = item } label: {
                         Text(item.rawValue).font(.role(scope == item ? .bodyStrong : .body))
-                            .foregroundStyle(scope == item ? Color.text : Color.textSecondary).padding(.bottom, 7)
+                            .foregroundStyle(scope == item ? Color.text : Color.textSecondary).padding(.bottom, Space.x2)
                             .overlay(alignment: .bottom) { if scope == item { Rectangle().fill(Color.text).frame(height: 2) } }
                             .contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityAddTraits(scope == item ? .isSelected : [])
+                    }.buttonStyle(.row).accessibilityAddTraits(scope == item ? .isSelected : [])
                         .accessibilityIdentifier("ledger-scope-" + item.identifier)
                 }
             }
-            HStack(spacing: 9) {
-                HStack(spacing: 7) {
+            HStack(spacing: Space.x2) {
+                HStack(spacing: Space.x2) {
                     Image(systemName: "magnifyingglass").foregroundStyle(Color.textSecondary)
-                    TextField("Search merchant, category, or account", text: $query).textFieldStyle(.plain)
+                    TextField("Search merchant, category, account, note or amount", text: $query).textFieldStyle(.plain)
                         .focused($searchFocused).accessibilityIdentifier("ledger-search")
                     if !query.isEmpty {
                         Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
-                            .buttonStyle(.plain).foregroundStyle(Color.textSecondary).accessibilityLabel("Clear search")
+                            .buttonStyle(.pressable).foregroundStyle(Color.textSecondary).accessibilityLabel("Clear search")
                     }
-                }.padding(.horizontal, 10).frame(height: 30)
-                 .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(Color.rule, lineWidth: 1).allowsHitTesting(false) }
+                }.padding(.horizontal, Space.x3).frame(height: 30)
+                 .overlay { RoundedRectangle(cornerRadius: Radius.element).strokeBorder(searchFocused ? Color.accent : Color.ruleStrong, lineWidth: Metrics.hairline).allowsHitTesting(false) }
                 Menu {
                     Picker("Account", selection: $accountID) {
                         Text("All accounts").tag(String?.none)
@@ -114,7 +192,7 @@ struct TransactionsView: View {
                     }
                     Picker("Category", selection: $category) {
                         Text("All categories").tag(String?.none)
-                        ForEach(Array(Set(entries.map(\.category) + [category].compactMap { $0 })).sorted(), id: \.self) { Text($0).tag(Optional($0)) }
+                        ForEach(Array(Set(categories + [category].compactMap { $0 })).sorted(), id: \.self) { Text($0).tag(Optional($0)) }
                     }
                 } label: { Label("Filter", systemImage: "line.3.horizontal.decrease") }
                     .fixedSize().accessibilityIdentifier("ledger-filter")
@@ -122,42 +200,74 @@ struct TransactionsView: View {
                     ForEach(TransactionOrder.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }.labelsHidden().pickerStyle(.menu).fixedSize().accessibilityIdentifier("ledger-sort")
             }
-            HStack(spacing: 9) {
-                Text("\(visible.count) \(visible.count == 1 ? "entry" : "entries")")
+            HStack(spacing: Space.x2) {
+                Text(list == nil ? "Updating…" : "\(visible.count) \(visible.count == 1 ? "entry" : "entries")")
                     .font(.role(.bodyStrong)).foregroundStyle(Color.text)
                     .accessibilityIdentifier("ledger-count")
+                if let overviewSelection {
+                    token(overviewSelection.label) { self.overviewSelection = nil }
+                        .help(overviewSelection.label)
+                        .accessibilityIdentifier("ledger-overview-filter")
+                }
                 if let name = accounts.first(where: { $0.id == accountID })?.name { token(name) { accountID = nil } }
                 if let category { token(category) { self.category = nil } }
+                if let day { token(day.formatted(.dateTime.month(.wide).day())) { self.day = nil } }
+                if let budget { token(budget + " budget") { self.budget = nil } }
+                if let cashFilter { token(cashFilter.rawValue) { self.cashFilter = nil } }
                 if let merchant { token(merchant) { self.merchant = nil } }
                 Spacer(minLength: 0)
                 if hasFilter {
-                    Button("Clear filters", action: reset).buttonStyle(.plain).foregroundStyle(Color.textSecondary)
+                    Button("Clear filters", action: reset).buttonStyle(.pressable).foregroundStyle(Color.textSecondary)
                         .accessibilityIdentifier("ledger-clear-filters")
                 }
             }.font(.role(.caption))
-            if visible.isEmpty {
-                EmptyMessage(symbol: "list.bullet.rectangle", title: entries.isEmpty ? "No transactions this month" : "No matching entries",
-                             detail: entries.isEmpty ? "Import a statement or select another month." : "Change the scope, clear the search, or adjust the filters.")
+            if list == nil {
+                ProgressView("Loading transactions").controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if visible.isEmpty {
+                let emptyPeriod = categories.isEmpty && overviewSelection == nil
+                EmptyMessage(symbol: "list.bullet.rectangle", title: emptyPeriod ? "No transactions in this period" : "No matching entries",
+                             detail: emptyPeriod ? "Import a statement or select another month." : "Change the scope, clear the search, or adjust the filters.")
             } else {
                 ledgerTable(visible)
             }
         }
         .foregroundStyle(Color.text)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onGeometryChange(for: Bool.self) { $0.size.width > 630 } action: { showAccount = $0 }
+        .task(id: input) {
+            guard state.isReady, !state.isLocked, input == request, loaded != input else { return }
+            if !input.query.isEmpty { try? await Task.sleep(for: .milliseconds(90)) }
+            guard !Task.isCancelled, input == request else { return }
+            let snapshot = state.snapshot, placements = state.overlay.categoryGroups
+            guard let next = try? await state.screenReport(for: input, build: {
+                try input.evaluate(snapshot, placements: placements)
+            }), !Task.isCancelled, input == request, !state.isLocked else { return }
+            result = next
+            loaded = input
+        }
         .background { Button("Find transactions") { searchFocused = true }.keyboardShortcut("f").hidden() }
         .sheet(isPresented: Binding(get: { selectedID != nil }, set: { if !$0 { selectedID = nil } })) {
-            if let entry = state.snapshot.transactions.first(where: { AppState.rowKey($0) == selectedID }) {
+            if let id = selectedID, let entry = state.presentedRow(id: id) {
                 let row = LedgerRow(id: AppState.rowKey(entry), transaction: entry,
                                     accountName: state.snapshot.accounts.first(where: { $0.id == entry.accountID })?.name ?? "Account")
                 TransactionInspector(state: state, row: row, dismiss: { selectedID = nil }).frame(width: 390, height: 445)
             }
         }
+        .onChange(of: state.selectionDate) {
+            if state.ledgerRequest == nil { day = nil; overviewSelection = nil }
+        }
+        .onChange(of: state.transactionsAllTime) {
+            if state.ledgerRequest == nil { overviewSelection = nil }
+        }
         .onChange(of: state.isSample) { reset(); selectedID = nil }
         .onChange(of: state.currency) { reset(); selectedID = nil }
+        .onChange(of: state.overlay.privateMerchants) { reset() }
         .onChange(of: state.ledgerRequest?.id, initial: true) {
             guard let request = state.ledgerRequest else { return }
             scope = .all; query = ""
             accountID = request.accountID; category = request.category; merchant = request.merchant
+            state.transactionsAllTime = request.allTime
+            day = request.day; budget = request.budget; cashFilter = request.flow
+            overviewSelection = request.selection
             selectedID = request.rowKey
             state.ledgerRequest = nil
         }
@@ -166,9 +276,9 @@ struct TransactionsView: View {
     private func ledgerTable(_ visible: [LedgerRow]) -> some View {
         Table(visible, selection: $selectedID) {
             TableColumn("Date") { row in
-                Text(row.transaction.date.formatted(.dateTime.month(.abbreviated).day())).monospacedDigit()
+                Text(row.transaction.date.formatted(.dateTime.month(.abbreviated).day().year())).monospacedDigit()
                     .foregroundStyle(Color.textSecondary)
-            }.width(min: 53, ideal: 65, max: 82)
+            }.width(min: 86, ideal: 108, max: 130)
             TableColumn("Merchant") { row in
                 HStack(spacing: Space.x2) {
                     Text(row.transaction.merchant).font(.role(.bodyStrong)).lineLimit(1)
@@ -176,7 +286,7 @@ struct TransactionsView: View {
                 }.padding(.vertical, Space.x1)
             }.width(min: 100, ideal: 190)
             TableColumn("Category") { row in CategoryLabel(category: row.transaction.category) }.width(min: 90, ideal: 130)
-            if width > 630 {
+            if showAccount {
                 TableColumn("Account") { row in Text(row.accountName).lineLimit(1).foregroundStyle(Color.textSecondary) }.width(min: 73, ideal: 115)
             }
             TableColumn("Amount") { row in
@@ -194,13 +304,16 @@ struct TransactionsView: View {
     }
 
     private func token(_ name: String, remove: @escaping () -> Void) -> some View {
-        Button(action: remove) { HStack(spacing: 4) { Text(name).lineLimit(1); Image(systemName: "xmark").font(.role(.caption)) } }
-            .buttonStyle(.plain).foregroundStyle(Color.textSecondary)
-            .padding(.horizontal, 6).padding(.vertical, 3).background(Color.rule.opacity(0.32), in: RoundedRectangle(cornerRadius: 4))
+        Button(action: remove) { HStack(spacing: Space.x1) { Text(name).lineLimit(1); Image(systemName: "xmark").font(.role(.caption)) } }
+            .buttonStyle(.pressable).foregroundStyle(Color.textSecondary)
+            .padding(.horizontal, Space.x2).padding(.vertical, Space.x1).background(Color.rule.opacity(0.32), in: RoundedRectangle(cornerRadius: 4))
             .accessibilityLabel("Remove \(name) filter")
     }
 
-    private func reset() { query = ""; accountID = nil; category = nil; merchant = nil; scope = .all }
+    private func reset() {
+        query = ""; accountID = nil; category = nil; merchant = nil; day = nil; budget = nil
+        cashFilter = nil; overviewSelection = nil; scope = .all
+    }
 }
 
 struct TransactionInspector: View {
@@ -210,41 +323,81 @@ struct TransactionInspector: View {
     @State private var custom = ""
     /// A rule Stashed offers after a category change, so the merchant's other transactions follow.
     @State private var offer: RuleOffer?
+    @State private var confirmingReveal = false
 
     var body: some View {
         let entry = row.transaction
-        let categories = Set(state.categoryNames + ["Transfer", entry.category])
+        let categories = Set(state.visibleCategoryNames + ["Transfer", entry.category])
         ScrollView {
-            VStack(alignment: .leading, spacing: 15) {
+            VStack(alignment: .leading, spacing: Space.x4) {
                 HStack {
                     Caption("Transaction detail")
                     Spacer()
-                    Button(action: dismiss) { Image(systemName: "xmark") }.buttonStyle(.plain)
+                    Button(action: dismiss) { Image(systemName: "xmark") }.buttonStyle(.pressable)
                         .accessibilityLabel("Close transaction").accessibilityIdentifier("transaction-close")
                 }
                 Text(entry.merchant).font(.role(.heading)).textSelection(.enabled).accessibilityIdentifier("transaction-merchant")
                 Text(money(entry.amount, state.currency, cents: true)).font(.role(.figure)).monospacedDigit()
                     .accessibilityIdentifier("transaction-amount")
+                let masked = state.isPrivateMerchant(entry)
+                Toggle("Private merchant", isOn: Binding(get: { masked }, set: { enabled in
+                    offer = nil
+                    if enabled { state.setPrivateMerchant(true, for: entry) }
+                    else { confirmingReveal = true }
+                })).disabled(state.isBusy)
+                    .accessibilityIdentifier("transaction-private-merchant")
+                    .confirmationDialog("Show the original merchant name again?", isPresented: $confirmingReveal) {
+                        Button("Show name") { state.setPrivateMerchant(false, for: entry) }
+                        Button("Cancel", role: .cancel) {}
+                    }
+                Text("Show matching past and future charges as “\(LedgerOverlay.privateLabel)” and hide their notes. Categories and totals stay the same.")
+                    .font(.role(.caption)).foregroundStyle(Color.textSecondary).fixedSize(horizontal: false, vertical: true)
                 Rule()
                 LabeledContent("Date", value: entry.date.formatted(date: .abbreviated, time: .omitted))
                 LabeledContent("Account", value: row.accountName)
                 LabeledContent("Status", value: entry.isPending ? "Pending" : "Posted")
+                if let kind = entry.economicKind {
+                    if let peer = entry.transferPeer {
+                        LabeledContent("Linked account", value: state.snapshot.accounts.first { $0.id == peer.accountID }?.name ?? "Transfer")
+                    } else {
+                        Menu {
+                            Button("Use statement evidence") { state.setPurpose(nil, for: entry) }
+                            Divider()
+                            ForEach(EconomicKind.allCases, id: \.self) { option in
+                                Button(option.title) { state.setPurpose(option, for: entry) }
+                            }
+                        } label: { LabeledContent("Purpose", value: kind.title) }
+                        .accessibilityIdentifier("transaction-purpose")
+                    }
+                    if let event = state.journal?.event(for: entry) { Caption(event.explanation) }
+                }
                 Rule()
                 Picker("Category", selection: Binding(get: { entry.category }, set: { next in
                     change(entry, to: next)
-                })) { ForEach(categories.sorted(), id: \.self) { Text($0).tag($0) } }
+                })) {
+                    ForEach(CategoryCatalog.arranged(Array(categories), placements: state.overlay.categoryGroups)) { group in
+                        Section(group.name) { ForEach(group.categories, id: \.self) { Text($0).tag($0) } }
+                    }
+                }
                     .accessibilityIdentifier("transaction-category")
-                if let offer { ruleOffer(offer) }
+                if let local = state.localCategory(for: entry) {
+                    Text("Estimated by \(local.engine). Choose a category above to correct it.")
+                        .font(.role(.caption)).foregroundStyle(Color.textSecondary)
+                        .accessibilityIdentifier("transaction-local-category")
+                }
+                if let offer, !masked { ruleOffer(offer) }
                 HStack {
                     TextField("Custom category", text: $custom).onSubmit(save).accessibilityIdentifier("transaction-custom-category")
                     Button("Apply", action: save).disabled(custom.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .accessibilityIdentifier("transaction-apply-category")
                 }
+                Button("Manage categories") { state.destination = .categories }
+                    .buttonStyle(.pressable).font(.role(.caption)).foregroundStyle(Color.accent).accessibilityIdentifier("transaction-manage-categories")
                 if entry.splitParentID == nil, state.edit(for: entry).category != nil {
                     Button("Restore imported category") { state.setCategory(nil, for: entry) }
                         .foregroundStyle(Color.accent).accessibilityIdentifier("transaction-restore-category")
                 }
-            }.padding(22)
+            }.padding(Space.x6)
         }.background(Color.canvas).foregroundStyle(Color.text).onChange(of: row.id) { custom = ""; offer = nil }
     }
 
@@ -277,5 +430,44 @@ struct TransactionInspector: View {
                 }
             }
         }.accessibilityElement(children: .contain).accessibilityIdentifier("transaction-rule-offer")
+    }
+}
+
+extension EconomicKind {
+    var title: String {
+        switch self {
+        case .income: "Income"
+        case .expense: "Expense or refund"
+        case .savings: "Savings transfer"
+        case .cardPayment: "Card payment"
+        case .transfer: "Transfer"
+        case .debtPrincipal: "Loan principal"
+        case .investment: "Investment transfer"
+        case .valuation: "Valuation change"
+        case .unresolved: "Unresolved"
+        }
+    }
+}
+
+extension JournalEvent {
+    var explanation: String {
+        let source: String = switch basis {
+        case .automaticPair: "The amount, currency, dates and transfer details match one other account."
+        case .confirmedPair: "You linked these two entries."
+        case .correction: "You set this purpose."
+        case .statementAllocation: "The statement itemizes this part of the payment."
+        case .split: "This amount comes from a split."
+        case .invalidLink: "The linked entry is missing or no longer matches."
+        case .invalidSplit: "The split no longer adds up to this entry."
+        case .classification: "Based on the description, account and category."
+        }
+        let effect: String = switch kind {
+        case .income: "Included in income."
+        case .expense: "Included in spending after credits."
+        case .valuation: "Changes account value only."
+        case .unresolved: "Included in account activity only. Choose a purpose to resolve it."
+        default: resolution == .paired ? "Counted once as movement." : "Only one side is recorded. Excluded from income and spending."
+        }
+        return source + " " + effect
     }
 }

@@ -26,13 +26,9 @@ struct HistoryCoverage: View {
         let byYear = Dictionary(grouping: months) { calendar.component(.year, from: $0.date) }
         let observed = months.filter { $0.postedCount > 0 }.count
         let columns = Set((1...12).map { MonthColumn(number: $0) }).union(months.map { column($0.date) }).sorted()
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Record coverage").font(.role(.bodyStrong))
-                Spacer()
-                Text("\(observed) of \(months.count) months with postings").font(.role(.caption)).foregroundStyle(Color.textSecondary)
-            }
-            HStack(spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.x2) {
+            Caption("\(observed) of \(months.count) months with postings")
+            HStack(spacing: Space.x1) {
                 Color.clear.frame(width: 36, height: 1)
                 ForEach(columns, id: \.self) { column in
                     Text(header(column.number) + (column.isLeap ? "⁺" : "")).font(.role(.caption)).foregroundStyle(Color.textSecondary)
@@ -41,32 +37,35 @@ struct HistoryCoverage: View {
             }
             ForEach(byYear.keys.sorted(), id: \.self) { year in
                 let row = Dictionary(uniqueKeysWithValues: (byYear[year] ?? []).map { (column($0.date), $0) })
-                HStack(spacing: 4) {
+                HStack(spacing: Space.x1) {
                     Text(String(year)).font(.role(.caption)).monospacedDigit().frame(width: 36, alignment: .leading)
                     ForEach(columns, id: \.self) { column in
                         if let item = row[column] {
                             Button { select(item.date) } label: {
-                                RoundedRectangle(cornerRadius: 3)
-                                    .fill(color(item)).frame(maxWidth: .infinity).frame(height: 19)
+                                RoundedRectangle(cornerRadius: Radius.inner)
+                                    .fill(color(item)).frame(maxWidth: .infinity).frame(height: Metrics.minimumTarget)
                                     .overlay {
-                                        RoundedRectangle(cornerRadius: 3).strokeBorder(item.date == selected ? Color.text : Color.rule,
+                                        RoundedRectangle(cornerRadius: Radius.inner).strokeBorder(item.date == selected ? Color.text : Color.rule,
                                             lineWidth: item.date == selected ? 2 : (item.postedCount + item.balanceAccountCount == 0 ? 1 : 0))
+                                        if item.postedCount == 0 && item.balanceAccountCount > 0 {
+                                            Image(systemName: "minus").font(.role(.caption)).foregroundStyle(Color.canvas)
+                                                .accessibilityHidden(true)
+                                        }
                                     }
-                            }.buttonStyle(.plain).help(item.date.formatted(.dateTime.month(.wide).year()) + ": " + status(item))
+                            }.buttonStyle(.row).help(item.date.formatted(.dateTime.month(.wide).year()) + ", " + status(item))
                                 .accessibilityLabel(item.date.formatted(.dateTime.month(.wide).year()) + ", " + status(item))
                                 .accessibilityAddTraits(item.date == selected ? .isSelected : [])
-                        } else { Color.clear.frame(maxWidth: .infinity).frame(height: 19).accessibilityHidden(true) }
+                        } else { Color.clear.frame(maxWidth: .infinity).frame(height: Metrics.minimumTarget).accessibilityHidden(true) }
                     }
                 }
             }
-            HStack(spacing: 15) {
+            HStack(spacing: Space.x4) {
                 legend("Postings", posting)
                 legend("Balance only", balance)
                 legend("No records", Color.canvas)
             }
-            Text("A month with records can still be missing accounts or part of a statement. Select a month to inspect its entries.")
-                .font(.role(.caption)).foregroundStyle(Color.textSecondary)
-        }.padding(.top, 4).accessibilityElement(children: .contain).accessibilityIdentifier("history-coverage")
+            Caption("A month with postings can still have missing days or accounts.")
+        }.padding(.top, Space.x1).accessibilityElement(children: .contain).accessibilityIdentifier("history-coverage")
     }
 
     private func header(_ number: Int) -> String {
@@ -74,6 +73,8 @@ struct HistoryCoverage: View {
         return names.indices.contains(number - 1) ? names[number - 1] : String(number)
     }
     private func status(_ month: HistoryMonth) -> String {
+        if month.postedCount > 0 && month.postedCount == month.transferCount { return "Transfers only" }
+        if month.postedCount > 0 && !month.hasCashActivity { return "Entries awaiting classification" }
         if month.postedCount > 0 { return "\(month.postedCount) posted entries" }
         return month.balanceAccountCount > 0 ? "Balance reports only" : "No records"
     }
@@ -82,9 +83,9 @@ struct HistoryCoverage: View {
         return month.balanceAccountCount > 0 ? balance : Color.canvas
     }
     private func legend(_ label: String, _ fill: Color) -> some View {
-        HStack(spacing: 5) {
+        HStack(spacing: Space.x1) {
             RoundedRectangle(cornerRadius: 2).fill(fill).frame(width: 10, height: 10)
-                .overlay { RoundedRectangle(cornerRadius: 2).strokeBorder(Color.rule, lineWidth: 0.7) }
+                .overlay { RoundedRectangle(cornerRadius: 2).strokeBorder(Color.rule, lineWidth: Metrics.hairline) }
             Text(label).font(.role(.caption)).foregroundStyle(Color.textSecondary)
         }
     }
@@ -93,7 +94,7 @@ struct HistoryCoverage: View {
 struct HistorySpendingChanges: View {
     let state: AppState
     let current: HistoryMonth
-    let prior: HistoryMonth?
+    let prior: HistoryMonth
     let accountID: String?
 
     private struct Change: Identifiable {
@@ -113,13 +114,11 @@ struct HistorySpendingChanges: View {
     }
 
     var body: some View {
-        Divider()
-        if let prior, prior.postedCount > 0 && current.postedCount > 0 {
+        VStack(alignment: .leading, spacing: Space.x2) {
             let ranked = changes(previous: prior)
-            Caption("Largest spending changes from " + prior.date.formatted(.dateTime.month(.abbreviated).year()))
             if ranked.isEmpty { Text("Recorded category spending was unchanged.").font(.role(.body)).foregroundStyle(Color.textSecondary) }
             ForEach(Array(ranked.prefix(4))) { change in
-                Button { state.openLedger(accountID: accountID, category: change.name, month: change.evidence) } label: {
+                Button { state.openLedger(accountID: accountID, category: change.name, month: change.evidence, flow: .spending) } label: {
                     HStack(spacing: Space.x3) {
                         CategoryLabel(category: change.name)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -139,12 +138,9 @@ struct HistorySpendingChanges: View {
                             .font(.role(.amount)).foregroundStyle(Color.change(change.amount, risingIsGood: false))
                             .frame(minWidth: 105, alignment: .trailing)
                         RowDisclosure()
-                    }.contentShape(Rectangle())
-                }.buttonStyle(.plain).help("Open \(change.name) entries in " + change.evidence.formatted(.dateTime.month(.wide).year()))
+                    }.frame(minHeight: Metrics.minimumTarget).contentShape(Rectangle())
+                }.buttonStyle(.row).help("Open \(change.name) entries in " + change.evidence.formatted(.dateTime.month(.wide).year()))
             }
-        } else {
-            Text("A spending comparison needs posted entries in this month and the preceding calendar month.")
-                .font(.role(.caption)).foregroundStyle(Color.textSecondary)
         }
     }
 }

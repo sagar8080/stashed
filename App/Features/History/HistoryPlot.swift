@@ -1,173 +1,199 @@
-import SwiftUI
 import Charts
 import FinanceCore
+import SwiftUI
+
+/// For small changes around a large balance, compact notation can round every
+/// tick to the same label. Pick a shared precision for the entire axis.
+struct HistoryMoneyAxis {
+    let domain: ClosedRange<Double>
+    let ticks: [Double]
+    private let currency: String
+    private let compact: Bool
+
+    init(values: [Double], currency: String, includeZero: Bool, padding: Double = 0.08) {
+        self.currency = currency
+        let dataLow = values.min() ?? 0, dataHigh = values.max() ?? 0
+        let low = includeZero ? min(0, dataLow) : dataLow
+        let high = includeZero ? max(0, dataHigh) : dataHigh
+        let unit = pow(10.0, -Double(currencyDigits(currency)))
+        let width = high > low ? high - low : max(abs(high) * 0.04, 1)
+        let rough = max(unit, width / 4)
+        let base = pow(10.0, floor(log10(rough)))
+        let step = ([1.0, 2, 5, 10].first { $0 * base >= rough } ?? 10) * base
+        let pad = max(unit, width * padding)
+        let start = low == high ? low - width / 2 : low - pad
+        let end = low == high ? high + width / 2 : high + pad
+        domain = start...end
+        let first = ceil(start / step)
+        let labels = (0..<12).map { (first + Double($0)) * step }.filter { $0 <= end }
+        ticks = labels
+        compact = Set(labels.map { axisMoney(Decimal($0), currency) }).count == labels.count
+    }
+
+    func label(_ value: Double) -> String {
+        let amount = CurrencyPrecision.rounded(Decimal(value), currency: currency)
+        return compact ? axisMoney(amount, currency) : money(amount, currency)
+    }
+}
 
 struct HistoryPlot: View {
     let points: [HistoryMonth]
     let metric: HistoryMetric
     let category: String?
     let currency: String
+    let analysis: HistoryAnalysis
     let selection: Int
-    let peak: Int?
     let select: (Int) -> Void
 
-    private struct PlotPoint: Identifiable {
-        let id: Int, segment: Int, amount: Double
-        let income: Double?, spending: Double?
+    private struct Point: Identifiable {
+        let id: Int
+        let amount: Double?
+        let average: Double?
+        let segment: Int
+        let estimated: Bool
+        var x: Double { Double(id) }
     }
 
-    private var series: [PlotPoint] {
+    private var series: [Point] {
         var segment = 0
-        return points.enumerated().compactMap { index, point in
-            guard let amount = metric.amount(point, category: category) else { segment += 1; return nil }
-            return PlotPoint(id: index, segment: segment, amount: amountValue(amount),
-                             income: point.income.map(amountValue), spending: point.spending.map(amountValue))
+        return points.enumerated().map { index, month in
+            let value = metric.amount(month, category: category)
+            let average = metric.average(analysis.averages[month.date], category: category)
+            if metric == .balance ? value == nil : average == nil { segment += 1 }
+            return Point(id: index, amount: value.map(amountValue), average: average.map(amountValue),
+                         segment: segment, estimated: month.isEstimated)
         }
     }
 
     var body: some View {
         let data = series
-        let ticks = [0, points.count / 4, points.count / 2, points.count * 3 / 4, points.count - 1]
-        return Chart {
-            RuleMark(x: .value("Selected month", Double(selection)))
-                .foregroundStyle(Color.ruleStrong).lineStyle(.init(lineWidth: Metrics.hairline, dash: [3, 4]))
-            if !data.isEmpty {
-                RuleMark(y: .value("Zero", 0)).foregroundStyle(Color.rule)
+        let axis = HistoryMoneyAxis(values: data.compactMap(\.amount) + data.compactMap(\.average),
+                                    currency: currency, includeZero: metric != .balance)
+        let last = max(points.count - 1, 0)
+        let ticks = Set((0...4).map { (Double(last * $0) / 4).rounded() }).sorted()
+        Chart {
+            RectangleMark(xStart: .value("Start", Double(selection) - 0.46), xEnd: .value("End", Double(selection) + 0.46),
+                          yStart: .value("Bottom", axis.domain.lowerBound), yEnd: .value("Top", axis.domain.upperBound))
+                .foregroundStyle(Color.accentWash)
+            if axis.domain.contains(0) {
+                RuleMark(y: .value("Zero", 0.0)).foregroundStyle(Color.ruleStrong)
             }
-            if metric == .cash {
-                cashBands(data)
+            if metric == .balance {
+                balances(data, floor: axis.domain.lowerBound)
+            } else {
+                bars(data)
             }
-            ForEach(data) { item in
-                let x = Double(item.id)
-                if metric == .cash, let income = item.income, let spending = item.spending {
-                    // Income is money in, so it is green, solid, with round points. Spending is the
-                    // accent, dashed, with diamonds: line style and point shape tell them apart
-                    // without colour.
-                    LineMark(x: .value("Month", x), y: .value("Income", income), series: .value("Series", "income-\(item.segment)"))
-                        .lineStyle(.init(lineWidth: 2.2)).foregroundStyle(Color.gain)
-                    LineMark(x: .value("Month", x), y: .value("Spending", spending), series: .value("Series", "spending-\(item.segment)"))
-                        .lineStyle(.init(lineWidth: 1.9, dash: [5, 2])).foregroundStyle(Color.accent)
-                    PointMark(x: .value("Month", x), y: .value("Income", income))
-                        .symbol(.circle).symbolSize(item.id == selection ? 50 : 12).foregroundStyle(Color.gain)
-                    PointMark(x: .value("Month", x), y: .value("Spending", spending))
-                        .symbol(.diamond).symbolSize(item.id == selection || item.id == peak ? 43 : 11).foregroundStyle(Color.accent)
-                } else if metric == .balance {
-                    LineMark(x: .value("Month", x), y: .value("Reported balance", item.amount), series: .value("Reporting period", item.segment))
-                        .lineStyle(.init(lineWidth: 2)).foregroundStyle(Color.accent)
-                    PointMark(x: .value("Month", x), y: .value("Reported balance", item.amount))
-                        .symbolSize(item.id == selection ? 46 : 13).foregroundStyle(Color.accent)
-                } else if item.amount == 0 {
-                    PointMark(x: .value("Month", x), y: .value("Recorded zero", 0))
-                        .symbolSize(item.id == selection ? 35 : 14).foregroundStyle(Color.dataNeutral)
-                } else {
-                    // A chosen category's bars wear its colour; all spending wears the accent.
-                    BarMark(x: .value("Month", x), yStart: .value("Zero", 0), yEnd: .value(metric.rawValue, item.amount), width: .ratio(0.67))
-                        .foregroundStyle((category.map { Color.category($0) } ?? Color.accent).opacity(item.id == selection ? 1 : 0.6))
-                }
+            if let selected = data.first(where: { $0.id == selection }), let amount = selected.amount {
+                PointMark(x: .value("Month", selected.x), y: .value("Selected", amount))
+                    .symbolSize(78).foregroundStyle(Color.canvas)
+                PointMark(x: .value("Month", selected.x), y: .value("Selected", amount))
+                    .symbol(selected.estimated && metric == .balance ? .diamond : .circle)
+                    .symbolSize(42).foregroundStyle(Color.text)
             }
         }
-        .chartXScale(domain: -0.55...(Double(points.count - 1) + 0.55))
-        .chartYScale(domain: domain(data))
+        .chartXScale(domain: -0.55...(Double(last) + 0.55))
+        .chartYScale(domain: axis.domain)
         .chartXAxis {
-            AxisMarks(values: ticks.map(Double.init)) { value in
-                if let position = value.as(Double.self), points.indices.contains(Int(position)) {
-                    AxisValueLabel { Text(points[Int(position)].date.formatted(.dateTime.month(.abbreviated).year(.twoDigits))).font(.role(.caption)) }
+            AxisMarks(values: ticks) { value in
+                if let x = value.as(Double.self), points.indices.contains(Int(x)) {
+                    AxisValueLabel {
+                        Text(points[Int(x)].date.formatted(.dateTime.month(.abbreviated).year(.twoDigits)))
+                            .font(.role(.caption))
+                    }
                 }
             }
         }
         .chartYAxis {
-            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
+            AxisMarks(position: .leading, values: axis.ticks) { value in
                 AxisGridLine().foregroundStyle(Color.rule)
-                AxisValueLabel { if let n = value.as(Double.self) { Text(n.formatted(.number.notation(.compactName))).font(.role(.caption)) } }
+                if let y = value.as(Double.self) {
+                    AxisValueLabel { Text(axis.label(y)).font(.role(.caption)).monospacedDigit() }
+                }
             }
         }
+        .chartLegend(.hidden)
         .chartOverlay { proxy in
             GeometryReader { geometry in
                 Color.clear.contentShape(Rectangle()).onTapGesture { location in
                     guard let plot = proxy.plotFrame else { return }
                     let frame = geometry[plot]
-                    guard frame.contains(location),
-                          let x: Double = proxy.value(atX: location.x - frame.minX) else { return }
-                    select(min(points.count - 1, max(0, Int(x.rounded()))))
+                    guard frame.contains(location), let x: Double = proxy.value(atX: location.x - frame.minX) else { return }
+                    select(min(last, max(0, Int(x.rounded()))))
                 }
             }
         }
-        .frame(height: 205)
-        .overlay {
-            if data.isEmpty {
-                Text(metric == .balance ? "No month has a report for every selected account." : "No posted transactions in this range.")
-                    .font(.role(.body)).foregroundStyle(Color.textSecondary).padding(Space.x2).background(Color.canvas)
-                    .allowsHitTesting(false)
+        .frame(height: 236)
+        .accessibilityRepresentation {
+            ForEach(points.indices, id: \.self) { index in
+                Button(spoken(index)) { select(index) }
+                    .accessibilityAddTraits(index == selection ? .isSelected : [])
             }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(metric.rawValue + " by month in " + currency)
-        .accessibilityValue(spokenSelection)
-        .accessibilityAdjustableAction { direction in
-            if direction == .increment { select(min(points.count - 1, selection + 1)) }
-            if direction == .decrement { select(max(0, selection - 1)) }
         }
         .accessibilityIdentifier("history-chart")
     }
 
-    private var spokenSelection: String {
-        let month = points[selection]
-        let title = month.date.formatted(.dateTime.month(.wide).year())
-        if metric == .cash, let income = month.income, let spending = month.spending {
-            return "\(title), income \(money(income, currency)), spending \(money(spending, currency))."
-        }
-        return title + ", " + (metric.amount(month, category: category).map { money($0, currency) } ?? "No recorded value")
-    }
-
-    // Each pair is shaded separately. Split at the exact intersection when the two
-    // lines cross so the pale green and violet areas always follow the observed sign.
-    private struct Band: Identifiable {
-        let id: Int
-        let x0: Double, low0: Double, high0: Double
-        let x1: Double, low1: Double, high1: Double
-        let surplus: Bool
-    }
-
-    private func bands(_ data: [PlotPoint]) -> [Band] {
-        var result: [Band] = []
-        for (a, b) in zip(data, data.dropFirst()) where a.id + 1 == b.id {
-            guard let i0 = a.income, let s0 = a.spending, let i1 = b.income, let s1 = b.spending else { continue }
-            let x0 = Double(a.id), x1 = Double(b.id)
-            let d0 = i0 - s0, d1 = i1 - s1
-            if (d0 < 0 && d1 > 0) || (d0 > 0 && d1 < 0) {
-                let t = d0 / (d0 - d1), at = i0 + (i1 - i0) * t
-                result.append(Band(id: a.id * 2, x0: x0, low0: min(i0, s0), high0: max(i0, s0),
-                                   x1: x0 + t, low1: at, high1: at, surplus: d0 > 0))
-                result.append(Band(id: a.id * 2 + 1, x0: x0 + t, low0: at, high0: at,
-                                   x1: x1, low1: min(i1, s1), high1: max(i1, s1), surplus: d1 > 0))
-            } else {
-                result.append(Band(id: a.id * 2, x0: x0, low0: min(i0, s0), high0: max(i0, s0),
-                                   x1: x1, low1: min(i1, s1), high1: max(i1, s1), surplus: d0 > 0 || d1 > 0))
+    @ChartContentBuilder private func bars(_ data: [Point]) -> some ChartContent {
+        ForEach(data) { item in
+            if let amount = item.amount {
+                if amount == 0 {
+                    PointMark(x: .value("Month", item.x), y: .value("Recorded zero", 0.0))
+                        .foregroundStyle(Color.dataNeutral).symbolSize(22)
+                } else {
+                    // The horizontal scale is numeric. A proportional BarMark then
+                    // measures a placeholder width instead of one calendar interval.
+                    RectangleMark(xStart: .value("Start", item.x - 0.33), xEnd: .value("End", item.x + 0.33),
+                                  yStart: .value("Lower", min(0, amount)), yEnd: .value("Upper", max(0, amount)))
+                        .foregroundStyle(barColor(amount)).cornerRadius(2)
+                }
             }
         }
-        return result
-    }
-
-    @ChartContentBuilder
-    private func cashBands(_ data: [PlotPoint]) -> some ChartContent {
-        ForEach(bands(data)) { band in
-            AreaMark(x: .value("Month", band.x0), yStart: .value("Lower", band.low0), yEnd: .value("Upper", band.high0),
-                     series: .value("Interval", band.id))
-                .foregroundStyle(band.surplus ? Color.gainWash : Color.lossWash)
-            AreaMark(x: .value("Month", band.x1), yStart: .value("Lower", band.low1), yEnd: .value("Upper", band.high1),
-                     series: .value("Interval", band.id))
-                .foregroundStyle(band.surplus ? Color.gainWash : Color.lossWash)
+        ForEach(data) { item in
+            if let average = item.average {
+                LineMark(x: .value("Month", item.x), y: .value("Three-month average", average),
+                         series: .value("Continuous months", item.segment))
+                    .foregroundStyle(Color.text).lineStyle(.init(lineWidth: 2))
+                PointMark(x: .value("Month", item.x), y: .value("Three-month average", average))
+                    .symbol(.diamond).symbolSize(item.id == selection ? 46 : 14).foregroundStyle(Color.text)
+            }
         }
     }
 
-    private func domain(_ data: [PlotPoint]) -> ClosedRange<Double> {
-        let values = metric == .cash ? data.flatMap { [$0.income, $0.spending].compactMap { $0 } } : data.map(\.amount)
-        guard let lowest = values.min(), let highest = values.max() else { return -1...1 }
-        if metric == .balance {
-            let pad = max((highest - lowest) * 0.12, max(abs(highest), 1) * 0.025)
-            return (lowest - pad)...(highest + pad)
+    private func barColor(_ amount: Double) -> Color {
+        if metric == .cash { return amount < 0 ? .loss : .gain }
+        return category.map { Color.category($0) } ?? .accent
+    }
+
+    @ChartContentBuilder private func balances(_ data: [Point], floor: Double) -> some ChartContent {
+        ForEach(data) { item in
+            if let amount = item.amount {
+                AreaMark(x: .value("Month", item.x), yStart: .value("Floor", floor),
+                         yEnd: .value("Balance", amount), series: .value("Interval", item.segment))
+                    .foregroundStyle(Color.accent.opacity(0.12))
+            }
         }
-        let pad = max((max(0, highest) - min(0, lowest)) * 0.08, 0.01)
-        return (min(lowest, 0) - pad)...(max(highest, 0) + pad)
+        // Each segment that touches an estimate is dashed. Never connect a missing month.
+        ForEach(data) { item in
+            if let amount = item.amount {
+                if item.id > 0, let previous = data[item.id - 1].amount {
+                    let dashed = item.estimated || data[item.id - 1].estimated
+                    LineMark(x: .value("Month", item.x - 1), y: .value("Balance", previous), series: .value("Pair", item.id))
+                        .lineStyle(.init(lineWidth: 2, dash: dashed ? [5, 3] : [])).foregroundStyle(Color.accent)
+                    LineMark(x: .value("Month", item.x), y: .value("Balance", amount), series: .value("Pair", item.id))
+                        .lineStyle(.init(lineWidth: 2, dash: dashed ? [5, 3] : [])).foregroundStyle(Color.accent)
+                }
+                PointMark(x: .value("Month", item.x), y: .value("Balance", amount))
+                    .symbol(item.estimated ? .diamond : .circle)
+                    .symbolSize(item.estimated ? 26 : 32).foregroundStyle(Color.accent)
+            }
+        }
+    }
+
+    private func spoken(_ index: Int) -> String {
+        let month = points[index]
+        let date = month.date.formatted(.dateTime.month(.wide).year())
+        guard let value = metric.amount(month, category: category) else { return date + ", no value" }
+        let estimate = month.isEstimated && metric == .balance ? ", estimated " : ", "
+        let average = metric.average(analysis.averages[month.date], category: category)
+        return date + estimate + money(value, currency) + (average.map { ", three-month average " + money($0, currency) } ?? "")
     }
 }

@@ -3,11 +3,20 @@ import SwiftUI
 
 enum HistoryMetric: String, CaseIterable {
     case cash = "Cash flow", spending = "Spending", balance = "Balances"
+
     func amount(_ month: HistoryMonth, category: String?) -> Decimal? {
         switch self {
         case .cash: month.netCashFlow
         case .spending: month.spending(in: category)
-        case .balance: month.netWorth
+        case .balance: month.displayBalance
+        }
+    }
+
+    func average(_ average: HistoryAnalysis.Average?, category: String?) -> Decimal? {
+        switch self {
+        case .cash: average?.netCashFlow
+        case .spending: average?.spending(in: category)
+        case .balance: nil
         }
     }
 }
@@ -22,63 +31,302 @@ struct HistoryView: View {
     @State private var category = ""
     @State private var loaded: Loaded?
 
-    private struct Query: Equatable {
-        let revision: UInt64, currency: String, account: String, day: Date
+    private struct Query: Equatable, Sendable {
+        let session: UInt64, revision: UInt64, currency: String, account: String, through: Date
+        let bankStart: [String: Date]
+        let calendar: Calendar
     }
-    private struct Loaded {
-        let query: Query, archive: LedgerHistory
+    private struct Loaded: Sendable {
+        let query: Query
+        let archive: LedgerHistory
+        let analysis: HistoryAnalysis
+        let balances: BalanceJourney
+        let names: [String: String]
     }
     private var accounts: [FinancialAccount] {
         state.snapshot.accounts.filter { $0.currency.uppercased() == state.currency }
             .sorted { $0.name == $1.name ? $0.id < $1.id : $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
-    private var scope: String { accounts.contains { $0.id == accountID } ? accountID : "" }
+    private var request: Query {
+        let scope = accounts.contains { $0.id == accountID } ? accountID : ""
+        return Query(session: state.session, revision: state.ledgerRevision, currency: state.currency, account: scope,
+                     through: state.throughToday, bankStart: state.bankHistoryStart, calendar: .current)
+    }
 
     var body: some View {
-        let through = state.reference
-        let query = Query(revision: state.ledgerRevision, currency: state.currency, account: scope, day: Calendar.current.startOfDay(for: through))
-        VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                Picker("Accounts", selection: $accountID) {
-                    Text("All \(state.currency) accounts").tag("")
-                    ForEach(accounts) { Text($0.name).tag($0.id) }
-                }.labelsHidden().fixedSize().accessibilityIdentifier("history-account")
-                Spacer()
-                if let current = loaded, current.query == query, let latest = current.archive.observedMonths.last {
-                    endpoint(current.archive, selected: end ?? latest)
+        let query = request
+        VStack(alignment: .leading, spacing: Space.x4) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.x3) { metricPicker; Spacer(minLength: Space.x2); accountPicker; rangePicker }
+                VStack(alignment: .leading, spacing: Space.x3) {
+                    HStack { metricPicker; Spacer(); rangePicker }
+                    accountPicker
                 }
             }
             if let current = loaded, current.query == query {
                 if let newest = current.archive.observedMonths.last {
-                    report(current.archive, through: end ?? newest)
+                    report(current, through: end ?? newest)
                 } else {
-                    Text("No dated records for this selection").font(.role(.bodyStrong))
-                    Text("Import account balances or posted transactions to see a history in \(state.currency).")
-                        .foregroundStyle(Color.textSecondary)
+                    EmptyMessage(symbol: "calendar", title: "No dated records for this selection",
+                                 detail: "Import account balances or posted transactions in " + query.currency + ".")
+                    Button("Import a statement") { state.add(.file) }.frame(maxWidth: .infinity)
                 }
-            } else { ProgressView("Reading history").controlSize(.small) }
-        }.foregroundStyle(Color.text)
-            .onChange(of: state.currency) { accountID = "" }
-            .task(id: query) {
-                let snapshot = state.snapshot
-                let worker = Task.detached(priority: .userInitiated) {
-                    var scoped = snapshot
-                    if !query.account.isEmpty { scoped.accounts = snapshot.accounts.filter { $0.id == query.account } }
-                    return LedgerAnalytics(snapshot: scoped, currency: query.currency).history(through: through)
+            } else {
+                ProgressView("Reading history").controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, Space.x12)
+            }
+        }
+        .foregroundStyle(Color.text)
+        .onChange(of: state.currency) { accountID = "" }
+        .task(id: query) {
+            guard state.isReady, !state.isLocked, request == query else { return }
+            let snapshot = state.snapshot, original = state.rawSnapshot
+            let result = try? await state.screenReport(for: query) {
+                var scoped = snapshot, raw = original
+                scoped.accounts = snapshot.accounts.filter {
+                    $0.currency.uppercased() == query.currency && (query.account.isEmpty || $0.id == query.account)
                 }
-                let archive = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
-                guard !Task.isCancelled else { return }
-                if loaded?.query.currency != query.currency || loaded?.query.account != query.account || loaded == nil {
-                    end = nil
-                    focus = nil
-                    category = ""
-                    if let first = archive.observedMonths.first, let last = archive.observedMonths.last {
-                        let span = (Calendar.current.dateComponents([.month], from: first, to: last).month ?? 0) + 1
-                        range = span <= 12 ? 12 : (span <= 36 ? 36 : 60)
+                let names = Dictionary(scoped.accounts.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+                raw.accounts = original.accounts.filter { names[$0.id] != nil }
+                let journey = BalanceJourney(snapshot: raw, currency: query.currency, through: query.through,
+                                             connectedSince: query.bankStart, calendar: query.calendar)
+                try Task.checkCancellation()
+                let analytics = LedgerAnalytics(snapshot: scoped, currency: query.currency, calendar: query.calendar)
+                let history = analytics.history(through: query.through, journey: journey)
+                try Task.checkCancellation()
+                let analysis = HistoryAnalysis(analytics: analytics, history: history, through: query.through)
+                return Loaded(query: query, archive: history, analysis: analysis, balances: journey, names: names)
+            }
+            guard let result, !Task.isCancelled, state.isReady, !state.isLocked, query == request else { return }
+            if loaded?.query.currency != query.currency || loaded?.query.account != query.account || loaded?.query.session != query.session {
+                end = nil
+                focus = nil
+                category = ""
+                if let first = result.archive.observedMonths.first, let last = result.archive.observedMonths.last {
+                    let span = (query.calendar.dateComponents([.month], from: first, to: last).month ?? 0) + 1
+                    range = span <= 12 ? 12 : (span <= 36 ? 36 : 60)
+                }
+            } else if let end, !result.archive.observedMonths.contains(end) {
+                self.end = nil
+                focus = nil
+            }
+            if accountID != query.account { accountID = query.account }
+            loaded = result
+        }
+    }
+
+    private func report(_ current: Loaded, through: Date) -> some View {
+        let archive = current.archive
+        let start = archive.observedMonths.first ?? through
+        let points = archive.months(ending: through, count: range).filter { $0.date >= start }
+        let index = points.firstIndex { $0.date == focus }
+            ?? points.lastIndex { metric.amount($0, category: nil) != nil } ?? max(0, points.count - 1)
+        let names = Dictionary(points.flatMap(\.categories).map { (SpendingCategory.key($0.category), $0.category) },
+                               uniquingKeysWith: { first, _ in first })
+        let selectedCategory = metric == .spending ? names[SpendingCategory.key(category)] : nil
+        let account = current.query.account.isEmpty ? nil : current.query.account
+        return VStack(alignment: .leading, spacing: Space.x4) {
+            if let first = points.first, let last = points.last, points.indices.contains(index) {
+                let selected = points[index]
+                let total = points.count { metric.amount($0, category: selectedCategory) != nil }
+                let average = metric.average(current.analysis.averages[selected.date], category: selectedCategory)
+                let currency = current.query.currency
+                let span = first.date == last.date ? shortDate(last.date) : shortDate(first.date) + " – " + shortDate(last.date)
+                HStack(spacing: Space.x2) {
+                    Caption(span).accessibilityIdentifier("history-span")
+                    Spacer(minLength: Space.x1)
+                    if metric == .spending {
+                        Picker("Spending category", selection: Binding(get: { selectedCategory ?? "" }, set: { category = $0 })) {
+                            Text("All categories").tag("")
+                            ForEach(names.values.sorted(), id: \.self) { name in Text(name).tag(name) }
+                        }.labelsHidden().fixedSize().accessibilityIdentifier("history-category")
+                    }
+                    endpoint(archive, selected: through)
+                }
+                Rule()
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: Space.x5) {
+                        lead(selected, category: selectedCategory)
+                        Spacer(minLength: Space.x2)
+                        support(selected, average: average, current: current)
+                        monthNavigation(points, index: index)
+                    }
+                    VStack(alignment: .leading, spacing: Space.x2) {
+                        HStack { lead(selected, category: selectedCategory); Spacer(); monthNavigation(points, index: index) }
+                        support(selected, average: average, current: current)
                     }
                 }
-                loaded = Loaded(query: query, archive: archive)
+                if total > 0, metric != .balance || total > 1 {
+                    legend(points, category: selectedCategory, analysis: current.analysis)
+                    HistoryPlot(points: points, metric: metric, category: selectedCategory, currency: currency,
+                                analysis: current.analysis, selection: index, select: { focus = points[$0].date })
+                } else if metric != .balance {
+                    EmptyMessage(symbol: "chart.bar", title: "No recorded cash flow in this range",
+                                 detail: "Choose another period or import the missing statements.")
+                }
+                if metric == .balance {
+                    HistorySnapshot(month: selected, balances: current.balances.balances(in: selected.date),
+                                    estimated: current.balances.estimatedIDs(in: selected.date), names: current.names,
+                                    currency: currency) { id in
+                        state.openLedger(accountID: id, month: selected.date)
+                    }
+                }
+                links(selected, current: current, category: selectedCategory, account: account)
+                if metric != .balance, total > 0 {
+                    Rule()
+                    HistoryPatterns(months: points, selected: selected, analysis: current.analysis, currency: currency,
+                                    initialMode: metric == .cash ? .months : .categories,
+                                    select: { focus = $0 }, open: { name, date in
+                        state.openLedger(accountID: account, category: name, month: date, flow: name == nil ? .all : .spending)
+                    }).id(metric)
+                    if let prior = archive.months(ending: selected.date, count: 2).first,
+                       selectedCategory == nil, current.analysis.comparableMonths.contains(selected.date),
+                       current.analysis.comparableMonths.contains(prior.date), selected.hasSamePostingScope(as: prior) {
+                        DisclosureGroup("Spending changes since " + shortDate(prior.date)) {
+                            HistorySpendingChanges(state: state, current: selected, prior: prior, accountID: account)
+                        }
+                    }
+                }
+                DisclosureGroup("Record coverage") {
+                    HistoryCoverage(months: points, selected: selected.date) { focus = $0 }
+                }
             }
+        }
+        .font(.role(.body))
+    }
+
+    private func shortDate(_ date: Date) -> String { date.formatted(.dateTime.month(.abbreviated).year()) }
+
+    private func lead(_ month: HistoryMonth, category: String?) -> some View {
+        let estimate = metric == .balance && month.isEstimated
+        let value = metric.amount(month, category: category)
+        let label = switch metric {
+        case .cash: "Net cash flow"
+        case .spending: category ?? "Net spending"
+        case .balance: estimate ? "Estimated balance" : (value == nil ? "Balance unavailable" : "Reported balance")
+        }
+        let partial = metric != .balance && Calendar.current.isDate(month.date, equalTo: state.reference, toGranularity: .month)
+        let amount = value.map { metric == .cash ? signedMoney($0, state.currency) : money($0, state.currency) } ?? "—"
+        return VStack(alignment: .leading, spacing: Space.x1) {
+            Caption(label + (partial ? " so far" : ""))
+            Text((estimate ? "~" : "") + amount).font(.role(.figureLead)).monospacedDigit()
+                .foregroundStyle(metric == .cash ? Color.change(value ?? 0) : Color.text)
+                .lineLimit(1).minimumScaleFactor(0.72).accessibilityIdentifier("history-value")
+        }
+    }
+
+    private func support(_ month: HistoryMonth, average: Decimal?, current: Loaded) -> some View {
+        HStack(alignment: .top, spacing: Space.x5) {
+            if metric == .balance {
+                let amounts = current.balances.balances(in: month.date)
+                let estimates = current.balances.estimatedIDs(in: month.date)
+                if month.displayBalance != nil {
+                    let assets = amounts.filter { $0.amount > 0 }
+                    let debts = amounts.filter { $0.amount < 0 }
+                    if !assets.isEmpty && !debts.isEmpty {
+                        datum("Assets", assets.reduce(0) { $0 + $1.amount }, estimate: assets.contains { estimates.contains($0.accountID) })
+                        datum("Debts", debts.reduce(0) { $0 + $1.amount }, estimate: debts.contains { estimates.contains($0.accountID) })
+                    }
+                }
+            } else {
+                if metric == .cash {
+                    datum("Income", month.income)
+                    datum("Spending", month.spending)
+                }
+                if let average { datum("3-month average", average) }
+            }
+        }.fixedSize()
+    }
+
+    private func datum(_ title: String, _ value: Decimal?, estimate: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: Space.x1) {
+            Caption(title)
+            Text((estimate ? "~" : "") + (value.map { money($0, state.currency) } ?? "—"))
+                .font(.role(.figure)).monospacedDigit()
+        }
+    }
+
+    private func links(_ month: HistoryMonth, current: Loaded, category: String?, account: String?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.x3) {
+            if metric != .balance && !month.hasCashActivity {
+                Caption(month.postedCount == 0 ? "No posted activity" :
+                    (month.postedCount == month.transferCount ? "Only transfers recorded" : "Activity needs classification"))
+            } else if let prior = current.archive.priorYear(for: month.date),
+                      canCompare(month, prior: prior, analysis: current.analysis),
+                      let latest = metric.amount(month, category: category), let before = metric.amount(prior, category: category) {
+                let delta = latest - before
+                Text(signedMoney(delta, state.currency) + " vs. " + shortDate(prior.date))
+                    .font(.role(.amountStrong)).foregroundStyle(Color.change(delta, risingIsGood: metric != .spending))
+                    .accessibilityIdentifier("history-year-change")
+            } else if metric != .balance {
+                Caption(month.postedCount == 1 ? "1 posted entry" : "\(month.postedCount.formatted()) posted entries")
+            }
+            Spacer(minLength: 0)
+            if month.postedCount > 0 {
+                Button(category == nil ? "Open month in ledger" : "Open category in ledger") {
+                    state.openLedger(accountID: account, category: category, month: month.date, flow: category == nil ? nil : .spending)
+                }
+                .buttonStyle(.pressable).foregroundStyle(Color.accent).accessibilityIdentifier("history-ledger")
+            }
+        }
+    }
+
+    private func canCompare(_ month: HistoryMonth, prior: HistoryMonth, analysis: HistoryAnalysis) -> Bool {
+        if metric == .balance { return month.netWorth != nil && prior.netWorth != nil }
+        return analysis.comparableMonths.contains(month.date) && analysis.comparableMonths.contains(prior.date)
+            && month.hasSamePostingScope(as: prior)
+    }
+
+    private func legend(_ points: [HistoryMonth], category: String?, analysis: HistoryAnalysis) -> some View {
+        let averages = points.contains { analysis.averages[$0.date] != nil }
+        let missing = points.count { metric.amount($0, category: category) == nil }
+        return HStack(spacing: Space.x4) {
+            switch metric {
+            case .cash:
+                key("Surplus", "plus.rectangle.fill", .gain)
+                key("Deficit", "minus.rectangle.fill", .loss)
+            case .spending:
+                key("Net spending", "chart.bar.fill", category.map { Color.category($0) } ?? .accent)
+            case .balance:
+                key("Reported", "circle.fill", .accent)
+                if points.contains(where: \.isEstimated) {
+                    key("Estimated", "diamond.fill", .accent).help("Calculated from a later bank balance and posted transactions.")
+                }
+            }
+            if metric != .balance && averages {
+                key("3-month average", "line.diagonal", .text)
+                    .help("Three consecutive months with records spanning each month and the same posting accounts.")
+            }
+            Spacer(minLength: 0)
+            if missing > 0 {
+                Caption(missing == 1 ? "1 gap" : "\(missing) gaps").help("Gaps have insufficient records for this measure.")
+            }
+        }
+    }
+
+    private func key(_ label: String, _ icon: String, _ color: Color) -> some View {
+        HStack(spacing: Space.x1) {
+            Image(systemName: icon).foregroundStyle(color).accessibilityHidden(true)
+            Text(label)
+        }.font(.role(.caption))
+    }
+
+    private var metricPicker: some View {
+        Picker("History metric", selection: $metric) {
+            ForEach(HistoryMetric.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        }.labelsHidden().pickerStyle(.segmented).fixedSize().accessibilityIdentifier("history-metric")
+    }
+
+    private var accountPicker: some View {
+        Picker("Accounts", selection: $accountID) {
+            Text("All \(state.currency) accounts").tag("")
+            ForEach(accounts) { Text($0.name).tag($0.id) }
+        }.labelsHidden().fixedSize().accessibilityIdentifier("history-account")
+    }
+
+    private var rangePicker: some View {
+        Picker("History range", selection: $range) {
+            Text("1Y").tag(12); Text("3Y").tag(36); Text("5Y").tag(60)
+        }.labelsHidden().pickerStyle(.segmented).fixedSize().accessibilityIdentifier("history-range")
     }
 
     private func endpoint(_ archive: LedgerHistory, selected: Date) -> some View {
@@ -94,224 +342,24 @@ struct HistoryView: View {
                 }
             }
         } label: {
-            Text("Through " + selected.formatted(.dateTime.month(.abbreviated).year()))
+            Text("Through " + shortDate(selected))
         }.fixedSize().accessibilityIdentifier("history-through")
-            .help("End the chart at any month with dated records")
     }
 
-    private func report(_ archive: LedgerHistory, through: Date) -> some View {
-        let points = archive.months(ending: through, count: range)
-        let index = points.firstIndex { $0.date == focus } ?? max(0, points.count - 1)
-        let names = Set(points.flatMap { $0.categories.map { SpendingCategory.key($0.category) } })
-        let selectedCategory: String? = category.isEmpty || !names.contains(SpendingCategory.key(category)) ? nil : category
-        return VStack(alignment: .leading, spacing: 15) {
-            Rectangle().fill(Color.rule).frame(height: 1)
-            ViewThatFits(in: .horizontal) {
-                HStack { metricPicker; Spacer(minLength: 16); rangePicker }
-                VStack(alignment: .leading, spacing: 8) { metricPicker; rangePicker }
-            }
-            if let first = points.first, let last = points.last {
-                Text(first.date.formatted(.dateTime.month(.abbreviated).year()) + " – " + last.date.formatted(.dateTime.month(.abbreviated).year()))
-                    .font(.role(.figure)).accessibilityIdentifier("history-span")
-                Text(takeaway(points, category: selectedCategory)).font(.role(.body)).foregroundStyle(Color.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("history-takeaway")
-            }
-            if metric == .spending {
-                Picker("Spending category", selection: Binding(get: { selectedCategory ?? "" }, set: { category = $0 })) {
-                    Text("All categories").tag("")
-                    ForEach(names.sorted(), id: \.self) { key in Text(key.capitalized).tag(key) }
-                }.fixedSize().accessibilityIdentifier("history-category")
-            }
-            if points.indices.contains(index) {
-                let selected = points[index]
-                let peak = metric == .cash ? peakSpending(points) : nil
-                let prior = archive.months(ending: selected.date, count: 2).first
-                HStack(alignment: .firstTextBaseline, spacing: 18) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Caption(metric == .cash ? "Net cash flow" : (metric == .balance ? "Reported account balances" : "Net spending"))
-                        // Net cash flow is a change, so it carries its sign; spending and balances do not.
-                        let value = metric.amount(selected, category: selectedCategory)
-                        Text(value.map { metric == .cash ? signedMoney($0, state.currency) : money($0, state.currency) } ?? "—")
-                            .font(.role(.figureLead)).monospacedDigit()
-                            .foregroundStyle(metric == .cash ? Color.change(value ?? 0) : Color.text)
-                            .accessibilityIdentifier("history-value")
-                    }
-                    Spacer(minLength: 4)
-                    monthNavigation(points, index: index)
-                }
-                if metric == .cash {
-                    HStack(spacing: Space.x4) {
-                        seriesKey("Income", color: Color.gain, dashed: false)
-                        seriesKey("Spending", color: Color.accent, dashed: true)
-                        bandKey("Kept", fill: Color.gainWash, edge: Color.gain)
-                        bandKey("Spent more than earned", fill: Color.lossWash, edge: Color.loss)
-                        Text(state.currency).font(.role(.caption)).foregroundStyle(Color.textSecondary)
-                        Spacer(minLength: 4)
-                        if let peak, let amount = points[peak].spending {
-                            let date = points[peak].date
-                            Button {
-                                focus = date
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "diamond.fill").font(.role(.caption))
-                                    Text("Peak spending: " + money(amount, state.currency) + " in " + date.formatted(.dateTime.month(.abbreviated).year()))
-                                }
-                            }.buttonStyle(.plain).font(.role(.caption)).foregroundStyle(Color.accent)
-                                .accessibilityLabel("Inspect peak spending, " + money(amount, state.currency) + " in " + date.formatted(.dateTime.month(.wide).year()))
-                                .accessibilityIdentifier("history-peak")
-                        }
-                    }
-                }
-                HistoryPlot(points: points, metric: metric, category: selectedCategory, currency: state.currency,
-                            selection: index, peak: peak, select: { focus = points[$0].date })
-                if metric == .cash {
-                    Text(cashSentence(selected)).font(.role(.body)).accessibilityIdentifier("history-month-takeaway")
-                }
-                Text(explanation).font(.role(.caption)).foregroundStyle(Color.textSecondary)
-                inspector(selected, previous: prior, priorYear: archive.priorYear(for: selected.date), category: selectedCategory)
-                HistoryCoverage(months: points, selected: selected.date) { focus = $0 }
-            }
-        }
-    }
-
-    private func peakSpending(_ months: [HistoryMonth]) -> Int? {
-        let values = months.compactMap(\.spending)
-        guard let high = values.max(), high > 0, let low = values.min(), low < high else { return nil }
-        return months.lastIndex { $0.spending == high }
-    }
-
-    private func takeaway(_ months: [HistoryMonth], category: String?) -> String {
-        let observed = months.filter { $0.postedCount > 0 }
-        if metric == .balance {
-            let reports = months.compactMap(\.netWorth)
-            guard let first = reports.first, let last = reports.last else {
-                return "No month in this range has a balance report for every selected account."
-            }
-            let count = reports.count
-            if count == 1 { return "One month has a balance report for every selected account, totaling \(money(last, state.currency))." }
-            let change = last - first
-            return "Balances were reported for all selected accounts in \(count) months. The latest total is \(money(abs(change), state.currency)) \(change >= 0 ? "above" : "below") the first."
-        }
-        guard !observed.isEmpty else { return "This range contains no posted transactions." }
-        let monthsLabel = "\(observed.count) " + (observed.count == 1 ? "month" : "months") + " with postings"
-        if metric == .spending {
-            let categoryName = category
-            let sum = observed.compactMap { $0.spending(in: categoryName) }.reduce(Decimal.zero, +)
-            let name = categoryName.map { $0.capitalized + " spending" } ?? "Net spending"
-            return "\(name) totaled \(money(sum, state.currency)) across \(monthsLabel)."
-        }
-        let surplus = observed.compactMap(\.netCashFlow).reduce(Decimal.zero, +)
-        if surplus == 0 { return "Recorded income and spending matched across \(monthsLabel)." }
-        return "Across \(monthsLabel), recorded \(surplus > 0 ? "income exceeded spending" : "spending exceeded income") by \(money(abs(surplus), state.currency))."
-    }
-
-    private func cashSentence(_ month: HistoryMonth) -> String {
-        let name = month.date.formatted(.dateTime.month(.wide))
-        guard let income = month.income, let spending = month.spending else { return "\(name) has no posted transactions to compare." }
-        if month.postedCount == month.transferCount { return "\(name) contains only transfers. Recorded income and spending are both zero." }
-        return "In \(name), recorded income was \(money(income, state.currency)) and net spending was \(money(spending, state.currency))."
-    }
-
-    private func bandKey(_ label: String, fill: Color, edge: Color) -> some View {
-        HStack(spacing: Space.x1) {
-            RoundedRectangle(cornerRadius: 2).fill(fill)
-                .overlay { RoundedRectangle(cornerRadius: 2).stroke(edge, lineWidth: Metrics.hairline) }
-                .frame(width: 14, height: 10).accessibilityHidden(true)
-            Text(label).font(.role(.caption)).foregroundStyle(Color.text)
-        }
-    }
-
-    private func seriesKey(_ label: String, color: Color, dashed: Bool) -> some View {
-        HStack(spacing: Space.x1) {
-            Canvas { context, size in
-                var line = Path()
-                line.move(to: CGPoint(x: 0, y: size.height / 2))
-                line.addLine(to: CGPoint(x: size.width, y: size.height / 2))
-                context.stroke(line, with: .color(color), style: .init(lineWidth: 2, dash: dashed ? [4, 2] : []))
-            }.frame(width: 22, height: 10).accessibilityHidden(true)
-            Text(label).font(.role(.caption)).foregroundStyle(Color.text)
-        }
-    }
-
-    private var metricPicker: some View {
-        Picker("History metric", selection: $metric) {
-            ForEach(HistoryMetric.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-        }.labelsHidden().pickerStyle(.segmented).fixedSize().accessibilityIdentifier("history-metric")
-    }
-    private var rangePicker: some View {
-        Picker("History range", selection: $range) {
-            Text("1Y").tag(12); Text("3Y").tag(36); Text("5Y").tag(60)
-        }.labelsHidden().pickerStyle(.segmented).fixedSize().accessibilityIdentifier("history-range")
-    }
     private func monthNavigation(_ points: [HistoryMonth], index: Int) -> some View {
-        HStack(spacing: 6) {
-            Button { focus = points[index - 1].date } label: { Image(systemName: "chevron.left") }
-                .disabled(index == 0).accessibilityLabel("Previous month").accessibilityIdentifier("history-earlier")
-            Menu(points[index].date.formatted(.dateTime.month(.abbreviated).year())) {
+        HStack(spacing: Space.x1) {
+            Button { focus = points[index - 1].date } label: {
+                Image(systemName: "chevron.left").frame(width: Metrics.minimumTarget, height: Metrics.minimumTarget)
+            }.disabled(index == 0).accessibilityLabel("Previous month").accessibilityIdentifier("history-earlier")
+            Menu(shortDate(points[index].date)) {
                 ForEach(points.reversed()) { month in
                     Button(month.date.formatted(.dateTime.month(.wide).year())) { focus = month.date }
                 }
             }.fixedSize().accessibilityLabel("Inspect " + points[index].date.formatted(.dateTime.month(.wide).year()))
                 .accessibilityIdentifier("history-month")
-            Button { focus = points[index + 1].date } label: { Image(systemName: "chevron.right") }
-                .disabled(index == points.count - 1).accessibilityLabel("Next month").accessibilityIdentifier("history-later")
+            Button { focus = points[index + 1].date } label: {
+                Image(systemName: "chevron.right").frame(width: Metrics.minimumTarget, height: Metrics.minimumTarget)
+            }.disabled(index + 1 >= points.count).accessibilityLabel("Next month").accessibilityIdentifier("history-later")
         }
-    }
-    private var explanation: String {
-        switch metric {
-        case .cash: "Lines connect adjacent months with posted entries. Gaps have no postings. Transfers are excluded."
-        case .spending: "Purchases less categorized refunds. A negative month has more refunds than purchases. A blank month has no postings."
-        case .balance: "Each point sums the latest balances reported within that month. A gap means at least one selected account has no report."
-        }
-    }
-
-    private func annualComparison(_ current: HistoryMonth, previous: HistoryMonth?, category: String?) -> String? {
-        guard let previous, metric == .balance || current.hasSamePostingScope(as: previous),
-              let latest = metric.amount(current, category: category),
-              let earlier = metric.amount(previous, category: category) else { return nil }
-        let name = switch metric {
-        case .cash: "Net cash flow"
-        case .spending: category.map { $0.capitalized + " spending" } ?? "Net spending"
-        case .balance: "Reported balances"
-        }
-        let delta = latest - earlier
-        let amount = signedMoney(delta, state.currency)
-        return "\(name) vs. \(previous.date.formatted(.dateTime.month(.wide).year())): \(amount)"
-    }
-
-    private func inspector(_ month: HistoryMonth, previous: HistoryMonth?, priorYear: HistoryMonth?, category: String?) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(month.date.formatted(.dateTime.month(.wide).year())).font(.role(.bodyStrong))
-                Spacer()
-                if month.postedCount > 0 {
-                    Button("Open month in ledger") { state.openLedger(accountID: scope.isEmpty ? nil : scope, month: month.date) }
-                        .accessibilityIdentifier("history-ledger")
-                }
-            }
-            HStack(alignment: .top, spacing: 14) {
-                datum("Income", month.income)
-                datum("Spending", month.spending)
-                datum("Reported balances", month.netWorth)
-            }
-            if let comparison = annualComparison(month, previous: priorYear, category: category) {
-                Text(comparison).font(.role(.body)).accessibilityIdentifier("history-year-change")
-            }
-            Text("\(month.postedCount) posted \(month.postedCount == 1 ? "entry" : "entries"), " + balanceCoverage(month))
-                .font(.role(.caption)).foregroundStyle(Color.textSecondary)
-            HistorySpendingChanges(state: state, current: month, prior: previous, accountID: scope.isEmpty ? nil : scope)
-        }.padding(15).background(Color.well, in: RoundedRectangle(cornerRadius: 6))
-    }
-
-    private func balanceCoverage(_ month: HistoryMonth) -> String {
-        if month.accountCount == 1 { return month.balanceAccountCount == 1 ? "1 account reported a balance" : "No balance report for this account" }
-        return "\(month.balanceAccountCount) of \(month.accountCount) accounts reported a balance"
-    }
-
-    private func datum(_ title: String, _ value: Decimal?) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Caption(title)
-            Text(value.map { money($0, state.currency) } ?? "—").font(.role(.amount))
-        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }

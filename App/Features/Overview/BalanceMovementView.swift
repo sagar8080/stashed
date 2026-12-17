@@ -6,13 +6,13 @@ struct BalanceMovementView: View {
     let months: [BalanceBridgeMonth]
     let selectedMonth: Date
     let currency: String
+    let availableWidth: CGFloat
     let onSelectMonth: (Date) -> Void
     let onShowDay: (Date) -> Void
     var accountNames: [String: String] = [:]
     var onDayChange: ((Date) -> Void)? = nil
 
     @State private var selectedDay: Date?
-    @State private var availableWidth: CGFloat = 940
     private let calendar = Calendar.current
 
     private var month: BalanceBridgeMonth? {
@@ -44,7 +44,6 @@ struct BalanceMovementView: View {
             }
         }
         .foregroundStyle(Color.text)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { availableWidth = $0 }
         .onChange(of: month?.date) { selectedDay = nil }
         .onChange(of: currency) { selectedDay = nil }
     }
@@ -69,7 +68,7 @@ private func biggestMove(in month: BalanceBridgeMonth) -> BalanceDay? {
     }
 }
 
-private func signedBalance(_ value: Decimal, currency: String, cents: Bool = true) -> String {
+private func signedBalance(_ value: Decimal, currency: String, cents: Bool? = true) -> String {
     signedMoney(value, currency, cents: cents)
 }
 
@@ -164,13 +163,13 @@ private struct MonthlyBalancePlot: View {
                                 Text(m.date.formatted(.dateTime.month(.abbreviated)))
                                     .font(.role(.caption)).fontWeight(selected ? .semibold : .regular)
                                     .foregroundStyle(selected ? Color.onAccent : Color.textSecondary)
-                                    .padding(.horizontal, Space.x1).padding(.vertical, 2)
+                                    .padding(.horizontal, Space.x1).padding(.vertical, Space.half)
                                     .background(selected ? Color.accent : .clear, in: RoundedRectangle(cornerRadius: Radius.inner))
-                            }.padding(.bottom, 3)
+                            }.padding(.bottom, Space.x1)
                              .frame(width: slot, height: graphHeight)
                              .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.row)
                         .focused($focusedMonth, equals: m.date)
                         .accessibilityLabel(m.date.formatted(.dateTime.month(.wide).year()))
                         .accessibilityValue(description(m))
@@ -284,7 +283,7 @@ private struct DailyBalanceInspector: View {
     let showLedger: (Date) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: Space.x2) {
             Caption("Daily detail")
             Menu {
                 Picker("Inspect a day", selection: Binding(get: { day.date }, set: { select($0) })) {
@@ -293,7 +292,7 @@ private struct DailyBalanceInspector: View {
                     }
                 }
             } label: {
-                HStack(spacing: 8) {
+                HStack(spacing: Space.x2) {
                     Text(day.date.formatted(.dateTime.month(.abbreviated).day()))
                         .font(.role(.figure))
                     Image(systemName: "chevron.down").font(.role(.caption))
@@ -310,11 +309,18 @@ private struct DailyBalanceInspector: View {
             DailyStepChart(days: month.days, date: day.date, currency: currency, choose: select)
             if let change = day.change {
                 let largest = biggestMove(in: month)?.date == day.date
-                Text((largest ? "Largest daily move: " : "Change on the day: ") + signedBalance(change, currency: currency))
+                // A change is a day's change only when the day before was reported too. After a gap it is
+                // everything since the last report, and says so.
+                let index = month.days.firstIndex { $0.date == day.date } ?? 0
+                let since = month.days[..<index].last { $0.observedAccountCount > 0 }?.date
+                let adjacent = index == 0 || since == month.days[index - 1].date
+                let label = adjacent || since == nil ? (largest ? "Largest daily move: " : "Change on the day: ")
+                    : "Change since the last report on \(since!.formatted(.dateTime.month(.abbreviated).day())): "
+                Text(label + signedBalance(change, currency: currency))
                     .font(.role(.bodyStrong)).monospacedDigit()
                     .foregroundStyle(Color.change(change))
             }
-            Rectangle().fill(Color.text.opacity(0.15)).frame(height: 1).padding(.vertical, 3)
+            Rectangle().fill(Color.text.opacity(0.15)).frame(height: 1).padding(.vertical, Space.x1)
             balanceRow("Opening balance", day.opening)
             balanceRow("Closing balance", day.closing)
             if let evidence {
@@ -322,11 +328,11 @@ private struct DailyBalanceInspector: View {
                     .foregroundStyle(Color.textSecondary).fixedSize(horizontal: false, vertical: true)
             }
             if let tx = day.largestTransaction {
-                Rectangle().fill(Color.text.opacity(0.15)).frame(height: 1).padding(.vertical, 3)
-                Text(day.transactions.filter { !SpendingCategory.isTransfer($0.category) }.count == 1 ? "Transaction" : "Largest transaction")
+                Rectangle().fill(Color.text.opacity(0.15)).frame(height: 1).padding(.vertical, Space.x1)
+                Text(day.transactions.filter { $0.contributesToEarningsOrSpending }.count == 1 ? "Transaction" : "Largest transaction")
                     .font(.role(.caption))
                     .foregroundStyle(Color.textSecondary)
-                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.x1) {
                     Text(tx.merchant).lineLimit(2)
                     Spacer(minLength: 0)
                     Text(signedBalance(tx.amount, currency: currency)).monospacedDigit().fixedSize()
@@ -339,8 +345,8 @@ private struct DailyBalanceInspector: View {
             if !day.transactions.isEmpty {
                 Button { showLedger(day.date) } label: {
                     Text("See day in ledger")
-                }.buttonStyle(.plain).font(.role(.body))
-                    .foregroundStyle(Color.accent).padding(.top, 3)
+                }.buttonStyle(.row).font(.role(.body))
+                    .foregroundStyle(Color.accent).padding(.top, Space.x1)
                     .accessibilityIdentifier("balance-show-entries")
                     .accessibilityHint("Opens posted transactions for the selected day")
             }
@@ -360,7 +366,7 @@ private struct DailyBalanceInspector: View {
     }
 
     private func balanceRow(_ label: String, _ value: Decimal?) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: Space.x2) {
             Text(label).font(.role(.caption)).foregroundStyle(Color.textSecondary)
             Spacer(minLength: 1)
             Text(value.map { money($0, currency, cents: true) } ?? "—")
@@ -405,7 +411,7 @@ private struct DailyStepChart: View {
         let high = points.map(\.value).max() ?? 1
         let pad = max((high - low) * 0.09, max(abs(high) * 0.0001, 0.01))
         let idx = selectedIndex
-        VStack(spacing: 3) {
+        VStack(spacing: Space.x1) {
             Chart {
                 ForEach([low - pad, (low + high) / 2, high + pad], id: \.self) { grid in
                     RuleMark(y: .value("Level", grid)).foregroundStyle(Color.text.opacity(0.12))
@@ -483,7 +489,7 @@ private struct DailyStepChart: View {
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 Text(short(date)).fontWeight(.semibold).foregroundStyle(Color.accent)
-                    .padding(.horizontal, 4).padding(.vertical, 1)
+                    .padding(.horizontal, Space.x1).padding(.vertical, Space.half)
                     .background(Color.accent.opacity(0.07), in: RoundedRectangle(cornerRadius: 3))
                     .position(x: selectedX, y: 8)
             }.font(.role(.caption))
