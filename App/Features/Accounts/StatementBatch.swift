@@ -14,12 +14,13 @@ struct StatementBatch {
     }
 
     enum Outcome: Equatable {
-        case waiting, imported(Int), skipped, failed(String)
+        case waiting, imported(Int), queued, skipped, failed(String)
 
         var label: String {
             switch self {
             case .waiting: "Waiting"
             case .imported(let count): count == 0 ? "Reconciled" : "\(count) new"
+            case .queued: "Saved for review"
             case .skipped: "Skipped"
             case .failed: "Needs attention"
             }
@@ -50,7 +51,7 @@ struct StatementBatch {
     func matchesPrintedStatement(_ preview: CardStatementPreview, file: URL,
                                  account: FinancialAccount, today: Date = .now) -> Bool {
         guard file.pathExtension.lowercased() == "pdf", preview.extractionSource == .native, !preview.usedOCR, preview.reconcilesPrintedBalances,
-              preview.notices.isEmpty,
+              preview.notices.isEmpty, preview.secondReading?.datesDiffer != true,
               let suffix = preview.detectedAccountSuffix, confirmedSuffixes[account.id].map({ $0 == suffix }) ?? true,
               preview.detectedAccountKind == account.kind, preview.detectedCurrency?.uppercased() == account.currency.uppercased(),
               preview.detectedBalance == account.balance, let end = preview.detectedStatementEnd else { return false }

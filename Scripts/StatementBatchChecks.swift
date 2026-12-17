@@ -140,3 +140,101 @@ private func checkPickerLifetime(state: AppState, january: URL, february: URL, p
     state.showingAddData = false
     state.didDismissDataSheet()
 }
+
+/// The same entry point used by the workspace drop target. No file review is presented.
+@MainActor private func waitForIntake(_ state: AppState) async throws {
+    let deadline = ContinuousClock.now + .seconds(15)
+    while state.readingStatements || state.isBusy {
+        guard ContinuousClock.now < deadline else { throw Failure("Automatic import timed out") }
+        try await Task.sleep(for: .milliseconds(25))
+    }
+}
+
+@MainActor
+func checkAutomaticIntake(state: AppState, folder: URL) async throws {
+    let original = state.rawSnapshot
+    let file = folder.appendingPathComponent("intake.csv")
+    let invalid = folder.appendingPathComponent("unreadable.pdf")
+    try Data("""
+    Institution,Example Bank
+    Checking account statement
+    Account ending in 0123
+    Currency,USD
+    Statement period: 2025-01-01 to 2025-01-31
+    Opening balance,80.00
+    Closing balance as of 2025-01-31,480.00
+    Date,Description,Amount
+    2025-01-02,Payroll,500.00
+    2025-01-31,Transfer to savings,-100.00
+    """.utf8).write(to: file)
+    try Data("invalid document".utf8).write(to: invalid)
+    state.addStatements([invalid, file, file])
+    try await waitForIntake(state)
+    try check(!state.showingAddData && !state.overviewMonthly && state.destination == .overview, "Drop did not finish in All Time")
+    try check(state.snapshot.accounts.count == original.accounts.count + 1, "Automatic intake did not isolate a failed file")
+    try check(state.rawSnapshot.transactions.count == original.transactions.count + 2, "Duplicate document counted twice")
+    try check(state.failedStatements == [invalid], "Failed file was lost")
+    guard let id = state.lastStatementGroup else { throw Failure("Missing batch undo") }
+    let revision = state.ledgerRevision
+    state.addStatements([file])
+    try await waitForIntake(state)
+    try check(state.ledgerRevision == revision && state.failedStatements.isEmpty && state.lastStatementGroup == id,
+              "Unchanged file regenerated the ledger or displaced undo")
+    guard let row = state.snapshot.transactions.first(where: { $0.merchant == "Payroll" && $0.amount == 500 }) else {
+        throw Failure("Missing imported income")
+    }
+    state.setPurpose(.unresolved, for: row)
+    try check(state.ledgerRevision == revision + 1 && state.snapshot.transactions.first(where: { $0.ledgerKey == row.ledgerKey })?.economicKind == .unresolved,
+              "Purpose correction did not update the ledger")
+    state.setOwnership(.external, for: row.accountID)
+    try check(state.snapshot.accounts.count == original.accounts.count && state.rawSnapshot.accounts.count == original.accounts.count + 1,
+              "Account exclusion changed source evidence")
+    state.setOwnership(.owned, for: row.accountID)
+    try check(state.snapshot.transactions.first(where: { $0.ledgerKey == row.ledgerKey })?.economicKind == .unresolved,
+              "Restoring an account lost a purpose correction")
+    await state.undoStatementGroup(id)
+    try check(state.rawSnapshot == original && state.failedStatements.isEmpty, "Batch undo changed existing evidence")
+    state.addStatements([file])
+    state.lock()
+    try await Task.sleep(for: .milliseconds(100))
+    try check(state.journal == nil && state.failedStatements.isEmpty && state.snapshot.accounts.isEmpty,
+              "Late statement work survived lock")
+    await state.openPersonal()
+    try check(state.rawSnapshot == original, "Cancelled drop changed the ledger")
+
+    let mismatch = folder.appendingPathComponent("unbalanced.csv")
+    let input = try String(contentsOf: file, encoding: .utf8).replacingOccurrences(of: "480.00", with: "481.00")
+    try Data(input.utf8).write(to: mismatch)
+    state.lastStatementGroup = UUID()
+    state.addStatements([mismatch, mismatch])
+    try await waitForIntake(state)
+    try check(state.lastStatementGroup == nil, "A draft-only receipt offered to undo a previous import")
+    try check(state.rawSnapshot == original && state.statementDrafts.count == 1 && state.failedStatements.isEmpty,
+              "Balance mismatch affected totals or was lost")
+    state.showingStatementReview = true
+    state.lock()
+    try check(state.statementDrafts.isEmpty && !state.showingStatementReview, "Review details survived lock")
+    await state.openPersonal()
+    guard var draft = state.statementDrafts.first, let end = draft.end else { throw Failure("Draft lost after reopening") }
+    try check(draft.difference == 1, "Draft gap changed after reopening")
+    let account = CardStatementImporter.account(name: "Reviewed checking", institution: "Example Bank", kind: .checking,
+                                               currency: "USD", closingBalance: 481, asOf: end)
+    await state.resolveStatement(draft, account: account)
+    try check(state.rawSnapshot == original && state.statementDrafts.count == 1, "Uncorrected statement reached the ledger")
+    draft.rows.append(.init(date: end, merchant: "Interest", amount: Decimal(25) / 100, category: "Income"))
+    await state.saveCorrections(draft)
+    state.lock()
+    await state.openPersonal()
+    try check(state.statementDrafts == [draft] && state.rawSnapshot == original, "Unfinished corrections were lost or posted")
+    draft.rows[2].amount = 1
+    await state.resolveStatement(draft, account: account)
+    try check(state.statementDrafts.isEmpty && state.rawSnapshot.transactions.count == original.transactions.count + 3,
+              "Corrected statement failed to post")
+    let posted = state.rawSnapshot
+    state.addStatements([mismatch])
+    try await waitForIntake(state)
+    try check(state.rawSnapshot == posted && state.statementDrafts.isEmpty, "Corrected statement was queued twice")
+    guard let reviewed = state.lastStatementGroup else { throw Failure("No undo for reviewed statement") }
+    await state.undoStatementGroup(reviewed)
+    try check(state.rawSnapshot == original, "Review undo did not restore original ledger")
+}

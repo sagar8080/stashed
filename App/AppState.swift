@@ -14,6 +14,7 @@ extension CardPreference {
     }
 }
 
+#if DEBUG
 extension WorkspacePreferences {
     static var sample: Self {
         Self(budgets: [BudgetLimit(category: "Groceries", limit: 700, currency: "USD"),
@@ -26,8 +27,10 @@ extension WorkspacePreferences {
     }
 }
 
+#endif
+
 enum DataSource: String, CaseIterable, Identifiable {
-    case bank = "SimpleFIN", file = "Statement", manual = "Manual"
+    case bank = "SimpleFIN", plaid = "Plaid", file = "Statement", manual = "Manual"
     var id: Self { self }
 }
 
@@ -58,8 +61,41 @@ struct LegacyBankAccess: Sendable {
     let read: @Sendable () throws -> String?
     let delete: @Sendable () throws -> Void
 
-    static let keychain = LegacyBankAccess(read: { try KeychainVault.accessURL() },
-                                           delete: { try KeychainVault.setAccessURL(nil) })
+    static let keychain = LegacyBankAccess(read: {
+        guard try KeychainVault.hasAccessURL() else { return nil }
+        return try KeychainVault.accessURL()
+    }, delete: {
+        if try KeychainVault.hasAccessURL() { try KeychainVault.setAccessURL(nil) }
+    })
+}
+
+enum CashFlowFilter: String {
+    case income = "Posted income"
+    case spending = "Net spending"
+    case all = "Posted cash flow"
+
+    func includes(_ entry: LedgerTransaction) -> Bool {
+        guard !entry.isPending, entry.contributesToEarningsOrSpending else { return false }
+        switch self {
+        case .all: return true
+        case .income: return CashTotals.isIncome(entry)
+        case .spending: return !CashTotals.isIncome(entry)
+        }
+    }
+}
+
+/// Preserve the displayed entries when moving from an Overview breakdown to
+/// Transactions. Split lines share a parent but have distinct presented IDs.
+struct LedgerSelection: Equatable {
+    let label: String
+    private let keys: Set<TransactionKey>
+
+    init(label: String, rows: [LedgerTransaction]) {
+        self.label = label
+        keys = Set(rows.map(TransactionKey.init))
+    }
+
+    func includes(_ row: LedgerTransaction) -> Bool { keys.contains(TransactionKey(row)) }
 }
 
 struct LedgerRequest: Identifiable, Equatable {
@@ -68,22 +104,69 @@ struct LedgerRequest: Identifiable, Equatable {
     let category: String?
     let merchant: String?
     let rowKey: String?
+    var day: Date?
+    var budget: String?
+    var flow: CashFlowFilter?
+    var selection: LedgerSelection?
+    var allTime = false
 }
 
 @MainActor @Observable
 final class AppState {
+    #if DEBUG
     static let sampleDate = Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 23, minute: 59))!
-    var destination = Destination.overview
+    #endif
+    var destination = Destination.pulse {
+        didSet {
+            if destination != .overview { overviewMonthly = false }
+            if destination != .transactions { transactionsAllTime = false }
+        }
+    }
+    var overviewMonthly = false
+    var transactionsAllTime = false
+
+    func showOverview(month: Date) {
+        selectionDate = month
+        overviewMonthly = true
+        destination = .overview
+    }
+
     var ledgerRequest: LedgerRequest?
-    var selectionDate = AppState.sampleDate
-    var currency = "USD"
+    var insightRequest: String?
+    var budgetRequest: UUID?
+    var selectionDate = Date()
+    var currency = "USD" {
+        didSet { if oldValue != currency { endAssistantChats() } }
+    }
+    #if DEBUG
     var isSample = true
+    #else
+    private(set) var isSample = false
+    #endif
     private(set) var isBusy = false
     var isLocked = false
     var isReady = false
     var hasConnection = false
+    @ObservationIgnored let bankHelper: (any BankConnection)?
+    var plaid: PlaidDirectory?
+    var payChecks = [ExpectedPay]()
+    var bankGaps = [LedgerReconciliation.Mismatch]()
+    @ObservationIgnored var payEvidenceDay: Date?
+    @ObservationIgnored var payCheckTask: Task<Void, Never>?
+    var plaidReceipts = [UUID: PlaidReceipt]()
+    @ObservationIgnored var plaidCatchUpTask: Task<Void, Never>?
+    @ObservationIgnored var plaidCatchUpGeneration: UInt64 = 0
+    var plaidAccountIDs: [UUID: Set<String>] = [:]
+    var plaidFirstPosting: [UUID: [String: Date]] = [:]
+    var plaidRecovery = [UUID: PlaidHelperError]()
+    var hasLegacyPlaid = false
+    var plaidUnavailable = false
+    var plaidProblems = [UUID: String]()
+    var plaidReviews = [UUID: PlaidMatchReview]()
+    var sandboxPreview: PlaidSandbox?
     /// Bumped to put the cursor in the workbook's question field.
     var askRequest = 0
+    var pulseQuestion: String?
     var showingAddData = false {
         didSet { if !showingAddData { statementBatch.cancelPendingActions() } }
     }
@@ -91,10 +174,26 @@ final class AppState {
         didSet { if source != .file { statementBatch.cancelPendingActions() } }
     }
     var statementBatch = StatementBatch()
+    var reviewBeforeImport = false
+    var readingStatements = false
+    var committingStatements = false
+    var lastStatementGroup: UUID?
+    var failedStatements = [URL]()
+    var statementDrafts = [StatementDraft]()
+    var showingStatementReview = false
+    @ObservationIgnored var deferredDocuments = [StatementEvidence]()
+    @ObservationIgnored private(set) var journal: EconomicLedger?
+    func cancelStatementRead() {
+        guard readingStatements, !committingStatements else { return }
+        currentOperation?.cancel()
+    }
     var statementSelection: StatementSelection? { statementBatch.current }
     var statementAccountID: String?
     var errorMessage: String?
-    var notice: String?
+    var notice: String? {
+        didSet { statementNotice = false }
+    }
+    var statementNotice = false
     var unlockIssue: UnlockIssue?
     var showingRestore = false
     /// Shown once after Stashed creates a recovery key. Locking clears it.
@@ -110,24 +209,59 @@ final class AppState {
 
     @ObservationIgnored private var currentOperation: Task<Bool, Never>?
     @ObservationIgnored private(set) var session: UInt64 = 0
-    @ObservationIgnored var authenticationContext: LAContext?
+    @ObservationIgnored private var authenticationContext: LAContext?
+    @ObservationIgnored private(set) var unlockedAuthentication: OwnerAuthentication?
     @ObservationIgnored let ownerCheck: @MainActor (LAContext) async throws -> Bool
     @ObservationIgnored private let idleInterval: TimeInterval
+    nonisolated private static let lockDelaySetting = "privacy.lockMinutes"
+    static let lockDelays = [5, 15, 30]
+    private(set) var lockMinutes = 5
+
+    func setLockMinutes(_ minutes: Int) {
+        guard personalReady, let store, Self.lockDelays.contains(minutes), minutes != lockMinutes else { return }
+        do {
+            try store.setSetting(Data([UInt8(minutes)]), for: Self.lockDelaySetting)
+            lockMinutes = minutes
+            privacyMonitor.arm(after: minutes == 5 ? nil : TimeInterval(minutes * 60))
+        } catch { errorMessage = "Stashed couldn’t save the lock delay." }
+    }
     @ObservationIgnored private(set) lazy var privacyMonitor = WorkspacePrivacyMonitor(idleInterval: idleInterval) { [weak self] in self?.lock() }
     var preferences = WorkspacePreferences()
     /// The person's edits, rules, splits and transfer decisions over the imported ledger.
-    private(set) var overlay = LedgerOverlay()
+    private(set) var overlay = LedgerOverlay() {
+        didSet { categoryIndex = nil }
+    }
+    @ObservationIgnored var categoryIndex: CategoryIndex?
     private(set) var hiddenTransactions: [LedgerTransaction] = []
     private(set) var suggestedTransfers: [TransferPair] = []
+    /// What the ledger cannot vouch for yet: unexplained balances, missing months, loose rows and likely duplicates.
+    private(set) var health = LedgerHealth(accounts: [], unconfirmedTransfers: 0)
+    /// What the last statement import found already in the ledger, for the notice that follows it.
+    @ObservationIgnored var lastOverlap: ImportOverlap?
+    /// Stored rows the current merchant dictionary would categorize differently, before the person's edits are considered.
+    private(set) var staleCategories: [CategoryRefresh.Change] = []
     /// What the person decided on the Review screen. Saved in the encrypted ledger; in memory for the sample.
     var reviewDecisions = ReviewDecisions()
     @ObservationIgnored var sampleReviewDecisions = ReviewDecisions()
     /// What Stashed learned from this ledger. Rebuilt when the ledger changes, never saved, dropped on lock.
     @ObservationIgnored var learned: LearnedCategorizer?
     /// Recurring charges and possible problems found in this ledger today. Never saved, dropped on lock.
-    @ObservationIgnored var watched: WatchedLedger?
+    @ObservationIgnored var watched: WatchedLedger? {
+        didSet { if watched == nil { preparedReview = nil } }
+    }
+    /// Publish only the identity of the prepared caches. A lock drops it with the caches.
+    var preparedReview: ReviewPreparation?
     /// How Stashed may use models, and what they answered. Saved in the encrypted ledger; in memory for the sample.
     var intelligence = IntelligenceSettings()
+    // Main actor serializes interactive access. Identical plan reads still
+    // coalesce in ChatGPTAccessCache. A lock invalidates the owning session.
+    var planReaders = 0
+    private(set) var interactiveOperation = false
+    var chatGPTBusy = false
+    var chatGPTMessage: String?
+    var welcomeChatGPT = false
+    @ObservationIgnored var chatGPTTask: Task<Void, Never>?
+    @ObservationIgnored let chatGPTAccess = ChatGPTAccessCache()
     var modelSuggestions = ModelSuggestionCache()
     var cloudLog = CloudLog()
     @ObservationIgnored var sampleIntelligence = IntelligenceSettings()
@@ -136,21 +270,47 @@ final class AppState {
     /// Ask Stashed's pages. Saved in the encrypted ledger; in memory for the sample; dropped on lock.
     var workbook = Workbook()
     @ObservationIgnored var sampleWorkbook = Workbook()
+    /// Debt terms, expected refunds, receipts and charge explanations. Saved in the encrypted ledger; in memory for the sample.
+    var records = PlanningRecords()
+    @ObservationIgnored var sampleRecords = PlanningRecords()
+    /// The search-by-meaning index for this ledger. Never saved, dropped on lock.
+    @ObservationIgnored var foresight: ForesightCache?
     /// Each page's conversation with Claude while the ledger is open. Never saved.
-    @ObservationIgnored var assistantChats: [UUID: AssistantChat] = [:]
+    var assistantChats: [UUID: AssistantChat] = [:]
     /// The merchants a model is being asked about right now, and the engine asked.
     var suggesting: (engine: Engine, count: Int)?
+    @ObservationIgnored var reviewTask: Task<[String: ModelSuggestion], Error>?
+    @ObservationIgnored var localPurchaseTask: Task<Void, Never>?
     /// Open models on this Mac and the sealed helper that runs them. Holds nothing from the ledger.
     @ObservationIgnored let models: ModelLibrary
     #if DEBUG
     /// Replaces the engine in checks, so they don't depend on which models this Mac has.
     @ObservationIgnored var testEngine: (any MerchantCategorizing)?
-    @ObservationIgnored var testQuestionReader: (any QuestionReader)?
     @ObservationIgnored var testAssistant: (any AssistantEngine)?
+    @ObservationIgnored var testChargeExplainer: (any ChargeExplaining)?
     #endif
     private(set) var imports: [ImportRecord] = []
     var query = LedgerQuery()
-    private(set) var ledgerRevision: UInt64 = 0
+    private(set) var answerSnapshot = UUID()
+    private(set) var ledgerRevision: UInt64 = 0 {
+        didSet { answerSnapshot = UUID(); screenReports.removeAll(); endAssistantChats() }
+    }
+    // Keep one result per screen model, scoped to this workspace. The key
+    // includes every view input, including the period and currency.
+    @ObservationIgnored private var screenReports: [ObjectIdentifier: Any] = [:]
+
+    func screenReport<Key: Equatable, Value: Sendable>(for key: Key,
+            build: @escaping @Sendable () async throws -> Value) async throws -> Value {
+        try Task.checkCancellation()
+        guard isReady, !isLocked else { throw CancellationError() }
+        let type = ObjectIdentifier(Value.self)
+        if let cached = screenReports[type] as? (Key, Value), cached.0 == key { return cached.1 }
+        let generation = session, revision = ledgerRevision
+        let value = try await Self.background(build)
+        guard generation == session, revision == ledgerRevision, isReady, !isLocked else { throw CancellationError() }
+        screenReports[type] = (key, value)
+        return value
+    }
     var snapshot = LedgerSnapshot()
     private var historyMonths: [String: Set<Date>] = [:]
     @ObservationIgnored private(set) var store: LedgerStore?
@@ -160,55 +320,128 @@ final class AppState {
     @ObservationIgnored let vault: LedgerVault
     /// Set in the shipping app, where bank sync is offered; tests leave it nil.
     @ObservationIgnored let bankAccess: LegacyBankAccess?
+    #if DEBUG
     @ObservationIgnored private var samplePreferences = WorkspacePreferences.sample
+    #endif
     @ObservationIgnored var sampleOverlay = LedgerOverlay()
     @ObservationIgnored private var started = false
     @ObservationIgnored private var preparedReminders = false
 
     convenience init() {
-        self.init(defaults: .standard, vault: .standard(), bankAccess: .keychain)
+        self.init(defaults: .standard, vault: .standard(), bankAccess: .keychain, bankHelper: BankHelperClient())
     }
 
     init(defaults: UserDefaults, vault: LedgerVault,
          bankAccess: LegacyBankAccess? = nil,
+         bankHelper: (any BankConnection)? = nil,
          models: ModelLibrary? = nil,
          idleInterval: TimeInterval = 5 * 60,
          ownerCheck: @escaping @MainActor (LAContext) async throws -> Bool = { context in
-             try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Unlock your Stashed personal workspace.")
+             try await AppState.authenticateUnlock(context)
          }) {
         self.idleInterval = idleInterval
         self.ownerCheck = ownerCheck
         self.defaults = defaults
         self.vault = vault
         self.bankAccess = bankAccess
+        self.bankHelper = bankHelper
         self.models = models ?? ModelLibrary()
     }
 
     func openLedger(accountID: String? = nil, category: String? = nil, merchant: String? = nil,
-                    month: Date? = nil, transaction: LedgerTransaction? = nil) {
+                    month: Date? = nil, day: Date? = nil, budget: String? = nil, flow: CashFlowFilter? = nil,
+                    transaction: LedgerTransaction? = nil, selection: LedgerSelection? = nil, allTime: Bool = false) {
         guard isReady, !isLocked else { return }
         let id = transaction?.accountID ?? accountID
         if let id, let account = snapshot.accounts.first(where: { $0.id == id }) {
             currency = account.currency.uppercased()
         }
-        if let date = transaction?.date ?? month { selectionDate = date }
-        ledgerRequest = LedgerRequest(accountID: id, category: category, merchant: merchant, rowKey: transaction.map(Self.rowKey))
+        if let date = transaction?.date ?? day ?? month { selectionDate = date }
+        ledgerRequest = LedgerRequest(accountID: id, category: category, merchant: merchant, rowKey: transaction.map(Self.rowKey),
+                                      day: day, budget: budget, flow: flow, selection: selection, allTime: allTime)
+        transactionsAllTime = allTime
         destination = .transactions
     }
 
-    var reference: Date { isSample ? Self.sampleDate : Date() }
+    var reference: Date {
+        #if DEBUG
+        if isSample { return Self.sampleDate }
+        #endif
+        return Date()
+    }
+
+    var cloudModelsAllowed: Bool { personalReady && !intelligence.privacySettingsUnavailable }
+    @ObservationIgnored private var worthCache: (revision: UInt64, currency: String, limit: Date, value: Decimal?)?
+    var currentWorth: Decimal? {
+        let limit = throughToday
+        if let cached = worthCache, cached.revision == ledgerRevision, cached.currency == currency, cached.limit == limit {
+            return cached.value
+        }
+        let worth = analytics.netWorthHistory(ending: limit, months: 1).last?.amount
+        worthCache = (ledgerRevision, currency, limit, worth)
+        return worth
+    }
     var personalReady: Bool { isReady && !isSample && !isLocked }
     var currencies: [String] { Array(Set(snapshot.accounts.map { $0.currency.uppercased() } + [currency])).sorted() }
-    var analytics: LedgerAnalytics { LedgerAnalytics(snapshot: snapshot, currency: currency) }
-    var periodEnd: Date {
-        let end = Calendar.current.dateInterval(of: .month, for: selectionDate)?.end.addingTimeInterval(-0.001) ?? selectionDate
-        return min(end, reference)
+    /// Built once for each change to the ledger, the currency or the category groups: every screen asks for it many times.
+    var analytics: LedgerAnalytics {
+        if let cached = analyticsCache, cached.revision == ledgerRevision, cached.currency == currency,
+           cached.value.placements == overlay.categoryGroups { return cached.value }
+        var analytics = LedgerAnalytics(snapshot: snapshot, currency: currency)
+        analytics.placements = overlay.categoryGroups
+        analyticsCache = (ledgerRevision, currency, analytics)
+        return analytics
     }
-    var periodTransactions: [LedgerTransaction] {
+    @ObservationIgnored private var analyticsCache: (revision: UInt64, currency: String, value: LedgerAnalytics)?
+    /// The last moment of today. Statement rows are dated at noon, so a cutoff of "now" would leave out
+    /// today's rows all morning.
+    var throughToday: Date {
+        let calendar = Calendar.current
+        return (calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: reference)) ?? reference).previousLedgerInstant
+    }
+    /// The end of the last day the ledger has a posted entry for in this currency, never after today.
+    /// "So far this month" means so far as the records go: with a statement that ends on the 5th, ten
+    /// days of nothing are not ten days of spending nothing.
+    @ObservationIgnored private var recordsCache: (revision: UInt64, currency: String, limit: Date, value: Date)?
+    var recordsThrough: Date {
+        let limit = throughToday
+        if let cached = recordsCache, cached.revision == ledgerRevision, cached.currency == currency, cached.limit == limit {
+            return cached.value
+        }
+        let value = latestPostedDay(through: limit)
+        recordsCache = (ledgerRevision, currency, limit, value)
+        return value
+    }
+
+    private func latestPostedDay(through limit: Date) -> Date {
+        let calendar = Calendar.current
+        let ids = Set(snapshot.accounts.filter { $0.currency.caseInsensitiveCompare(currency) == .orderedSame }.map(\.id))
+        guard let latest = snapshot.transactions.lazy.filter({ !$0.isPending && $0.date <= limit && ids.contains($0.accountID) }).map(\.date).max(),
+              let next = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: latest)) else { return limit }
+        return min(limit, next.previousLedgerInstant)
+    }
+    var periodEnd: Date {
+        let end = Calendar.current.dateInterval(of: .month, for: selectionDate)?.end.previousLedgerInstant ?? selectionDate
+        return min(end, throughToday)
+    }
+    var periodTransactions: [LedgerTransaction] { ledgerEntries(allTime: false) }
+    func ledgerEntries(allTime: Bool, selection: LedgerSelection? = nil) -> [LedgerTransaction] {
+        Self.entries(in: snapshot, currency: currency, month: selectionDate, through: throughToday,
+                     allTime: allTime, selection: selection)
+            .sorted { $0.date == $1.date ? $0.id < $1.id : $0.date > $1.date }
+    }
+
+    nonisolated static func entries(in snapshot: LedgerSnapshot, currency: String, month: Date, through: Date,
+                                    allTime: Bool, selection: LedgerSelection?) -> [LedgerTransaction] {
         let ids = Set(snapshot.accounts.filter { $0.currency.uppercased() == currency }.map(\.id))
-        return snapshot.transactions.filter {
-            ids.contains($0.accountID) && Calendar.current.isDate($0.date, equalTo: selectionDate, toGranularity: .month)
-        }.sorted { $0.date == $1.date ? $0.id < $1.id : $0.date > $1.date }
+        // Selected evidence may span multiple months. Resolve the month boundaries only once per query.
+        let interval = allTime || selection != nil ? nil : Calendar.current.dateInterval(of: .month, for: month)
+        return snapshot.transactions.filter { row in
+            guard row.date <= through, ids.contains(row.accountID) else { return false }
+            if let selection { return selection.includes(row) }
+            guard let interval else { return allTime }
+            return row.date >= interval.start && row.date < interval.end
+        }
     }
     var months: [Date] {
         let cal = Calendar.current
@@ -223,12 +456,33 @@ final class AppState {
         guard !started else { return }
         started = true
         privacyMonitor.start()
+        #if DEBUG
         if defaults.bool(forKey: "personalWorkspace") {
             isSample = false
             snapshot = LedgerSnapshot()
             preferences = WorkspacePreferences()
             isLocked = true
         } else { openSample(restoringHandoff: true) }
+        // Lets a design check open the sample workspace on a given screen: `-stashedDestination Budgets`.
+        if isSample, let screen = defaults.string(forKey: "stashedDestination").flatMap(Destination.init(rawValue:)) { destination = screen }
+        // Puts worked answers on a sample workbook page, so its layout can be checked: `-stashedAsk 2`.
+        let seeded = defaults.integer(forKey: "stashedAsk")
+        if isSample, seeded > 0, let page = addWorkbookPage() {
+            let calendar = Calendar.current
+            let month = calendar.dateInterval(of: .month, for: reference)?.start ?? reference
+            let half = calendar.date(byAdding: .month, value: -5, to: month)
+            let samples: [(String, LedgerQuestion)] = [
+                ("How much did I spend each month since June?", LedgerQuestion(intent: .spending, start: half, grouping: .month)),
+                ("Where did my money go this month?", LedgerQuestion(intent: .spending, start: month, grouping: .category)),
+                ("What were my largest purchases this month?", LedgerQuestion(intent: .largest, start: month)),
+            ]
+            for (text, question) in samples.prefix(seeded) {
+                addWorkbookEntry(Workbook.Entry(question: text, asked: reference, answer: .search(question, engine: nil)), to: page)
+            }
+        }
+        #else
+        isLocked = true
+        #endif
         await prepareReminders()
         periodicSync = Task { [weak self] in
             while !Task.isCancelled {
@@ -239,6 +493,55 @@ final class AppState {
         }
     }
 
+    /// Deletes everything in the personal workspace, on the owner's request from an unlocked workspace,
+    /// and closes it. Opening the personal workspace afterwards starts an empty one with a new recovery key.
+    func erasePersonalWorkspace() async {
+        guard personalReady, !isBusy, currentOperation == nil else { return }
+        guard plaid == nil, !plaidUnavailable, !hasLegacyPlaid else {
+            errorMessage = "Disconnect Plaid in Add Data before erasing. This keeps the credentials available until access has been revoked."
+            return
+        }
+        guard !chatGPTBusy else {
+            errorMessage = "Finish connecting or disconnecting ChatGPT before erasing this workspace."
+            return
+        }
+        let connections = chatGPTProfiles
+        let references = intelligence.keyReferences
+        store?.close()
+        store = nil
+        do {
+            try vault.erase()
+        } catch {
+            lock()
+            errorMessage = "The workspace could not be erased: " + error.localizedDescription
+            return
+        }
+        await PaymentNotifications.clear()
+        defaults.removeObject(forKey: "lastAutoAttempt")
+        lock()
+        #if DEBUG
+        isLocked = false
+        openSample()
+        #endif
+        notice = "Personal workspace erased. Open it again to start a new, empty one."
+        let opened = session
+        for connection in connections {
+            guard let reference = connection.credential else { continue }
+            let revoked = try? await ChatGPTVault.signOut(reference: reference, registration: connection.registration)
+            if session == opened && revoked != true {
+                errorMessage = "The workspace was erased. Sign-out couldn’t be confirmed. Disconnect Stashed in ChatGPT settings."
+            }
+        }
+        for (name, reference) in references {
+            guard let service = KeychainVault.ModelService(rawValue: name) else { continue }
+            do { try await Self.background { try KeychainVault.deleteModelKey(service, reference: reference) } }
+            catch {
+                if session == opened { errorMessage = "The workspace was erased. Keychain couldn’t remove all model keys. Revoke them with your providers." }
+            }
+        }
+    }
+
+    #if DEBUG
     func openSample(restoringHandoff: Bool = false) {
         guard !isBusy else { return }
         if !restoringHandoff { queuedPurchase = nil }
@@ -259,20 +562,36 @@ final class AppState {
         modelSuggestions = sampleModelSuggestions
         cloudLog = sampleCloudLog
         workbook = sampleWorkbook
+        records = sampleRecords
         imports = []
         currency = "USD"
         apply(SampleLedger.make(reference: Self.sampleDate))
         applyQueuedPurchase()
     }
 
-    func openPersonal() async {
-        let opened = await performOperation { try await self.activatePersonal() }
-        if opened, hasConnection, !showingAddData { await synchronize(automatic: true) }
+    #endif
+
+    /// The only interactive local authentication in Stashed. Never escalate a
+    /// biometric failure into a request for the Mac account password.
+    static func authenticateUnlock(_ context: LAContext) async throws -> Bool {
+        context.localizedFallbackTitle = ""
+        return try await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,
+                                                localizedReason: "Unlock your Stashed personal workspace.")
     }
 
-    func performOperation(automatic: Bool = false, _ action: @escaping @MainActor () async throws -> Void) async -> Bool {
+    func openPersonal() async {
+        let opened = await performOperation(protectedAccess: true) { try await self.activatePersonal() }
+        if opened, canSync, !showingAddData { await synchronize(automatic: true) }
+    }
+
+    func performOperation(automatic: Bool = false, protectedAccess: Bool = false, _ action: @escaping @MainActor () async throws -> Void) async -> Bool {
         guard currentOperation == nil else { return false }
+        if protectedAccess && (chatGPTBusy || planReaders > 0) {
+            errorMessage = "Finish the ChatGPT access request first."
+            return false
+        }
         let generation = session
+        interactiveOperation = protectedAccess
         isBusy = true
         let job = Task { @MainActor in
             do {
@@ -286,7 +605,7 @@ final class AppState {
                     self.unlockIssue = issue
                     return false
                 }
-                if automatic { self.notice = error.localizedDescription }
+                if automatic || (error is PlaidKeychainError && self.bankPaused) { self.notice = error.localizedDescription }
                 else { self.errorMessage = error.localizedDescription }
                 return false
             }
@@ -295,15 +614,16 @@ final class AppState {
         let result = await job.value
         if generation == session {
             currentOperation = nil
+            interactiveOperation = false
             isBusy = false
         }
         return result
     }
 
-    nonisolated static func background<Value: Sendable>(_ work: @escaping @Sendable () throws -> Value) async throws -> Value {
+    nonisolated static func background<Value: Sendable>(_ work: @escaping @Sendable () async throws -> Value) async throws -> Value {
         let worker = Task.detached(priority: .userInitiated) {
             try Task.checkCancellation()
-            return try work()
+            return try await work()
         }
         let value = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
         try Task.checkCancellation()
@@ -320,7 +640,7 @@ final class AppState {
         let context = LAContext()
         authenticationContext = context
         defer {
-            context.invalidate()
+            if unlockedAuthentication?.context !== context { context.invalidate() }
             if generation == session {
                 if openingPersonal { queuedPurchase = nil }
                 openingPersonal = false
@@ -333,8 +653,13 @@ final class AppState {
         } else {
             guard try await ownerCheck(context) else { throw LAError(.authenticationFailed) }
             try Task.checkCancellation()
+            guard generation == session, authenticationContext === context else { throw CancellationError() }
+            context.interactionNotAllowed = true
             let authentication = OwnerAuthentication(context)
             try await openWorkspace { try vault.open(authentication: authentication) }
+            try Task.checkCancellation()
+            guard generation == session, personalReady else { throw CancellationError() }
+            unlockedAuthentication = authentication
         }
         openingPersonal = false
         applyQueuedPurchase()
@@ -343,24 +668,34 @@ final class AppState {
     /// Opens the ledger in the background, then replaces whatever the window was showing.
     func openWorkspace(_ open: @escaping @Sendable () throws -> LedgerVault.Opening) async throws {
         let bankAccess = self.bankAccess
-        let (opening, ledger, settings, connected) = try await Self.background {
+        let (opening, ledger, settings, connected, delay) = try await Self.background {
             let opening = try open()
             let settings = try opening.store.workspace()
-            return (opening, try opening.store.snapshot(), settings, try? Self.bankConnection(in: opening.store, legacy: bankAccess))
+            let delay = try? opening.store.setting(Self.lockDelaySetting)
+            return (opening, try opening.store.snapshot(), settings,
+                    try? Self.bankConnection(in: opening.store, legacy: bankAccess), delay)
         }
-        let (edits, history, decisions) = try await Self.background {
-            (try opening.store.overlay(), try opening.store.imports(), try ReviewDecisions.load(from: opening.store))
+        let (edits, history, decisions, drafts) = try await Self.background {
+            (try opening.store.overlay(), try opening.store.imports(), try ReviewDecisions.load(from: opening.store),
+             try opening.store.statementDrafts())
         }
         let (modelSettings, suggestions, sentLog) = try await Self.background {
             (try IntelligenceSettings.load(from: opening.store), try ModelSuggestionCache.load(from: opening.store),
              try CloudLog.load(from: opening.store))
         }
-        let pages = try await Self.background { try Workbook.load(from: opening.store) }
+        // Opening a real workspace from the demo must use the real clock.
+        let cutoff = Calendar.current.dateInterval(of: .day, for: .now)?.end.previousLedgerInstant ?? .now
+        let linked = try await Self.background { try? PlaidWorkspace.load(opening.store) }
+        let projection = try await preparedLedger(ledger, overlay: edits, through: cutoff)
+        let (pages, planning) = try await Self.background {
+            (try Workbook.load(from: opening.store), try PlanningRecords.load(from: opening.store))
+        }
         try Task.checkCancellation()
         await prepareReminders()
         try Task.checkCancellation()
         clearWorkspaceDetails()
         self.store = opening.store
+        statementDrafts = drafts
         self.isLocked = false
         unlockIssue = nil
         pendingRecoveryKey = opening.newRecoveryKey
@@ -373,15 +708,22 @@ final class AppState {
         modelSuggestions = suggestions
         cloudLog = sentLog
         workbook = pages
+        records = planning
         imports = history
         isSample = false
         hasConnection = connected ?? false
-        privacyMonitor.arm()
+        loadPlaid(linked)
+        if let delay, delay.count == 1, let value = delay.first, Self.lockDelays.contains(Int(value)) {
+            lockMinutes = Int(value)
+        }
+        privacyMonitor.arm(after: lockMinutes == 5 ? nil : TimeInterval(lockMinutes * 60))
         isReady = true
         selectionDate = .now
         notice = connected == nil ? "Your bank connection is unavailable. You can review your saved records." : nil
         currency = ledger.accounts.contains { $0.currency == "USD" } ? "USD" : (ledger.accounts.first?.currency.uppercased() ?? "USD")
-        apply(ledger)
+        present(ledger, preparation: projection)
+        schedulePlaidCatchUp()
+        scheduleLocalPurchaseCategories()
         defaults.set(true, forKey: "personalWorkspace")
     }
 
@@ -399,6 +741,51 @@ final class AppState {
     }
 
     private func clearWorkspaceDetails() {
+        unlockedAuthentication?.context.invalidate()
+        unlockedAuthentication = nil
+        lockMinutes = 5
+        chatGPTAccess.clear()
+        chatGPTTask?.cancel()
+        chatGPTTask = nil
+        chatGPTBusy = false
+        planReaders = 0
+        interactiveOperation = false
+        chatGPTMessage = nil
+        welcomeChatGPT = false
+        cancelPlaidCatchUp()
+        reviewTask?.cancel()
+        reviewTask = nil
+        localPurchaseTask?.cancel()
+        localPurchaseTask = nil
+        bankHelper?.invalidate()
+        plaidRecovery = [:]
+        plaid = nil
+        plaidReceipts = [:]
+        payCheckTask?.cancel()
+        payCheckTask = nil
+        payChecks = []
+        bankGaps = []
+        plaidAccountIDs = [:]
+        plaidFirstPosting = [:]
+        hasLegacyPlaid = false
+        plaidUnavailable = false
+        plaidProblems = [:]
+        plaidReviews = [:]
+        sandboxPreview = nil
+        journal = nil
+        screenReports.removeAll()
+        analyticsCache = nil
+        categoryIndex = nil
+        recordsCache = nil
+        worthCache = nil
+        lastStatementGroup = nil
+        failedStatements = []
+        statementDrafts = []
+        showingStatementReview = false
+        deferredDocuments = []
+        readingStatements = false
+        committingStatements = false
+        reviewBeforeImport = false
         ledgerRequest = nil
         purchaseAmount = ""
         purchaseCategory = "Shopping"
@@ -407,6 +794,7 @@ final class AppState {
         errorMessage = nil
         learned = nil
         watched = nil
+        foresight = nil
         suggesting = nil
         endAssistantChats()
         // A helper that saw this ledger's merchants ends with it.
@@ -457,17 +845,22 @@ final class AppState {
         store?.close()
         store = nil
         rawSnapshot = LedgerSnapshot()
+        staleCategories = []
         snapshot = LedgerSnapshot()
         historyMonths = [:]
         preferences = WorkspacePreferences()
         overlay = LedgerOverlay()
         hiddenTransactions = []
+        health = LedgerHealth(accounts: [], unconfirmedTransfers: 0)
+        insightRequest = nil
+        budgetRequest = nil
         suggestedTransfers = []
         reviewDecisions = ReviewDecisions()
         intelligence = IntelligenceSettings()
         modelSuggestions = ModelSuggestionCache()
         cloudLog = CloudLog()
         workbook = Workbook()
+        records = PlanningRecords()
         imports = []
         query = LedgerQuery()
         pendingRecoveryKey = nil
@@ -478,7 +871,8 @@ final class AppState {
         hasConnection = false
         selectionDate = .now
         currency = "USD"
-        destination = .overview
+        pulseQuestion = nil
+        destination = .pulse
         ledgerRevision &+= 1
     }
 
@@ -488,34 +882,79 @@ final class AppState {
         var updated = preferences
         change(&updated)
         do {
+            #if DEBUG
             if isSample { samplePreferences = updated }
-            else {
+            #endif
+            if !isSample {
                 guard let store else { throw AppIssue.workspaceUnavailable }
                 try store.saveWorkspace(updated)
             }
             preferences = updated
-            apply(rawSnapshot)
             return true
         } catch { errorMessage = error.localizedDescription; return false }
     }
 
-    /// Shows a ledger with the overlay and import history read alongside it.
-    func present(_ ledger: LedgerSnapshot, overlay: LedgerOverlay? = nil, imports: [ImportRecord]? = nil) {
+    /// Immutable results of a single ledger read. The UI only publishes the finished snapshot.
+    struct PreparedLedger: Sendable {
+        let months: [String: Set<Date>]
+        let changes: [CategoryRefresh.Change]
+        let journal: EconomicLedger?
+        let presented: PresentedLedger
+        let health: LedgerHealth
+        let categories: CategoryIndex
+
+        nonisolated init(_ ledger: LedgerSnapshot, overlay: LedgerOverlay, through: Date,
+                         months: [String: Set<Date>]? = nil, changes: [CategoryRefresh.Change]? = nil) {
+            self.months = months ?? ledger.activeMonths()
+            self.changes = changes ?? CategoryRefresh.changes(in: ledger.transactions)
+            // The rollback switch applies to every screen, including background refreshes.
+            let legacy = ProcessInfo.processInfo.arguments.contains("-legacyReports")
+            journal = legacy ? nil : EconomicLedger(snapshot: ledger, overlay: overlay)
+            presented = journal?.presented ?? ledger.presented(with: overlay)
+            categories = CategoryIndex(snapshot: presented.snapshot, raw: ledger, edits: overlay)
+            health = LedgerHealth.check(presented, stored: ledger, asOf: through)
+        }
+    }
+
+    func preparedLedger(_ ledger: LedgerSnapshot, overlay: LedgerOverlay, through: Date? = nil) async throws -> PreparedLedger {
+        let cutoff = through ?? throughToday
+        let generation = session, revision = ledgerRevision
+        let ready = try await Self.background { PreparedLedger(ledger, overlay: overlay, through: cutoff) }
+        guard generation == session, revision == ledgerRevision else { throw CancellationError() }
+        return ready
+    }
+
+    /// Use only for metadata with no effect on the presented transactions or balances.
+    func updateOverlayMetadata(_ next: LedgerOverlay) { overlay = next }
+    func updateImportHistory(_ history: [ImportRecord]) { imports = history }
+
+    func present(_ ledger: LedgerSnapshot, overlay: LedgerOverlay? = nil, imports: [ImportRecord]? = nil,
+                 preparation: PreparedLedger? = nil) {
         if let overlay { self.overlay = overlay }
         if let imports { self.imports = imports }
-        apply(ledger)
+        if let preparation { publish(ledger, preparation) }
+        else { apply(ledger) }
     }
 
     func apply(_ ledger: LedgerSnapshot) {
-        if ledger.accounts != rawSnapshot.accounts || ledger.transactions != rawSnapshot.transactions || ledger.balances != rawSnapshot.balances {
-            historyMonths = ledger.activeMonths()
-        }
+        let sameRows = ledger.transactions == rawSnapshot.transactions
+        let sameHistory = sameRows && ledger.accounts == rawSnapshot.accounts && ledger.balances == rawSnapshot.balances
+        publish(ledger, PreparedLedger(ledger, overlay: overlay, through: throughToday,
+                                      months: sameHistory ? historyMonths : nil, changes: sameRows ? staleCategories : nil))
+    }
+
+    private func publish(_ ledger: LedgerSnapshot, _ ready: PreparedLedger) {
+        categoryIndex = ready.categories
+        historyMonths = ready.months
+        staleCategories = ready.changes
         rawSnapshot = ledger
-        let presented = ledger.presented(with: overlay)
-        snapshot = presented.snapshot
-        hiddenTransactions = presented.hidden
-        suggestedTransfers = presented.suggestedTransfers
+        journal = ready.journal
+        snapshot = ready.presented.snapshot
+        hiddenTransactions = ready.presented.hidden
+        suggestedTransfers = ready.presented.suggestedTransfers
+        health = ready.health
         ledgerRevision &+= 1
+        schedulePayEvidence()
     }
 
     nonisolated static func rowKey(_ row: LedgerTransaction) -> String { TransactionKey(row).rowKey }

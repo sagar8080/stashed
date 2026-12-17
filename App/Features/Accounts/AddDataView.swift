@@ -15,27 +15,28 @@ struct AddDataView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var token = ""
     @State private var manual = ImportAccountDraft(kind: .checking)
-
     private var personalReady: Bool { !state.isSample && state.isReady }
     private var availableAccounts: [FinancialAccount] {
-        state.snapshot.accounts.filter { $0.id.hasPrefix("manual-") || $0.id.hasPrefix("csv:") }
+        // A statement can go into a connected account too: rows the bank already reported are recognised and left out.
+        state.snapshot.accounts
             .sorted { ($0.name, $0.institution, $0.id) < ($1.name, $1.institution, $1.id) }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 15) {
+        VStack(alignment: .leading, spacing: Space.x4) {
             HStack {
                 Caption("Personal workspace")
                 Spacer()
                 Button { dismiss() } label: { Image(systemName: "xmark.circle").font(.role(.heading)) }
-                    .buttonStyle(.plain).accessibilityLabel("Close").disabled(state.isBusy)
+                    .buttonStyle(.row).accessibilityLabel("Close").disabled(state.isBusy)
             }
             Text(state.source == .file ? (state.statementBatch.isBatch ? "Import statements" : "Import a statement") :
-                    state.source == .bank ? "Connect a bank" : "Record a balance")
+                    state.source == .bank ? "Connect a bank" : state.source == .plaid ? "Connect through Plaid" : "Record a balance")
                 .font(.role(.title)).foregroundStyle(Color.text)
             Picker("Data source", selection: $state.source) {
                 Text("Statement").tag(DataSource.file)
                 Text("SimpleFIN").tag(DataSource.bank)
+                Text("Plaid").tag(DataSource.plaid)
                 Text("Manual balance").tag(DataSource.manual)
             }.pickerStyle(.segmented).labelsHidden().disabled(state.isBusy)
             Divider()
@@ -43,7 +44,7 @@ struct AddDataView: View {
             case .file:
                 StatementImportView(state: state, accounts: availableAccounts) { dismiss() }
             case .bank:
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: Space.x3) {
                     if state.hasConnection {
                         Label("SimpleFIN is connected", systemImage: "checkmark.circle").font(.role(.bodyStrong))
                         Text("Sync posted transactions and current balances.").foregroundStyle(Color.textSecondary)
@@ -61,6 +62,12 @@ struct AddDataView: View {
                             if state.errorMessage == nil, state.hasConnection { dismiss() }
                         }
                     }
+                }
+            case .plaid:
+                if state.personalReady {
+                    PlaidConnectionView(state: state)
+                } else {
+                    Button("Open personal workspace") { Task { await state.openPersonal() } }.disabled(state.isBusy)
                 }
             case .manual:
                 if personalReady {
@@ -80,7 +87,7 @@ struct AddDataView: View {
                 Label(error, systemImage: "exclamationmark.circle").font(.role(.body)).foregroundStyle(Color.attention).textSelection(.enabled)
             }
         }
-        .padding(22).frame(width: state.source == .file ? 654 : 490)
+        .padding(Space.x6).frame(width: 654)
         .foregroundStyle(Color.text).tint(Color.text).background(Color.canvas)
         .interactiveDismissDisabled(state.isBusy)
         .task(id: state.source) {
@@ -97,6 +104,6 @@ struct AddDataView: View {
             if state.isBusy { ProgressView().controlSize(.small) }
             Button(title, action: action).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                 .disabled(disabled || state.isBusy)
-        }.padding(.top, 6)
+        }.padding(.top, Space.x2)
     }
 }

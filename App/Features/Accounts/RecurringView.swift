@@ -9,77 +9,109 @@ private struct ExpectedCharge: Identifiable {
 
 struct RecurringView: View {
     let state: AppState
-    @State private var monthOffset = 0
+    @State private var selectedMonth: Date?
     @State private var selectedDay: Date?
     @State private var evidenceID: String?
     private let calendar = Calendar.current
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 0), count: 7)
 
     var body: some View {
-        let payments = state.recurring(asOf: state.periodEnd)
-        VStack(alignment: .leading, spacing: 18) {
-            if let first = payments.first, let anchor = calendar.dateInterval(of: .month, for: first.nextDate)?.start,
-               let month = calendar.date(byAdding: .month, value: monthOffset, to: anchor),
-               let interval = calendar.dateInterval(of: .month, for: month) {
+        Group {
+            if state.reviewIsPrepared { schedule }
+            else { ProgressView("Checking recurring payments").frame(maxWidth: .infinity).padding(Space.x6) }
+        }
+        .onChange(of: state.currency) { reset() }
+        .onChange(of: state.isSample) { reset() }
+    }
+
+    @ViewBuilder private var schedule: some View {
+        let payments = state.recurring(asOf: state.throughToday)
+        let current = calendar.dateInterval(of: .month, for: state.reference)?.start ?? state.reference
+        let anchor = selectedMonth ?? payments.first?.nextDate ?? current
+        let month = calendar.dateInterval(of: .month, for: max(current, anchor))?.start ?? current
+        VStack(alignment: .leading, spacing: Space.x5) {
+            ScreenHeader(Destination.recurring.rawValue, subtitle: Destination.recurring.subtitle) {
+                if !payments.isEmpty {
+                    let months = (0...12).reversed().compactMap { calendar.date(byAdding: .month, value: $0, to: current) }
+                    MonthStepper(month: Binding(get: { month }, set: { selectedMonth = $0 }), months: months, latest: .distantFuture)
+                }
+            }
+            if !payments.isEmpty, let interval = calendar.dateInterval(of: .month, for: month) {
                 let charges = occurrences(payments, interval: interval)
                 let estimated = charges.reduce(Decimal.zero) { $0 + $1.payment.amount }
                 HStack(alignment: .bottom, spacing: Space.x10) {
-                    Figure(label: "Expected in " + month.formatted(.dateTime.month(.wide)), value: money(estimated, state.currency))
-                    Figure(label: "Expected payments", value: String(charges.count))
+                    // In the month under way only what is still to come is counted; what was already charged is in the ledger.
+                    Figure(label: (month == current ? "Still expected in " : "Expected in ") + month.formatted(.dateTime.month(.wide)),
+                           value: "~" + money(estimated, state.currency))
+                    Figure(label: month == current ? "Payments to come" : "Expected payments", value: String(charges.count))
                     Figure(label: "Detected schedules", value: String(payments.count))
                     Spacer(minLength: 0)
                 }.padding(.vertical, Space.x1)
+                commitments(charges, total: estimated)
                 Rule()
                 paymentCalendar(month: month, charges: charges)
                 agenda(charges)
             } else {
                 EmptyMessage(symbol: "calendar.badge.clock", title: "No recurring payments detected",
-                             detail: "A schedule appears after at least three similarly timed charges from the same merchant on one account.")
-                LedgerLink(title: "View this month’s transactions") { state.openLedger(month: state.selectionDate) }
+                             detail: "Stashed looks for charges from the same merchant on one account that repeat on a consistent schedule.")
+                LedgerLink(title: "View this month’s transactions") { state.openLedger(month: state.reference) }
             }
             let hidden = state.setAsideRecurringCount
             if hidden > 0 {
                 HStack(spacing: Space.x2) {
                     Text("\(AppState.count(hidden, "schedule")) you set aside in Review \(hidden == 1 ? "is" : "are") hidden.")
                         .font(.role(.caption)).foregroundStyle(Color.textSecondary)
-                    Button("Show Again") { state.restoreSetAsideRecurring() }.buttonStyle(.plain).font(.role(.caption))
+                    Button("Show Again") { state.restoreSetAsideRecurring() }.buttonStyle(.pressable).font(.role(.caption))
                         .foregroundStyle(Color.accent).accessibilityIdentifier("recurring-restore")
                 }
             }
         }.foregroundStyle(Color.text)
-        .onChange(of: state.selectionDate) { reset() }
-        .onChange(of: state.currency) { reset() }
-        .onChange(of: state.isSample) { reset() }
+        .onChange(of: month) { selectedDay = nil; evidenceID = nil }
     }
 
-    private func reset() { monthOffset = 0; selectedDay = nil; evidenceID = nil }
+    private func reset() { selectedMonth = nil; selectedDay = nil; evidenceID = nil }
+
+    /// The month's expected payments split by category, and how much of a usual month's income they take.
+    @ViewBuilder private func commitments(_ charges: [ExpectedCharge], total: Decimal) -> some View {
+        let byCategory = Dictionary(grouping: charges) { $0.payment.category }
+            .map { (name: $0.key, amount: $0.value.reduce(Decimal.zero) { $0 + $1.payment.amount }) }
+            .sorted { $0.amount != $1.amount ? $0.amount > $1.amount : $0.name < $1.name }
+        // Against the last whole month's income: this month's is not all in yet.
+        let whole = calendar.dateInterval(of: .month, for: state.reference).flatMap { calendar.date(byAdding: .month, value: -1, to: $0.start) }
+        let incomeMonth = whole ?? state.reference
+        let income = state.watchedLedger.priorIncome[state.currency.uppercased()] ?? 0
+        if total > 0, !byCategory.isEmpty {
+            VStack(alignment: .leading, spacing: Space.x2) {
+                Text(income > 0
+                     ? "These payments come to " + (total / income).formatted(.percent.precision(.fractionLength(0))) + " of " +
+                       incomeMonth.formatted(.dateTime.month(.wide)) + "’s income of " + money(income, state.currency) + "."
+                     : (byCategory[0].name + " is the largest expected payment group."))
+                    .font(.role(.bodyStrong)).fixedSize(horizontal: false, vertical: true)
+                if income > 0 {
+                    Meter(fraction: amountValue(total / income), tint: .accent)
+                }
+                ShareBar(segments: byCategory.map { ShareSegment(name: $0.name, amount: $0.amount, color: .category($0.name)) },
+                         currency: state.currency, columns: min(3, byCategory.count))
+            }.accessibilityIdentifier("recurring-commitments")
+        }
+    }
 
     private func paymentCalendar(month: Date, charges: [ExpectedCharge]) -> some View {
+        let cellHeight = Metrics.minimumTarget + Space.x4
         let byDay = Dictionary(grouping: charges) { calendar.startOfDay(for: $0.date) }
         let offset = (calendar.component(.weekday, from: month) - calendar.firstWeekday + 7) % 7
         let dayCount = calendar.range(of: .day, in: .month, for: month)?.count ?? 0
-        return VStack(alignment: .leading, spacing: 13) {
-            HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Payment forecast").font(.role(.caption)).foregroundStyle(Color.textSecondary)
-                    Text(month.formatted(.dateTime.month(.wide).year())).font(.role(.heading))
-                        .accessibilityIdentifier("recurring-calendar-month")
-                }
-                Spacer()
-                Button { monthOffset -= 1; selectedDay = nil; evidenceID = nil } label: { Image(systemName: "chevron.left") }
-                    .disabled(month <= (calendar.dateInterval(of: .month, for: state.periodEnd)?.start ?? month))
-                    .accessibilityLabel("Previous forecast month").accessibilityIdentifier("recurring-previous")
-                Button { monthOffset += 1; selectedDay = nil; evidenceID = nil } label: { Image(systemName: "chevron.right") }
-                    .accessibilityLabel("Next forecast month").accessibilityIdentifier("recurring-next")
-            }
+        return VStack(alignment: .leading, spacing: Space.x3) {
+            Text(month.formatted(.dateTime.month(.wide).year())).font(.role(.heading))
+                .accessibilityIdentifier("recurring-calendar-month")
             LazyVGrid(columns: columns, spacing: 0) {
                 ForEach(0..<7, id: \.self) { pos in
                     Text(calendar.shortStandaloneWeekdaySymbols[(calendar.firstWeekday - 1 + pos) % 7])
                         .font(.role(.caption)).foregroundStyle(Color.textSecondary)
-                        .padding(.leading, 8).frame(maxWidth: .infinity, minHeight: 23, alignment: .leading)
+                        .padding(.leading, Space.x2).frame(maxWidth: .infinity, minHeight: 23, alignment: .leading)
                 }
                 ForEach(0..<offset, id: \.self) { _ in
-                    Color.clear.frame(height: 43).overlay(alignment: .top) { Rule() }
+                    Color.clear.frame(height: cellHeight).overlay(alignment: .top) { Rule() }
                 }
                 ForEach(0..<dayCount, id: \.self) { index in
                     if let date = calendar.date(byAdding: .day, value: index, to: month) {
@@ -87,20 +119,20 @@ struct RecurringView: View {
                         let amount = dues.reduce(Decimal.zero) { $0 + $1.payment.amount }
                         let selected = selectedDay == date
                         Button { selectedDay = selected ? nil : date; evidenceID = nil } label: {
-                            VStack(alignment: .leading, spacing: 3) {
+                            VStack(alignment: .leading, spacing: Space.x1) {
                                 Text(String(index + 1)).font(.role(.caption)).fontWeight(dues.isEmpty ? .regular : .semibold).monospacedDigit()
                                 if !dues.isEmpty {
-                                    Text(money(amount, state.currency, cents: true)).font(.role(.caption)).monospacedDigit()
+                                    Text("~" + money(amount, state.currency, cents: true)).font(.role(.caption)).monospacedDigit()
                                         .lineLimit(1).minimumScaleFactor(0.65)
                                 }
                             }.foregroundStyle(selected || !dues.isEmpty ? Color.accent : Color.textSecondary)
-                             .padding(.top, 5).padding(.horizontal, 8).frame(maxWidth: .infinity, minHeight: 43, maxHeight: 43, alignment: .topLeading)
-                             .background(selected ? Color.accent.opacity(0.08) : Color.clear)
+                             .padding(.top, Space.x1).padding(.horizontal, Space.x2).frame(maxWidth: .infinity, minHeight: cellHeight, maxHeight: cellHeight, alignment: .topLeading)
+                             .background(selected ? Color.accentWash : Color.clear)
                              .overlay(alignment: .top) { Rule() }
                              .overlay(alignment: .topLeading) {
                                  if selected { Rectangle().fill(Color.accent).frame(height: 2) }
                              }.contentShape(Rectangle())
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.row)
                          .accessibilityIdentifier("recurring-day-" + String(index + 1))
                          .accessibilityLabel(date.formatted(date: .complete, time: .omitted))
                          .accessibilityValue("\(dues.count) expected, \(money(amount, state.currency, cents: true))")
@@ -119,13 +151,13 @@ struct RecurringView: View {
                     .font(.role(.heading))
                 Spacer()
                 if selectedDay != nil {
-                    Button("Show month") { selectedDay = nil; evidenceID = nil }.buttonStyle(.plain)
+                    Button("Show month") { selectedDay = nil; evidenceID = nil }.buttonStyle(.pressable)
                         .foregroundStyle(Color.accent).accessibilityIdentifier("recurring-show-month")
                 }
-            }.padding(.bottom, 10)
+            }.padding(.bottom, Space.x3)
             Rule()
             if filtered.isEmpty {
-                Text("No payments expected in this period.").font(.role(.body)).foregroundStyle(Color.textSecondary).padding(.vertical, 9)
+                Text("No payments expected in this period.").font(.role(.body)).foregroundStyle(Color.textSecondary).padding(.vertical, Space.x2)
             }
             ForEach(filtered) { charge in
                 chargeRow(charge)
@@ -137,31 +169,32 @@ struct RecurringView: View {
     @ViewBuilder private func chargeRow(_ charge: ExpectedCharge) -> some View {
         let payment = charge.payment
         Button { evidenceID = evidenceID == charge.id ? nil : charge.id } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: Space.x3) {
                 Text(charge.date.formatted(.dateTime.month(.abbreviated).day())).font(.role(.caption))
                     .monospacedDigit().foregroundStyle(Color.textSecondary).frame(width: 44, alignment: .leading)
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: Space.x1) {
                     Text(payment.merchantName).font(.role(.bodyStrong))
                     Text("\(payment.frequency.rawValue.capitalized), \(payment.category)").font(.role(.caption)).foregroundStyle(Color.textSecondary)
                 }
                 Spacer()
-                Text(money(payment.amount, state.currency, cents: true)).fontWeight(.semibold).monospacedDigit()
+                // What the last charge was: an expectation, so it carries a tilde.
+                Text("~" + money(payment.amount, state.currency, cents: true)).fontWeight(.semibold).monospacedDigit()
                 Image(systemName: evidenceID == charge.id ? "chevron.up" : "chevron.down").font(.role(.caption))
-            }.contentShape(Rectangle()).padding(.vertical, 9)
-        }.buttonStyle(.plain).accessibilityIdentifier("recurring-charge-" + payment.merchant)
+            }.contentShape(Rectangle()).padding(.vertical, Space.x2)
+        }.buttonStyle(.row).accessibilityIdentifier("recurring-charge-" + payment.merchant)
          .accessibilityHint("Shows the posted charges behind this estimate")
         if evidenceID == charge.id { evidence(payment) }
     }
 
     private func evidence(_ payment: RecurringPayment) -> some View {
-        let name = payment.merchant.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = payment.merchantKey
         let rows = state.snapshot.transactions.filter { row in
-            row.accountID == payment.accountID && row.merchant.trimmingCharacters(in: .whitespacesAndNewlines).localizedCaseInsensitiveCompare(name) == .orderedSame &&
-            row.date <= state.periodEnd && row.amount < 0 && !row.isPending && !SpendingCategory.isTransfer(row.category)
+            row.accountID == payment.accountID && row.merchantMatchKey == name &&
+            row.date <= state.throughToday && row.amount < 0 && !row.isPending && row.contributesToEarningsOrSpending
         }.sorted { ($0.date, $0.id) > ($1.date, $1.id) }
-        return VStack(alignment: .leading, spacing: 9) {
+        return VStack(alignment: .leading, spacing: Space.x2) {
             Caption("Recent posted charges")
-            ForEach(rows.prefix(3)) { row in
+            ForEach(rows.prefix(payment.occurrences)) { row in
                 Button { state.openLedger(transaction: row) } label: {
                     HStack {
                         Text(row.date.formatted(date: .abbreviated, time: .omitted))
@@ -169,16 +202,16 @@ struct RecurringView: View {
                         Text(money(row.amount, state.currency, cents: true)).monospacedDigit()
                         RowDisclosure()
                     }.contentShape(Rectangle())
-                }.buttonStyle(.plain).font(.role(.body)).accessibilityIdentifier("recurring-evidence-" + row.id)
+                }.buttonStyle(.row).font(.role(.body)).accessibilityIdentifier("recurring-evidence-" + row.id)
             }
             if let latest = rows.first {
                 LedgerLink(title: "Open merchant ledger") {
                     state.openLedger(accountID: payment.accountID, merchant: payment.merchant, month: latest.date)
                 }.accessibilityIdentifier("recurring-open-ledger")
             }
-        }.padding(.leading, 10).padding(.vertical, 4)
+        }.padding(.leading, Space.x3).padding(.vertical, Space.x1)
          .overlay(alignment: .leading) { Rectangle().fill(Color.rule).frame(width: 2) }
-         .padding(.leading, 54).padding(.bottom, 12)
+         .padding(.leading, Space.x12).padding(.bottom, Space.x3)
     }
 
     private func occurrences(_ payments: [RecurringPayment], interval: DateInterval) -> [ExpectedCharge] {

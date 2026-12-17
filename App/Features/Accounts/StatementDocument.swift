@@ -83,17 +83,22 @@ struct StatementDocument: Sendable {
         case .standard: break
         }
         if suffix == "ofx" || suffix == "qfx" { return .bank(try OFXImportProvider(data: data).snapshot) }
-        return .tabular(try await CardStatementImporter.preview(data: data, filename: filename,
-                                                                convention: convention, statementEnd: ending, accountKind: accountKind))
+        return .tabular(try await CardStatementImporter.previewCheckedTwice(data: data, filename: filename,
+            convention: convention, statementEnd: ending, accountKind: accountKind))
     }
 }
 
 /// A cancelled OCR pass can take a moment to finish. Wait for it before opening the next file.
 actor StatementReviewReader {
-    private var active: (id: UUID, work: Task<ReviewedStatement, Error>)?
+    private var active: (id: UUID, work: Task<(ReviewedStatement, String), Error>)?
 
     func read(_ file: StatementSelection, convention: CardAmountConvention, ending: Date?,
               accountKind: AccountKind?, using method: PDFStatementReader = .standard) async throws -> ReviewedStatement {
+        try await readWithIdentity(file, convention: convention, ending: ending, accountKind: accountKind, using: method).0
+    }
+
+    func readWithIdentity(_ file: StatementSelection, convention: CardAmountConvention, ending: Date?,
+                          accountKind: AccountKind?, using method: PDFStatementReader) async throws -> (ReviewedStatement, String) {
         try Task.checkCancellation()
         let previous = active?.work
         previous?.cancel()
@@ -102,7 +107,8 @@ actor StatementReviewReader {
             if let previous { _ = await previous.result }
             try Task.checkCancellation()
             let document = try StatementDocument.read(file)
-            return try await document.parse(convention: convention, ending: ending, accountKind: accountKind, reader: method)
+            let parsed = try await document.parse(convention: convention, ending: ending, accountKind: accountKind, reader: method)
+            return (parsed, AutomaticStatement.identity(of: document.data))
         }
         active = (id, work)
         defer { if active?.id == id { active = nil } }

@@ -7,7 +7,7 @@ extension AppState {
     /// Opens the ledger on a Mac that can't use its device key, then seals a new one for this Mac.
     func openPersonal(recoveryKey text: String) async -> Bool {
         guard let key = parseRecoveryKey(text) else { return false }
-        return await performOperation { try await self.activatePersonal(recoveryKey: key) }
+        return await performOperation(protectedAccess: true) { try await self.activatePersonal(recoveryKey: key) }
     }
 
     /// Records that the recovery key is stored. This also removes the key that earlier releases kept in Keychain.
@@ -15,31 +15,36 @@ extension AppState {
     func confirmRecoveryKey() async -> Bool {
         guard personalReady else { return false }
         let vault = self.vault
-        return await performOperation { [self] in
+        return await performOperation(protectedAccess: true) { [self] in
             try await Self.background { try vault.confirmRecoveryKey() }
             recoveryConfirmed = true
             pendingRecoveryKey = nil
         }
     }
 
-    /// Creates a new recovery key after the owner authenticates. The previous key stops working.
+    /// Reuse only the biometric session that opened this exact workspace.
+    /// Never obtain a fresh interactive credential for a management operation.
     func replaceRecoveryKey() async {
-        guard personalReady else { return }
-        _ = await performOperation { [self] in
-            let generation = session
-            let context = LAContext()
-            authenticationContext = context
-            defer {
-                context.invalidate()
-                if generation == session { authenticationContext = nil }
+        guard personalReady, !isBusy, let store else { return }
+        guard let authentication = unlockedAuthentication, authentication.context.interactionNotAllowed else {
+            errorMessage = "Recovery key unchanged. This action requires a workspace opened with Touch ID."
+            return
+        }
+        let generation = session
+        _ = await performOperation(protectedAccess: true) { [self] in
+            guard personalReady, generation == session, self.store === store else { throw CancellationError() }
+            let vault = self.vault
+            do {
+                let key = try await Self.background { try vault.replaceRecoveryKey(authentication: authentication) }
+                try Task.checkCancellation()
+                guard personalReady, generation == session, self.store === store else { throw CancellationError() }
+                recoveryConfirmed = false
+                pendingRecoveryKey = key
+            } catch is LAError {
+                throw KeyringError.authenticationRequired
+            } catch KeyringError.recoveryRequired {
+                throw KeyringError.authenticationRequired
             }
-            guard try await ownerCheck(context) else { throw LAError(.authenticationFailed) }
-            try Task.checkCancellation()
-            let vault = self.vault, authentication = OwnerAuthentication(context)
-            let key = try await Self.background { try vault.replaceRecoveryKey(authentication: authentication) }
-            try Task.checkCancellation()
-            recoveryConfirmed = false
-            pendingRecoveryKey = key
         }
     }
 
@@ -54,7 +59,7 @@ extension AppState {
     func exportBackup(to destination: URL) async {
         guard personalReady, let store else { return }
         let vault = self.vault
-        _ = await performOperation { [self] in
+        _ = await performOperation(protectedAccess: true) { [self] in
             try await Self.background { try vault.exportBackup(from: store, to: destination) }
             notice = "Backup saved. Restoring it needs the recovery key you have now."
         }
@@ -65,7 +70,7 @@ extension AppState {
         guard !isBusy, let key = parseRecoveryKey(text) else { return false }
         if !isSample { lock() }
         let vault = self.vault
-        return await performOperation { [self] in
+        return await performOperation(protectedAccess: true) { [self] in
             try await openWorkspace { try vault.restore(backup: backup, recoveryKey: key) }
             notice = "Backup restored. The ledger it replaced is kept in Stashed’s data folder."
         }

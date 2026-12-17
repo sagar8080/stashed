@@ -3,7 +3,8 @@ import AppKit
 /// Only input delivered to Stashed extends the session. Event contents are never retained.
 @MainActor
 final class WorkspacePrivacyMonitor {
-    private let idleInterval: TimeInterval
+    private let defaultInterval: TimeInterval
+    private var idleInterval: TimeInterval
     private let lock: @MainActor () -> Void
     private var lastActivity: TimeInterval?
     private var timer: Timer?
@@ -11,6 +12,7 @@ final class WorkspacePrivacyMonitor {
     private var observations: [NSObjectProtocol] = []
 
     init(idleInterval: TimeInterval, lock: @escaping @MainActor () -> Void) {
+        defaultInterval = idleInterval
         self.idleInterval = idleInterval
         self.lock = lock
     }
@@ -34,8 +36,9 @@ final class WorkspacePrivacyMonitor {
         }
     }
 
-    func arm() {
+    func arm(after interval: TimeInterval? = nil) {
         disarm()
+        idleInterval = interval ?? defaultInterval
         lastActivity = ProcessInfo.processInfo.systemUptime
         schedule(after: idleInterval)
     }

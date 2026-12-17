@@ -13,6 +13,47 @@ extension AppState {
     /// The saved edit for the transaction a row shows. Split lines share their transaction's edit.
     func edit(for row: LedgerTransaction) -> TransactionEdit { overlay.edits[row.ledgerKey] ?? TransactionEdit() }
 
+    func isPrivateMerchant(_ row: LedgerTransaction) -> Bool {
+        guard !overlay.privateMerchantIDs.isEmpty else { return false }
+        return rawSnapshot.transactions.first { TransactionKey($0) == row.ledgerKey }.map(overlay.isPrivate) ?? false
+    }
+
+    @discardableResult
+    func setPrivateMerchant(_ enabled: Bool, for row: LedgerTransaction) -> Bool {
+        guard let original = rawSnapshot.transactions.first(where: { TransactionKey($0) == row.ledgerKey }) else { return false }
+        return setPrivateMerchant(enabled, named: original.merchant)
+    }
+
+    @discardableResult
+    func setPrivateMerchant(_ enabled: Bool, named merchant: String) -> Bool {
+        let key = MerchantName.key(merchant)
+        guard !key.isEmpty, isReady, !isLocked, !isBusy else { return false }
+        var keys = overlay.privateMerchants
+        if enabled { keys.insert(key) } else { keys.remove(key) }
+        guard keys != overlay.privateMerchants else { return true }
+        var saved: [String: UUID]?
+        let changed = changeOverlay { edits in
+            if let saved { edits.privateMerchantIDs = saved }
+            else { edits.privateMerchants = keys }
+        } personal: { saved = try $0.setPrivateMerchants(keys) }
+        guard changed else { return false }
+        query = LedgerQuery()
+        ledgerRequest = nil
+        notice = nil
+        endAssistantChats()
+        if enabled { purchaseMerchant = "" }
+        Task { await refreshReminders() }
+        return true
+    }
+
+    func localCategory(for row: LedgerTransaction) -> LocalSpendingCategory? {
+        guard row.economicKind == .expense, row.splitParentID == nil, overlay.localCategories[row.ledgerKey] != nil,
+              let original = rawSnapshot.transactions.first(where: { TransactionKey($0) == row.ledgerKey }),
+              let suggestion = overlay.localCategory(for: original),
+              overlay.category(suggestion.category) == row.category else { return nil }
+        return suggestion
+    }
+
     /// Sets a row's category, or with nil restores the one imports gave it. On a split line it changes that line.
     @discardableResult
     func setCategory(_ category: String?, for row: LedgerTransaction) -> Bool {
@@ -27,13 +68,7 @@ extension AppState {
         edit.category = category
         // A category the person chooses ends any transfer they confirmed for this row.
         let linked = overlay.linkedTransfers.first { $0.outflow == key || $0.inflow == key }
-        return changeOverlay { overlay in
-            overlay.edits[key] = edit.isEmpty ? nil : edit
-            if let linked { overlay.linkedTransfers.remove(linked) }
-        } personal: { store in
-            try store.setEdit(edit, for: key)
-            if let linked { try store.setTransfer(linked, linked: nil) }
-        }
+        return setEdits([key: edit], unlinking: linked)
     }
 
     @discardableResult
@@ -73,22 +108,26 @@ extension AppState {
         let key = row.ledgerKey
         if let lines {
             guard let total = rawSnapshot.transactions.first(where: { TransactionKey($0) == key })?.amount,
-                  SplitLine.isValid(lines, total: total) else {
+                  let currency = rawSnapshot.accounts.first(where: { $0.id == row.accountID })?.currency,
+                  SplitLine.isValid(lines, total: total, currency: currency) else {
                 errorMessage = LedgerStoreError.invalidSplit.localizedDescription
                 return false
             }
         }
-        return changeOverlay { $0.splits[key] = lines } personal: { try $0.setSplit(lines, for: key) }
+        // The store assigns stable IDs and drops overrides for removed lines.
+        return changeOverlay(reload: true) { $0.splits[key] = lines } personal: { try $0.setSplit(lines, for: key) }
     }
 
     /// Saves several edits at once, as one change. An empty edit removes the saved one.
     @discardableResult
-    func setEdits(_ edits: [TransactionKey: TransactionEdit]) -> Bool {
+    func setEdits(_ edits: [TransactionKey: TransactionEdit], unlinking pair: TransferPair? = nil) -> Bool {
         guard !edits.isEmpty else { return true }
+        var saved = edits
         return changeOverlay { overlay in
-            for (key, edit) in edits { overlay.edits[key] = edit.isEmpty ? nil : edit }
+            for (key, edit) in saved { overlay.edits[key] = edit.isEmpty ? nil : edit }
+            if let pair { overlay.linkedTransfers.remove(pair) }
         } personal: { store in
-            for (key, edit) in edits { try store.setEdit(edit, for: key) }
+            saved = try store.setEdits(edits, unlinking: pair)
         }
     }
 
@@ -140,16 +179,13 @@ extension AppState {
 
     @discardableResult
     func saveRules(_ rules: [CategoryRule]) -> Bool {
-        changeOverlay { $0.rules = rules } personal: { try $0.saveRules(rules) }
+        changeOverlay(reload: true) { $0.rules = rules } personal: { try $0.saveRules(rules) }
     }
-
-    /// How many imported transactions a rule would recategorize.
-    func matchCount(of rule: CategoryRule) -> Int { rawSnapshot.transactions.filter(rule.matches).count }
 
     @discardableResult
     func addCategory(_ name: String) -> Bool {
         guard let name = name.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty else { return false }
-        return changeOverlay { overlay in
+        return changeOverlay(metadataOnly: true) { overlay in
             if !overlay.customCategories.contains(where: { SpendingCategory.key($0) == SpendingCategory.key(name) }) {
                 overlay.customCategories.append(name)
             }
@@ -174,9 +210,193 @@ extension AppState {
                 }
             }
         }
-        let changed = changeOverlay { $0.rename(old, to: new) } personal: { try $0.renameCategory(old, to: new) }
+        let changed = changeOverlay(reload: true) { $0.rename(old, to: new) } personal: { try $0.renameCategory(old, to: new) }
         if changed, !isSample, let store, let plans = try? store.workspace() { preferences = plans }
         return changed
+    }
+
+    /// Puts a category in a group, creating the group by naming it. Nil returns a built-in category to its own group.
+    @discardableResult
+    func setGroup(_ group: String?, of category: String) -> Bool {
+        let group = group?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        return changeOverlay { $0.categoryGroups[SpendingCategory.key(category)] = group } personal: { try $0.setGroup(group, of: category) }
+    }
+
+    /// How many transactions, rules and budgets use a category.
+    func uses(of category: String) -> Int {
+        let key = SpendingCategory.key(category)
+        return (categoryCounts[key] ?? 0) +
+            overlay.rules.filter { SpendingCategory.key($0.category) == key }.count +
+            preferences.budgets.filter { SpendingCategory.key($0.category) == key }.count
+    }
+
+    /// Removes a category the person made and nothing uses.
+    @discardableResult
+    func removeCategory(_ name: String) -> Bool {
+        guard CategoryCatalog.builtInGroup(of: name) == nil, uses(of: name) == 0 else { return false }
+        let key = SpendingCategory.key(name)
+        return changeOverlay(metadataOnly: true) { overlay in
+            overlay.customCategories.removeAll { SpendingCategory.key($0) == key }
+            overlay.categoryGroups[key] = nil
+        } personal: { try $0.removeCategory(name) }
+    }
+
+    /// Records the last four digits of an account's number, so a statement printed for another account is caught.
+    @discardableResult
+    func setAccountSuffix(_ suffix: String?, for accountID: String) -> Bool {
+        let digits = suffix.map { String($0.filter(\.isNumber).suffix(4)) }?.nilIfEmpty
+        // Clearing a manual suffix may reveal one supplied by statements.
+        return changeOverlay(reload: digits == nil, metadataOnly: true) { $0.accountSuffixes[accountID] = digits }
+            personal: { try $0.setAccountSuffix(digits, for: accountID) }
+    }
+
+    struct CategoryIndex: Sendable {
+        let groups: [CategoryCatalog.Group]
+        let names: [String]
+        let counts: [String: Int]
+        let spending: [String: [String]]
+        let rowPositions: [String: Int]
+        let privacy: HistoricalMerchantPrivacy
+
+        nonisolated init(snapshot: LedgerSnapshot, raw: LedgerSnapshot, edits: LedgerOverlay) {
+            var usage = [String: Int]()
+            let currency = Dictionary(snapshot.accounts.map { ($0.id, $0.currency.uppercased()) }, uniquingKeysWith: { first, _ in first })
+            var byCurrency = [String: Set<String>]()
+            var positions = [String: Int]()
+            positions.reserveCapacity(snapshot.transactions.count)
+            for (index, row) in snapshot.transactions.enumerated() {
+                usage[row.category, default: 0] += 1
+                positions[AppState.rowKey(row)] = index
+                if let unit = currency[row.accountID], row.contributesToEarningsOrSpending,
+                   row.amount < 0 || !SpendingCategory.isIncome(row.category) {
+                    byCurrency[unit, default: []].insert(row.category)
+                }
+            }
+            spending = byCurrency.mapValues { $0.sorted() }
+            rowPositions = positions
+            privacy = HistoricalMerchantPrivacy(snapshot: raw, overlay: edits)
+            groups = CategoryCatalog.arranged(edits.visibleCategoryNames(in: snapshot), placements: edits.categoryGroups)
+            names = edits.visibleCategoryNames(in: raw)
+            counts = Dictionary(usage.map { (SpendingCategory.key($0.key), $0.value) }, uniquingKeysWith: +)
+        }
+    }
+
+    private var indexedCategories: CategoryIndex {
+        // A cache hit must still register the view's dependencies. A new custom
+        // category can change picker choices without changing the journal.
+        _ = ledgerRevision
+        let edits = overlay
+        if let categoryIndex { return categoryIndex }
+        let index = CategoryIndex(snapshot: snapshot, raw: rawSnapshot, edits: edits)
+        categoryIndex = index
+        return index
+    }
+
+    var merchantRedactions: HistoricalMerchantPrivacy { indexedCategories.privacy }
+    var planningCategoryNames: [String] { indexedCategories.spending[currency.uppercased()] ?? [] }
+
+    func presentedRow(id: String) -> LedgerTransaction? {
+        guard let index = indexedCategories.rowPositions[id], snapshot.transactions.indices.contains(index) else { return nil }
+        return snapshot.transactions[index]
+    }
+
+    var categoryCounts: [String: Int] { indexedCategories.counts }
+    var categoryGroups: [CategoryCatalog.Group] { indexedCategories.groups }
+    var visibleCategoryNames: [String] { indexedCategories.names }
+
+    /// Puts a category away from pickers, or brings it back. Transactions that use it keep it.
+    @discardableResult
+    func setHidden(_ hidden: Bool, category: String) -> Bool {
+        let category = category.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !(hidden && SpendingCategory.isReserved(category)) else { return false }
+        return changeOverlay { $0.hiddenCategories[SpendingCategory.key(category)] = hidden ? category : nil }
+            personal: { try $0.setHidden(hidden, category: category) }
+    }
+
+    // MARK: Repair
+
+    /// A legacy dictionary refresh cannot replace a bank category, a
+    /// personal decision or the result of current local classification.
+    var categoryRefresh: [CategoryRefresh.Change] {
+        let linked = Set(plaidAccountIDs.values.joined())
+        return staleCategories.filter {
+            !linked.contains($0.key.accountID) && !$0.key.transactionID.hasPrefix("plaid-tx:") &&
+                overlay.edits[$0.key]?.isHidden != true && overlay.edits[$0.key]?.category == nil &&
+                overlay.splits[$0.key] == nil && overlay.evidence.overrides[$0.key] == nil &&
+                overlay.localCategories[$0.key] == nil
+        }
+    }
+
+    /// Applies `categoryRefresh` to the stored rows. Edits and rules still win over what is stored.
+    func refreshCategories() async -> Bool {
+        let changes = categoryRefresh
+        guard !changes.isEmpty, isReady, !isLocked, !isBusy else { return false }
+        let count: Int
+        if isSample {
+            let next = Dictionary(changes.map { ($0.key, $0.to) }, uniquingKeysWith: { first, _ in first })
+            var ledger = rawSnapshot
+            for index in ledger.transactions.indices {
+                if let category = next[TransactionKey(ledger.transactions[index])] { ledger.transactions[index].category = category }
+            }
+            present(ledger, overlay: sampleOverlay)
+            count = changes.count
+        } else {
+            guard let updated = await changeHistory({ try $0.recategorize(changes) }) else { return false }
+            count = updated
+        }
+        notice = count == 0 ? "Kept the bank’s categories." : "Updated the category of " + Self.count(count, "transaction") + "."
+        return true
+    }
+
+    /// Hides the second transaction of every pair that looks like one transaction imported twice.
+    @discardableResult
+    func hideLikelyDuplicates() -> Int {
+        var edits: [TransactionKey: TransactionEdit] = [:]
+        for pair in health.accounts.flatMap(\.possibleDuplicates) {
+            var edit = edit(for: pair.second)
+            edit.isHidden = true
+            edits[pair.second.ledgerKey] = edit
+        }
+        guard !edits.isEmpty, setEdits(edits) else { return 0 }
+        notice = "Hid " + Self.count(edits.count, "likely duplicate") + ". They stay in the ledger and can be shown again."
+        return edits.count
+    }
+
+    /// True for an account that came from statements or hand entry, which nothing will report again on its own.
+    nonisolated static func isStatementAccount(_ account: FinancialAccount) -> Bool {
+        account.id.hasPrefix("manual-") || account.id.hasPrefix("csv:")
+    }
+
+    /// Pairs of accounts that look like one real account, which the person has not called distinct.
+    /// Two connected accounts are never offered: the bank would report the merged one again.
+    var accountMatches: [AccountMatch] {
+        AccountMatch.suggestions(rawSnapshot.accounts, suffixes: overlay.accountSuffixes, balances: rawSnapshot.balances)
+            .filter { !overlay.distinctAccounts.contains($0.id) && (Self.isStatementAccount($0.first) || Self.isStatementAccount($0.second)) }
+    }
+
+    @discardableResult
+    func keepApart(_ match: AccountMatch) -> Bool {
+        changeOverlay(metadataOnly: true) { $0.distinctAccounts.insert(match.id) } personal: { try $0.setDistinct(match.id) }
+    }
+
+    /// What merging `source` into `target` would move and what the two already share.
+    func mergePreview(_ source: String, into target: String) -> MergeSummary {
+        let incoming = rawSnapshot.transactions.filter { $0.accountID == source }.map {
+            LedgerTransaction(id: $0.id, accountID: target, date: $0.date, merchant: $0.merchant, amount: $0.amount,
+                              category: $0.category, isPending: $0.isPending)
+        }
+        let overlap = ImportOverlap.sort(incoming: incoming, existing: rawSnapshot.transactions.filter { $0.accountID == target })
+        return MergeSummary(moved: overlap.new.count, shared: overlap.known.count + overlap.repeats.count)
+    }
+
+    /// Merges one account into another in the personal ledger. A connected account can only be the one kept.
+    func mergeAccount(_ source: String, into target: String) async -> MergeSummary? {
+        guard let from = rawSnapshot.accounts.first(where: { $0.id == source }), Self.isStatementAccount(from),
+              let summary = await changeHistory({ try $0.mergeAccount(source, into: target) }) else { return nil }
+        if let store, let plans = try? store.workspace() { preferences = plans }
+        notice = "Merged " + from.name + ". " + Self.count(summary.moved, "transaction") + " moved, and " +
+            String(summary.shared) + " both accounts had " + (summary.shared == 1 ? "is" : "are") + " kept once."
+        return summary
     }
 
     @discardableResult
@@ -237,27 +457,62 @@ extension AppState {
 
     /// Writes rows as a CSV file that spreadsheets open safely.
     func exportCSV(_ rows: [LedgerTransaction], to url: URL) throws {
-        try LedgerCSV.data(rows, accounts: snapshot.accounts).write(to: url, options: [.atomic])
+        let masked = Set(rawSnapshot.transactions.filter(overlay.isPrivate).map(TransactionKey.init))
+        let safeRows = rows.map { row in
+            guard masked.contains(row.ledgerKey) || overlay.isPrivate(row) else { return row }
+            var copy = row
+            copy.merchant = LedgerOverlay.privateLabel
+            copy.note = nil
+            return copy
+        }
+        try LedgerCSV.data(safeRows, accounts: snapshot.accounts).write(to: url, options: [.atomic])
+    }
+
+    func setOwnership(_ ownership: Ownership, for id: String) {
+        guard journal != nil, rawSnapshot.accounts.contains(where: { $0.id == id }) else { return }
+        _ = changeOverlay { $0.evidence.ownership[id] = ownership } personal: {
+            try $0.setOwnership(ownership, accountID: id)
+        }
+    }
+
+    func setPurpose(_ kind: EconomicKind?, for row: LedgerTransaction) {
+        guard row.transferPeer == nil, !row.isPending else { return }
+        let key = row.ledgerKey
+        let split = splitIndex(of: row).flatMap { index in
+            overlay.splits[key].flatMap { $0.indices.contains(index) ? $0[index].identity : nil }
+        }
+        guard row.splitParentID == nil || split != nil else { return }
+        let id = split.map { TransactionKey(accountID: key.accountID, transactionID: $0) } ?? key
+        _ = changeOverlay { $0.evidence.overrides[id] = kind } personal: {
+            try $0.setEconomicKind(kind, for: key, splitID: split ?? "")
+        }
     }
 
     // MARK: Plumbing
 
     private func save(_ edit: TransactionEdit, for key: TransactionKey) -> Bool {
-        changeOverlay { $0.edits[key] = edit.isEmpty ? nil : edit } personal: { try $0.setEdit(edit, for: key) }
+        setEdits([key: edit])
     }
 
-    /// Applies an overlay change to the sample in memory, or saves it to the personal ledger.
-    private func changeOverlay(_ sample: (inout LedgerOverlay) -> Void, personal: (LedgerStore) throws -> Void) -> Bool {
+    /// Mirror simple edits only after a successful write. Reload when SQLite
+    /// supplies additional changes, such as IDs for new split lines.
+    private func changeOverlay(reload: Bool = false, metadataOnly: Bool = false,
+                               _ change: (inout LedgerOverlay) -> Void, personal: (LedgerStore) throws -> Void) -> Bool {
         guard isReady, !isLocked, !isBusy else { return false }
-        if isSample {
-            sample(&sampleOverlay)
-            present(rawSnapshot, overlay: sampleOverlay)
-            return true
-        }
-        guard let store else { errorMessage = AppIssue.workspaceUnavailable.localizedDescription; return false }
         do {
-            try personal(store)
-            present(rawSnapshot, overlay: try store.overlay())
+            var next = overlay
+            if isSample {
+                change(&sampleOverlay)
+                next = sampleOverlay
+            } else {
+                guard let store else { throw AppIssue.workspaceUnavailable }
+                try personal(store)
+                if reload { next = try store.overlay() }
+                else { change(&next) }
+            }
+            guard next != overlay else { return true }
+            if metadataOnly { updateOverlayMetadata(next) }
+            else { present(rawSnapshot, overlay: next) }
             return true
         } catch {
             errorMessage = error.localizedDescription
@@ -270,10 +525,19 @@ extension AppState {
         guard personalReady, let store else { return nil }
         let result = ResultBox<Value>()
         let done = await performOperation { [self] in
-            let (value, ledger, edits, history) = try await Self.background {
-                (try work(store), try store.snapshot(), try store.overlay(), try store.imports())
+            let refreshLinks = plaid != nil
+            let (value, ledger, edits, history, links) = try await Self.background {
+                let value = try work(store), ledger = try store.snapshot(), edits = try store.overlay()
+                let links = refreshLinks ? try PlaidWorkspace.load(store) : nil
+                return (value, ledger, edits, try store.imports(), links)
             }
-            present(ledger, overlay: edits, imports: history)
+            let projection = try await preparedLedger(ledger, overlay: edits)
+            if let links {
+                loadPlaid(links)
+                schedulePlaidCatchUp()
+            }
+            present(ledger, overlay: edits, imports: history, preparation: projection)
+            scheduleLocalPurchaseCategories()
             await refreshReminders()
             result.value = value
         }
@@ -291,6 +555,7 @@ private extension LedgerOverlay {
         for (from, name) in categoryAliases where matches(name) { categoryAliases[from] = new }
         if oldKey != SpendingCategory.key(new) { categoryAliases[SpendingCategory.key(new)] = nil }
         categoryAliases[oldKey] = new
+        carryGroup(from: old, to: new)
         for (key, edit) in edits where matches(edit.category) { edits[key]?.category = new }
         for (key, lines) in splits { splits[key] = lines.map { matches($0.category) ? SplitLine(category: new, amount: $0.amount, note: $0.note) : $0 } }
         for index in rules.indices where matches(rules[index].category) { rules[index].category = new }

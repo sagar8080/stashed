@@ -19,25 +19,29 @@ enum VaultSheet: Identifiable {
 struct LockedWorkspaceView: View {
     @Bindable var state: AppState
     @State private var recoveryText = ""
+    @State private var useRecovery = false
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: Space.x3) {
             switch state.unlockIssue {
             case nil:
-                EmptyMessage(symbol: "lock", title: "Open your personal workspace", detail: "Unlock the ledger stored on this Mac.")
-                Button("Unlock workspace") { Task { await state.openPersonal() } }
-                    .accessibilityIdentifier("unlock-personal")
-                    .disabled(state.isBusy)
+                EmptyMessage(symbol: "touchid", title: "Personal workspace", detail: "Unlock with Touch ID on this Mac.")
+                if !useRecovery {
+                    Button("Unlock with Touch ID") { Task { await state.openPersonal() } }
+                        .accessibilityIdentifier("unlock-personal")
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(state.isBusy)
+                } else {
+                    recoveryEntry
+                }
+                Button(useRecovery ? "Use Touch ID" : "Use recovery key…") {
+                    recoveryText = ""
+                    useRecovery.toggle()
+                }.buttonStyle(.link).disabled(state.isBusy)
             case .recoveryRequired:
                 EmptyMessage(symbol: "key", title: "Enter your recovery key",
                              detail: "This Mac can’t open your ledger with its own key. This happens after moving to a new Mac or restoring its files. Enter the recovery key you saved when you set up Stashed.")
-                RecoveryKeyField(text: $recoveryText).frame(width: 470)
-                Button("Unlock with Recovery Key") {
-                    Task { if await state.openPersonal(recoveryKey: recoveryText) { recoveryText = "" } }
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(state.isBusy || recoveryText.isEmpty)
-                .accessibilityIdentifier("unlock-recovery")
+                recoveryEntry
             case .missingKey:
                 EmptyMessage(symbol: "exclamationmark.lock", title: "Your ledger’s key is missing",
                              detail: "Stashed found a ledger on this Mac but not the key that opens it. Restore a backup with its recovery key.")
@@ -46,9 +50,19 @@ struct LockedWorkspaceView: View {
                 .buttonStyle(.link).disabled(state.isBusy)
                 .accessibilityIdentifier("restore-backup")
         }
-        .padding(.horizontal, 40)
+        .padding(.horizontal, Space.x10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onDisappear { recoveryText = "" }
+        .onDisappear { recoveryText = ""; useRecovery = false }
+    }
+
+    @ViewBuilder private var recoveryEntry: some View {
+        RecoveryKeyField(text: $recoveryText).frame(width: 470)
+        Button("Unlock with Recovery Key") {
+            Task { if await state.openPersonal(recoveryKey: recoveryText) { recoveryText = "" } }
+        }
+        .keyboardShortcut(.defaultAction)
+        .disabled(state.isBusy || recoveryText.isEmpty)
+        .accessibilityIdentifier("unlock-recovery")
     }
 }
 
@@ -74,7 +88,7 @@ struct RecoveryKeySheet: View {
     @State private var copied = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 15) {
+        VStack(alignment: .leading, spacing: Space.x4) {
             Label("Save your recovery key", systemImage: "key.horizontal")
                 .font(.role(.heading))
             Text("Your ledger is encrypted with a key that only this Mac can use. You need this recovery key to open your ledger on another Mac and to restore its backups.")
@@ -83,7 +97,7 @@ struct RecoveryKeySheet: View {
                 .font(.role(.code))
                 .lineSpacing(6)
                 .textSelection(.enabled)
-                .padding(16)
+                .padding(Space.x4)
                 .frame(maxWidth: .infinity)
                 .background(Color.well, in: RoundedRectangle(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.rule))
@@ -114,7 +128,7 @@ struct RecoveryKeySheet: View {
                     .accessibilityIdentifier("recovery-key-continue")
             }
         }
-        .padding(26)
+        .padding(Space.x6)
         .frame(width: 520)
         .interactiveDismissDisabled()
     }
@@ -166,12 +180,12 @@ struct RestoreBackupSheet: View {
     @State private var problem: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: Space.x4) {
             Text("Restore from Backup").font(.role(.heading))
             Text("Restoring replaces the personal ledger on this Mac. Stashed keeps the ledger it replaces in its data folder.")
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Space.half) {
                     Text(backup?.deletingPathExtension().lastPathComponent ?? "No backup selected")
                         .foregroundStyle(backup == nil ? Color.textSecondary : Color.text)
                     if let created {
@@ -194,7 +208,7 @@ struct RestoreBackupSheet: View {
                     .disabled(backup == nil || recoveryText.isEmpty || state.isBusy)
             }
         }
-        .padding(26)
+        .padding(Space.x6)
         .frame(width: 500)
         .onChange(of: recoveryText) { problem = nil }
         .confirmationDialog("Replace the personal ledger on this Mac?", isPresented: $confirming) {
@@ -241,9 +255,11 @@ struct VaultSettingsSection: View {
     @Bindable var state: AppState
     @Environment(\.openWindow) private var openWindow
     @State private var verifying = false
+    @State private var replacing = false
+    @State private var erasing = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
+        VStack(alignment: .leading, spacing: Space.x3) {
             Caption("Recovery and backup")
             if state.personalReady {
                 LabeledContent("Ledger key", value: state.keyProtection == .keychain ? "Login Keychain on this Mac" : "Secure Enclave on this Mac")
@@ -255,8 +271,15 @@ struct VaultSettingsSection: View {
                 }
                 HStack {
                     Button(state.recoveryConfirmed ? "Replace Recovery Key…" : "Create New Recovery Key…") {
-                        showWorkspace()
-                        Task { await state.replaceRecoveryKey() }
+                        replacing = true
+                    }
+                    .confirmationDialog("Replace your recovery key?", isPresented: $replacing) {
+                        Button("Replace Recovery Key", role: .destructive) {
+                            showWorkspace()
+                            Task { await state.replaceRecoveryKey() }
+                        }
+                    } message: {
+                        Text("Keep your previous key for existing backups. Save the new key to recover this workspace.")
                     }
                     Button("Verify Recovery Key…") { verifying = true }
                 }.disabled(state.isBusy)
@@ -267,13 +290,33 @@ struct VaultSettingsSection: View {
                 Text("Backups are encrypted. Restoring one needs the recovery key that was current when you made it.")
                     .font(.role(.body)).foregroundStyle(Color.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                Rule()
+                if state.plaid != nil || state.hasLegacyPlaid || state.plaidUnavailable {
+                    Text("Disconnect Plaid before erasing your workspace so Stashed can revoke bank access.")
+                        .foregroundStyle(Color.attention)
+                }
+                Button("Erase Personal Workspace…", role: .destructive) { erasing = true }
+                    .disabled(state.isBusy || state.plaid != nil || state.hasLegacyPlaid || state.plaidUnavailable)
+                    .accessibilityIdentifier("workspace-erase")
+                Text("Deletes every account, transaction, category, budget, rule and bank connection stored in this workspace on this Mac.")
+                    .font(.role(.body)).foregroundStyle(Color.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             } else {
                 Text("Unlock your personal workspace to manage its recovery key and backups.")
                     .font(.role(.body)).foregroundStyle(Color.textSecondary)
             }
         }
         .sheet(isPresented: $verifying) { VerifyRecoveryKeySheet(state: state) }
-        .onChange(of: state.isLocked) { if state.isLocked { verifying = false } }
+        .confirmationDialog("Erase the personal workspace?", isPresented: $erasing) {
+            Button("Erase Everything", role: .destructive) {
+                showWorkspace()
+                Task { await state.erasePersonalWorkspace() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This deletes the ledger and its keys from this Mac and cannot be undone. Backups you exported stay where you saved them and still open with their recovery key. The next time you open the personal workspace it starts empty, with a new recovery key.")
+        }
+        .onChange(of: state.isLocked) { if state.isLocked { verifying = false; erasing = false } }
     }
 
     private func showWorkspace() {
@@ -290,7 +333,7 @@ private struct VerifyRecoveryKeySheet: View {
     @State private var problem: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: Space.x4) {
             Text("Verify Recovery Key").font(.role(.heading))
             Text("Check that a saved recovery key still opens this ledger.")
                 .font(.role(.body)).foregroundStyle(Color.textSecondary)
@@ -316,7 +359,7 @@ private struct VerifyRecoveryKeySheet: View {
                 }.keyboardShortcut(.defaultAction).disabled(text.isEmpty)
             }
         }
-        .padding(24).frame(width: 470)
+        .padding(Space.x6).frame(width: 470)
         .onChange(of: text) { verified = nil; problem = nil }
     }
 }

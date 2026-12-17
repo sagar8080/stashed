@@ -57,6 +57,7 @@ final class DocumentReaderUITests: XCTestCase {
         item("unlock-personal").click()
         waitForText("Your first account", within: window)
         app.typeKey("i", modifierFlags: .command)
+        item("import-manual-review").click()
         item("import-choose-file").click()
         choose(pdf)
         reader("Recognize table layout on this Mac")
@@ -80,7 +81,7 @@ final class DocumentReaderUITests: XCTestCase {
         XCTAssertTrue(commit.isEnabled)
         commit.click()
         waitForText("Imported 4 new transactions.", within: window)
-        item("destination-transactions").click()
+        app.navigateToArea("2")
         waitForText("Cedar Payroll", within: item("transactions-table"))
         waitForText("Aldi Groceries", within: item("transactions-table"))
     }

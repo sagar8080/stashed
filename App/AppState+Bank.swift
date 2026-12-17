@@ -2,6 +2,7 @@ import Foundation
 import FinanceCore
 import FinanceIntegrations
 import FinanceServices
+import FinanceStorage
 
 /// The SimpleFIN connection and its periodic sync.
 extension AppState {
@@ -25,36 +26,65 @@ extension AppState {
     }
 
     func synchronize(automatic: Bool = false) async {
-        guard bankAccess != nil, !isSample, !isBusy, hasConnection, store != nil else { return }
-        if automatic {
-            guard defaults.object(forKey: "autoSync") as? Bool ?? true else { return }
-            if let last = defaults.object(forKey: "lastAutoAttempt") as? Date, Date().timeIntervalSince(last) < 6 * 3600 { return }
-        }
-        _ = await performOperation(automatic: automatic) { [self] in
-            defaults.set(Date(), forKey: "lastAutoAttempt")
-            guard let address = try store?.bankAccessURL() else { hasConnection = false; return }
-            try await sync(address: address)
+        guard bankAccess != nil || bankHelper != nil, !isSample, !isBusy, canSync, store != nil else { return }
+        let last = defaults.object(forKey: "lastAutoAttempt") as? Date ?? .distantPast
+        let refreshSimpleFIN = hasConnection && (!automatic || Date().timeIntervalSince(last) >= 21600) && (!automatic || (defaults.object(forKey: "autoSync") as? Bool ?? true))
+        let refreshPlaid = plaid?.banks.contains(where: \.connected) == true && (!automatic || plaid?.automaticReads == true)
+        guard refreshSimpleFIN || refreshPlaid else { return }
+        _ = await performOperation(automatic: automatic, protectedAccess: !automatic && refreshPlaid) { [self] in
+            if refreshSimpleFIN { defaults.set(Date(), forKey: "lastAutoAttempt") }
+            var problems = [String]()
+            if refreshSimpleFIN {
+                do {
+                    if let address = try store?.bankAccessURL() { try await sync(address: address) } else { hasConnection = false }
+                } catch {
+                    try Task.checkCancellation()
+                    problems.append(error.localizedDescription)
+                }
+            }
+            if refreshPlaid {
+                do { try await syncPlaid(automatic: automatic) }
+                catch let denial as PlaidKeychainError where bankPaused {
+                    try Task.checkCancellation()
+                    if !automatic { notice = denial.localizedDescription }
+                }
+                catch {
+                    try Task.checkCancellation()
+                    problems.append(error.localizedDescription)
+                }
+            }
+            if !problems.isEmpty { throw ProviderError.providerMessage(problems.joined(separator: "\n")) }
         }
     }
 
     private func sync(address: String) async throws {
-        guard let store else { throw AppIssue.workspaceUnavailable }
-        let plan = SyncPlan(lastSync: preferences.lastSync, now: Date())
-        let provider = try SimpleFINProvider(accessURL: address)
-        for range in plan.ranges {
-            let result = try await synchronizer.sync(provider: provider, store: store, from: range.start, to: range.end,
-                                                     source: ImportSource(.sync, label: "SimpleFIN"))
-            try Task.checkCancellation()
-            apply(result)
+        try await sync(provider: try SimpleFINProvider(accessURL: address), label: "SimpleFIN", lastSync: preferences.lastSync) { [self] store, end in
             var saved = preferences
-            saved.lastSync = range.end
+            saved.lastSync = end
             try store.saveWorkspace(saved)
             preferences = saved
+        }
+    }
+
+    /// One provider's sync: plans the date ranges from its own last sync and records each finished range.
+    func sync(provider: any FinancialDataProvider, label: String, lastSync: Date?,
+              record: (LedgerStore, Date) throws -> Void) async throws {
+        guard let store else { throw AppIssue.workspaceUnavailable }
+        let plan = SyncPlan(lastSync: lastSync, now: Date())
+        for range in plan.ranges {
+            let result = try await synchronizer.sync(provider: provider, store: store, from: range.start, to: range.end,
+                                                     source: ImportSource(.sync, label: label))
+            try Task.checkCancellation()
+            let edits = overlay
+            let projection = try await preparedLedger(result, overlay: edits)
+            present(result, preparation: projection)
+            scheduleLocalPurchaseCategories()
+            try record(store, range.end)
             if !result.accounts.contains(where: { $0.currency.uppercased() == currency }), let first = result.accounts.first {
                 currency = first.currency.uppercased()
             }
         }
-        present(rawSnapshot, imports: try await Self.background { try store.imports() })
+        updateImportHistory(try await Self.background { try store.imports() })
         defaults.set(plan.now, forKey: "lastAutoAttempt")
         if plan.isComplete { notice = "Accounts synchronized." }
         else {

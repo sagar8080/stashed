@@ -38,7 +38,18 @@ extension AppState {
 
     func addStatements(_ urls: [URL], appending: Bool = false) {
         guard isReady, !isLocked, !isBusy else { return }
-        guard !urls.isEmpty, urls.allSatisfy(StatementDocument.supports) else { return }
+        guard !urls.isEmpty, !readingStatements else { return }
+        if personalReady, statementAccountID == nil, !reviewBeforeImport, !appending {
+            let generation = session
+            showingAddData = false
+            readingStatements = true
+            notice = "Reading statements…"
+            Task { [weak self] in
+                guard let self, session == generation, personalReady else { return }
+                await importAutomatically(urls)
+            }
+            return
+        }
         source = .file
         if !showingAddData { statementAccountID = nil }
         statementBatch.add(urls, appending: appending)
@@ -48,6 +59,7 @@ extension AppState {
 
     func add(_ type: DataSource = .file) {
         guard isReady, !isLocked, !isBusy else { return }
+        reviewBeforeImport = false
         statementAccountID = nil
         statementBatch = StatementBatch()
         source = type
@@ -56,6 +68,8 @@ extension AppState {
     }
 
     func didDismissDataSheet() {
+        reviewBeforeImport = false
+        statementAccountID = nil
         if personalReady, statementBatch.isBatch, statementBatch.importedCount > 0 {
             let processed = statementBatch.importedCount
             let entries = statementBatch.files.reduce(0) { count, file in
@@ -76,13 +90,24 @@ extension AppState {
         return await performOperation { [self] in
             try await activatePersonal()
             guard let store else { throw AppIssue.workspaceUnavailable }
-            let file = try await Self.background(read)
-            let (combined, history) = try await Self.background { () throws -> (LedgerSnapshot, [ImportRecord]) in
-                try store.merge(file, source: origin)
-                return (try store.snapshot(), try store.imports())
+            let ledger = rawSnapshot
+            // Rows another file already brought in, under a different description, are left out here.
+            let (file, overlap) = try await Self.background { () throws -> (LedgerSnapshot, ImportOverlap) in
+                let read = try read()
+                guard origin.kind == .statement else { return (read, ImportOverlap(new: read.transactions, known: [], repeats: [])) }
+                let trimmed = read.removingRepeats(of: ledger)
+                return (trimmed.snapshot, trimmed.overlap)
             }
+            lastOverlap = overlap
+            let (combined, edits, history) = try await Self.background {
+                try store.merge(file, source: origin)
+                let snapshot = try store.snapshot(), edits = try store.overlay()
+                return (snapshot, edits, try store.imports())
+            }
+            let projection = try await preparedLedger(combined, overlay: edits)
             let previousCount = rawSnapshot.transactions.count
-            present(combined, imports: history)
+            present(combined, overlay: edits, imports: history, preparation: projection)
+            scheduleLocalPurchaseCategories()
             await refreshReminders()
             try Task.checkCancellation()
             if let account = file.accounts.first { currency = account.currency.uppercased() }
@@ -91,8 +116,12 @@ extension AppState {
             if showingAddData, source == .file, statementBatch.isBatch { return }
             if file.transactions.isEmpty { notice = "Account saved." }
             else if added == 0 { notice = "Statement reconciled. All postings were already in the ledger." }
-            else { notice = "Imported \(added) new transaction\(added == 1 ? "" : "s")." }
-            destination = .overview
+            else {
+                let already = overlap.known.count + overlap.repeats.count
+                notice = "Imported \(added) new transaction\(added == 1 ? "" : "s")." +
+                    (already == 0 ? "" : " \(already) were already in the ledger.")
+            }
+            destination = .pulse
         }
     }
 }

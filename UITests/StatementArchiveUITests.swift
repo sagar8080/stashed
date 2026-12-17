@@ -37,6 +37,7 @@ final class StatementArchiveUITests: XCTestCase {
         press("unlock-personal")
         XCTAssertTrue(window.staticTexts["Your first account"].waitForExistence(timeout: 8))
         app.typeKey("i", modifierFlags: .command)
+        press("import-manual-review")
         press("import-choose-file")
         let open = app.buttons["Open"].firstMatch
         XCTAssertTrue(open.waitForExistence(timeout: 8))

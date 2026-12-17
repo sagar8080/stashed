@@ -13,10 +13,21 @@ struct ImportAccountDraft {
     var currency = "USD"
     var institution = ""
     var kind: AccountKind?
+    /// The last four digits of the account number, where the person or the statement gave them.
+    var suffix = ""
     var asOf = Date()
 
     func account(in available: [FinancialAccount], manual: Bool) -> FinancialAccount? {
-        guard let amount = parsedDecimal(balance) else { return nil }
+        let unit: String
+        if case let .existing(id) = target, let record = available.first(where: { $0.id == id }) { unit = record.currency }
+        else { unit = currency.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard var amount = parsedMoney(balance, currency: unit) else { return nil }
+        // A statement prints what is owed on a card or loan as a plain number. Typed that way it is a debt,
+        // not an asset. Only an explicit plus sign records a balance in your favour.
+        let debt: Bool
+        if case let .existing(id) = target { debt = available.first { $0.id == id }.map { $0.kind == .credit || $0.kind == .loan } ?? false }
+        else { debt = kind == .credit || kind == .loan }
+        if debt, amount > 0, !balance.trimmingCharacters(in: .whitespaces).hasPrefix("+") { amount = -amount }
         if case let .existing(id) = target, var account = available.first(where: { $0.id == id }) {
             account.balance = amount
             account.asOf = asOf
@@ -37,18 +48,41 @@ struct ImportAccountDraft {
     }
 }
 
+extension AccountKind {
+    /// The name a person would use for this kind of account.
+    var title: String {
+        switch self {
+        case .checking: "Checking"
+        case .savings: "Savings"
+        case .credit: "Credit card"
+        case .investment: "Investment"
+        case .loan: "Loan"
+        case .other: "Other"
+        }
+    }
+}
+
 struct ImportAccountFields: View {
     @Binding var draft: ImportAccountDraft
     let available: [FinancialAccount]
     let manual: Bool
+    /// Last four digits already recorded for each account.
+    var suffixes: [String: String] = [:]
+    var fixedBalance = false
+    var fixedDate = false
+
+    private func label(_ account: FinancialAccount) -> String {
+        let ending = suffixes[account.id].map { ", ending " + $0 } ?? ""
+        return account.name + " (" + account.kind.title + ending + ", " + account.currency + ")"
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Space.x3) {
             if !available.isEmpty {
                 Picker("Destination account", selection: $draft.target) {
                     Text("Choose an account…").tag(ImportAccountTarget.choose)
                     ForEach(available) { account in
-                        Text(account.name + " (" + account.currency + ")").tag(ImportAccountTarget.existing(account.id))
+                        Text(label(account)).tag(ImportAccountTarget.existing(account.id))
                     }
                     Divider()
                     Text("Create an account").tag(ImportAccountTarget.create)
@@ -63,21 +97,25 @@ struct ImportAccountFields: View {
                     HStack {
                         Picker("Account type", selection: $draft.kind) {
                             if !manual { Text("Choose type…").tag(AccountKind?.none) }
-                            ForEach(AccountKind.allCases, id: \.self) { Text($0.rawValue.capitalized).tag(Optional($0)) }
+                            ForEach(AccountKind.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
                         }.accessibilityIdentifier("import-account-kind")
+                        if !manual {
+                            TextField("Last 4 digits", text: $draft.suffix).frame(width: 104)
+                                .accessibilityLabel("Last four digits of the account number").accessibilityIdentifier("import-account-suffix")
+                        }
                         Spacer()
                         TextField("Currency", text: $draft.currency).frame(width: 64)
                             .accessibilityLabel("Currency code").accessibilityIdentifier("import-currency")
                     }
                 }
-                HStack(alignment: .bottom, spacing: 18) {
-                    input(manual ? "Observed balance" : "Closing balance", prompt: "0.00", text: $draft.balance, id: "import-balance")
+                HStack(alignment: .bottom, spacing: Space.x5) {
+                    input(manual ? "Observed balance" : "Closing balance", prompt: "0.00", text: $draft.balance, id: "import-balance").disabled(fixedBalance)
                     DatePicker(manual ? "As of" : "Statement end", selection: $draft.asOf, in: ...Date(), displayedComponents: .date)
-                        .fixedSize().accessibilityIdentifier("import-closing-date")
+                        .fixedSize().disabled(fixedDate).accessibilityIdentifier("import-closing-date")
                 }
                 let kind = available.first(where: { draft.target == .existing($0.id) })?.kind ?? draft.kind
                 if kind == .credit || kind == .loan {
-                    Text("Enter debt as a negative balance, for example −250.00.")
+                    Text("Enter what you owe, for example 250.00. It is recorded as a debt of −250.00. If the account is in credit, type a plus sign first: +50.00.")
                         .font(.role(.caption)).foregroundStyle(Color.textSecondary)
                 }
             }
@@ -85,7 +123,7 @@ struct ImportAccountFields: View {
     }
 
     private func input(_ label: String, prompt: String, text: Binding<String>, id: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Space.x1) {
             Text(label).font(.role(.caption)).foregroundStyle(Color.textSecondary)
             TextField(prompt, text: text).accessibilityLabel(label).accessibilityIdentifier(id)
         }

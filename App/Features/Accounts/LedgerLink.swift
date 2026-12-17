@@ -9,6 +9,6 @@ struct LedgerLink: View {
     var body: some View {
         Button(action: action) {
             Text(title).contentShape(Rectangle())
-        }.buttonStyle(.plain).font(.role(.body)).foregroundStyle(.accent)
+        }.buttonStyle(.pressable).font(.role(.body)).foregroundStyle(.accent)
     }
 }
