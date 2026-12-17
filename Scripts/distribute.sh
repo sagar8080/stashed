@@ -9,6 +9,7 @@ export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 [[ $# == 2 && $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $2 =~ ^[1-9][0-9]*$ ]] || {
     echo 'Usage: Scripts/distribute.sh VERSION BUILD'; exit 2;
 }
+source_commit=$(git rev-parse HEAD)
 export STASHED_VERSION="$1" STASHED_BUILD="$2"
 NOTARY_PROFILE=${NOTARY_PROFILE:-Stashed}
 out="$PWD/build/distribution/$1-$2"
@@ -40,5 +41,6 @@ xcrun stapler validate "$final"
 spctl --assess --type execute "$final"
 [[ $(plutil -extract CFBundleVersion raw "$final/Contents/Info.plist") == "$STASHED_BUILD" ]]
 (cd "$STASHED_DERIVED/ready" && shasum -a 256 Stashed.zip > Stashed.zip.sha256)
+printf '%s\n' "$source_commit" > "$STASHED_DERIVED/ready/source.commit"
 mv "$STASHED_DERIVED/ready" "$out"
 echo "Verified release in build/distribution/$1-$2"

@@ -356,7 +356,23 @@ class PrivacyTests(unittest.TestCase):
         with self.assertRaises(gate["Rejected"]):
             inspect(self.app)
 
+    def test_reject_unsafe_paths_before_unpacking(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / "bad.zip"
+            for name in ("Stashed.app/../unexpected", "Stashed.app/Contents/extra", "/private/file"):
+                with zipfile.ZipFile(archive, "w") as z:
+                    z.writestr(name, b"placeholder")
+                with self.assertRaisesRegex(gate["Rejected"], "archive (file|root)"):
+                    gate["preflight"](archive)
+            with zipfile.ZipFile(archive, "w") as z:
+                info = zipfile.ZipInfo("Stashed.app/" + next(iter(gate["LINKS"])))
+                info.external_attr = (stat.S_IFLNK | 0o777) << 16
+                z.writestr(info, b"../../..")
+            with self.assertRaisesRegex(gate["Rejected"], "archive link"):
+                gate["preflight"](archive)
+
     def test_archive_extra(self):
+        (self.app / "Contents/CodeResources").write_bytes(b"placeholder")
         with tempfile.TemporaryDirectory() as directory:
             archive = Path(directory) / "copy.zip"
             with zipfile.ZipFile(archive, "w") as z:
@@ -367,6 +383,7 @@ class PrivacyTests(unittest.TestCase):
                         info.external_attr = ((stat.S_IFLNK if p.is_symlink() else stat.S_IFREG) | 0o644) << 16
                         z.writestr(info, data)
             gate["inspect_zip"](archive, self.app)
+            gate["preflight"](archive)
             with zipfile.ZipFile(archive, "a") as z:
                 z.writestr("extra", b"placeholder")
             with self.assertRaises(gate["Rejected"]):

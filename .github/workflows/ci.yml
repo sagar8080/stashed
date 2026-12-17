@@ -28,6 +28,8 @@ jobs:
           bash -n Scripts/verify-intake.sh
           bash -n Scripts/build-release.sh
           bash -n Scripts/distribute.sh
+          bash -n Scripts/verify-download.sh
+          bash -n Scripts/publish-release.sh
 
       - name: Scan history without printing matching lines
         run: |

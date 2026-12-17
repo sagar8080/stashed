@@ -317,6 +317,29 @@ def inspect_app(app, *, stapled=False):
         require(result.returncode == 0, "invalid notarization ticket")
 
 
+def preflight(archive):
+    """Allow only known paths and framework links before invoking Archive Utility."""
+    allowed = set(MANIFEST.read_text().splitlines()) | SIGNATURES | {"Contents/CodeResources"} | set(LINKS)
+    dirs = {str(parent) for name in allowed for parent in Path(name).parents}
+    seen = set()
+    with zipfile.ZipFile(archive) as bundle:
+        require(not bundle.comment and sum(f.file_size for f in bundle.infolist()) < 512 * 1024**2, "archive size")
+        for info in bundle.infolist():
+            prefix = "Stashed.app/"
+            require(info.filename.startswith(prefix) and info.filename == info.orig_filename, "archive root")
+            name = info.filename[len(prefix):]
+            mode = stat.S_IFMT(info.external_attr >> 16)
+            require(name not in seen and not info.comment and not (info.flag_bits & 1), "archive entry")
+            seen.add(name)
+            if info.is_dir():
+                require((not name or name[:-1] in dirs) and not info.file_size and mode in (0, stat.S_IFDIR), "archive directory")
+            elif name in LINKS:
+                require(mode == stat.S_IFLNK and info.file_size < 256 and bundle.read(info) == os.fsencode(LINKS[name]), "archive link")
+            else:
+                require(name in allowed and mode in (0, stat.S_IFREG), "archive file")
+        require(set(MANIFEST.read_text().splitlines()) | set(LINKS) | {"Contents/CodeResources"} <= seen, "incomplete archive")
+
+
 def inspect_zip(archive, app):
     # ditto must preserve the checked app exactly. Reject macOS sidecars and extra root files.
     with zipfile.ZipFile(archive) as bundle:
@@ -341,6 +364,7 @@ def inspect_zip(archive, app):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    parser.add_argument("--preflight", type=Path)
     parser.add_argument("--app", type=Path)
     parser.add_argument("--archive", type=Path)
     parser.add_argument("--stapled", action="store_true", help="Require and validate Apple's notarization ticket")
@@ -348,7 +372,12 @@ if __name__ == "__main__":
     if (args.archive or args.stapled) and not args.app:
         parser.error("--archive and --stapled require --app")
     try:
-        inspect_app(args.app, stapled=args.stapled) if args.app else source()
+        if args.preflight:
+            preflight(args.preflight)
+        elif args.app:
+            inspect_app(args.app, stapled=args.stapled)
+        else:
+            source()
         if args.archive:
             inspect_zip(args.archive, args.app)
     except Rejected as problem:

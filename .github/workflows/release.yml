@@ -1,55 +1,85 @@
-name: Prepare a signed draft
+name: Publish Stashed
 on:
   workflow_dispatch:
-permissions:
-  contents: read
-concurrency:
-  group: stashed-distribution
-  cancel-in-progress: false
-jobs:
-  verify:
-    if: github.event.repository.private && github.ref_type == 'tag' && github.ref_protected && startsWith(github.ref, 'refs/tags/v')
-    runs-on: [self-hosted, macOS, ARM64, xcode-27, stashed-ci]
-    timeout-minutes: 75
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Require an approved main commit and a version tag
-        run: |
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          git merge-base --is-ancestor HEAD refs/remotes/origin/main
-      - run: Scripts/ci.sh
+    inputs:
+      version:
+        description: Version without the v prefix
+        required: true
+        type: string
+      sha256:
+        description: SHA-256 of the locally verified, notarized Stashed.zip
+        required: true
+        type: string
 
-  draft:
-    needs: verify
-    environment: distribution
-    runs-on: [self-hosted, macOS, ARM64, xcode-27, stashed-signing]
-    timeout-minutes: 90
+permissions: {}
+concurrency:
+  group: stashed-public-release
+  cancel-in-progress: false
+
+jobs:
+  source:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-        with:
-          persist-credentials: false
-      - name: Sign, verify and notarize
+      - name: Require a successful main build and a matching version tag
         env:
-          STASHED_TEAM_ID: ${{ vars.STASHED_TEAM_ID }}
-          STASHED_SIGNING_ID: ${{ vars.STASHED_SIGNING_ID }}
-          NOTARY_PROFILE: ${{ vars.NOTARY_PROFILE }}
-        run: |
-          umask 077
-          Scripts/distribute.sh >/dev/null 2>&1 || { echo 'Distribution check failed. No upload to the release repository.'; exit 1; }
-      - name: Stage only the verified ZIP and checksum in the separate distribution repository
-        env:
-          GH_TOKEN: ${{ secrets.DISTRIBUTION_TOKEN }}
-          TARGET: ${{ vars.DISTRIBUTION_REPOSITORY }}
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          DIGEST: ${{ inputs.sha256 }}
         run: |
           set -euo pipefail
-          [[ "$TARGET" =~ ^[a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+$ ]]
-          target_id=$(gh api "repos/$TARGET" --jq .id)
-          [[ "$target_id" =~ ^[0-9]+$ && "$target_id" != "$GITHUB_REPOSITORY_ID" ]]
-          cd "$RUNNER_TEMP/distribution"
-          shasum -a 256 -c Stashed.zip.sha256
-          gh release create "$GITHUB_REF_NAME" --repo "$TARGET" --verify-tag --draft \
-            --title "Stashed ${GITHUB_REF_NAME#v}" --notes "macOS 27 or later on Apple silicon." \
-            Stashed.zip Stashed.zip.sha256
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $DIGEST =~ ^[0-9a-f]{64}$ ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA" --jq '.workflow_runs[0].conclusion')" = success
+
+  publish:
+    needs: source
+    runs-on: xcode-27
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ inputs.version }}
+      DIGEST: ${{ inputs.sha256 }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Fetch the approved ZIP from the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          id=$(gh release view "v$VERSION" --json databaseId,isDraft --jq 'select(.isDraft) | .databaseId')
+          [[ $id =~ ^[0-9]+$ ]]
+          asset=$(gh api "repos/$GH_REPO/releases/$id/assets?per_page=100" --jq 'select(length == 1 and .[0].name == "Stashed.zip") | .[0].id')
+          [[ $asset =~ ^[0-9]+$ ]]
+          echo "DRAFT_ID=$id" >> "$GITHUB_ENV"
+          echo "ZIP_ID=$asset" >> "$GITHUB_ENV"
+          gh api "repos/$GH_REPO/releases/assets/$asset" -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/Stashed.zip"
+      - name: Verify approved bytes, bundle, signature, notarization and Gatekeeper
+        run: |
+          set -euo pipefail
+          Scripts/verify-download.sh "$RUNNER_TEMP/Stashed.zip" "$VERSION" "$DIGEST"
+          cd "$RUNNER_TEMP"
+          shasum -a 256 Stashed.zip > Stashed.zip.sha256
+      - name: Attach checksum and publish the verified draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          gh release upload "v$VERSION" Stashed.zip.sha256
+          checksum=$(shasum -a 256 Stashed.zip.sha256 | awk '{print $1}')
+          api="repos/$GH_REPO"
+          test "$(gh api "$api/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          test "$(gh api "$api/commits/v$VERSION" --jq .sha)" = "$GITHUB_SHA"
+          gh api "$api/releases/$DRAFT_ID" | jq -e --arg tag "v$VERSION" --arg zip "sha256:$DIGEST" --arg sum "sha256:$checksum" --arg id "$ZIP_ID" '
+            .draft and .tag_name == $tag and (.assets | length == 2)
+            and any(.assets[]; .name == "Stashed.zip" and (.id|tostring) == $id and .digest == $zip)
+            and any(.assets[]; .name == "Stashed.zip.sha256" and .digest == $sum)' >/dev/null
+          gh api --method PATCH "$api/releases/$DRAFT_ID" -F draft=false -F prerelease=false -f make_latest=true --jq .html_url
