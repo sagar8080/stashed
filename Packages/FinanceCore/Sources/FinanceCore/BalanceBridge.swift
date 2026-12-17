@@ -95,13 +95,16 @@ extension LedgerAnalytics {
                     latest[id] = report.amount
                 }
                 let rows = (entries[day] ?? []).sorted(by: ledgerRowOrder)
-                let activity = rows.filter { !SpendingCategory.isTransfer($0.category) }
+                let activity = rows.filter { $0.contributesToEarningsOrSpending }
                 let summary = CashTotals(activity).summary
                 let largest = activity.max { abs($0.amount) < abs($1.amount) }
                 days.append(BalanceDay(date: day, opening: opening, closing: portfolio(),
                                        observedAccountCount: reports.count, knownAccountCount: latest.count, accountCount: ids.count,
                                        income: summary.income, spent: summary.expenses, transactions: rows, largestTransaction: largest))
-                guard let next = calendar.date(byAdding: .day, value: 1, to: day), next > day else { break }
+                // Where clocks change at midnight, a day later is 01:00, which no start-of-day key matches.
+                guard let step = calendar.date(byAdding: .day, value: 1, to: day) else { break }
+                let next = calendar.startOfDay(for: step)
+                guard next > day else { break }
                 day = next
             }
             result.append(BalanceBridgeMonth(date: monthStart, days: days))

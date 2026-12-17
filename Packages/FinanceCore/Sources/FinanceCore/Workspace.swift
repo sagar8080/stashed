@@ -13,6 +13,10 @@ public struct BudgetLimit: Identifiable, Codable, Equatable, Sendable {
         self.limit = limit
         self.currency = currency
     }
+
+    public func isInCurrency(_ code: String) -> Bool {
+        currency.caseInsensitiveCompare(code) == .orderedSame
+    }
 }
 
 /// A savings goal with a fixed monthly contribution.

@@ -40,6 +40,29 @@ public struct LedgerTransaction: Identifiable, Codable, Sendable, Equatable {
     public var splitParentID: String?
     /// The other side of a transfer between the person's own accounts.
     public var transferPeer: TransactionKey?
+    /// Projection only. Stored bank rows never acquire a derived classification.
+    public internal(set) var economicKind: EconomicKind?
+    /// Only the in-memory projection can link masked rows to each other. An export
+    /// of those rows carries neither a merchant name nor a reusable identifier.
+    var privateMerchantID: UUID?
+    private enum CodingKeys: String, CodingKey {
+        case id, accountID, date, merchant, amount, category, isPending, note, splitParentID, transferPeer, economicKind
+    }
+
+    /// For merchant-level inference only. Use merchant for presentation.
+    public var merchantMatchKey: String {
+        if let privateMerchantID { return "private:" + privateMerchantID.uuidString }
+        // An exported private label without its local identity proves no relationship.
+        if merchant == LedgerOverlay.privateLabel { return "private-row:" + TransactionKey(self).rowKey }
+        return MerchantName.key(merchant)
+    }
+
+    public var isMovement: Bool { economicKind?.isMovement ?? SpendingCategory.isTransfer(category) }
+    public var isSavingsMovement: Bool { economicKind.map { $0 == .savings } ?? SpendingCategory.isSavingsTransfer(category) }
+    public var contributesToEarningsOrSpending: Bool {
+        if let economicKind { return economicKind == .income || economicKind == .expense }
+        return !isMovement
+    }
 
     public init(id: String, accountID: String, date: Date, merchant: String, amount: Decimal, category: String,
                 isPending: Bool = false, note: String? = nil, splitParentID: String? = nil, transferPeer: TransactionKey? = nil) {
@@ -75,6 +98,8 @@ public struct LedgerSnapshot: Codable, Sendable, Equatable {
     public var accounts: [FinancialAccount]
     public var transactions: [LedgerTransaction]
     public var balances: [AccountBalance]
+    /// Only a verified statement can establish that a day with no rows had no activity.
+    public var statementIntervals: [StatementInterval]?
 
     public init(accounts: [FinancialAccount] = [], transactions: [LedgerTransaction] = [], balances: [AccountBalance] = []) {
         self.accounts = accounts

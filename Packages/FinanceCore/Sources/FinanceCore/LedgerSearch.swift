@@ -82,7 +82,8 @@ public enum LedgerCSV {
     /// RFC 4180 text with CRLF line endings. Dates are local calendar days; amounts are plain numbers.
     public static func text(_ rows: [LedgerTransaction], accounts: [FinancialAccount], calendar: Calendar = .current) -> String {
         let byID = Dictionary(accounts.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var lines = [header.map(field).joined(separator: ",")]
+        let purpose = rows.contains { $0.economicKind != nil }
+        var lines = [(header + (purpose ? ["Purpose"] : [])).map(field).joined(separator: ",")]
         for row in rows {
             let account = byID[row.accountID]
             let day = calendar.dateComponents([.year, .month, .day], from: row.date)
@@ -93,7 +94,7 @@ public enum LedgerCSV {
                 NSDecimalString(&amount, Locale(identifier: "en_US_POSIX")), account?.currency.uppercased() ?? "",
                 row.isPending ? "Pending" : "Posted", text(row.note ?? ""), row.splitParentID ?? "", row.splitParentID == nil ? row.id : "",
             ]
-            lines.append(cells.map(field).joined(separator: ","))
+            lines.append((cells + (purpose ? [row.economicKind?.rawValue ?? ""] : [])).map(field).joined(separator: ","))
         }
         return lines.joined(separator: "\r\n") + "\r\n"
     }

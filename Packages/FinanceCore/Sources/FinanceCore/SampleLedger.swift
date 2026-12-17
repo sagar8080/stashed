@@ -1,3 +1,4 @@
+#if DEBUG
 import Foundation
 
 /// A self-contained fictional ledger. The reference date controls both month-to-date
@@ -103,3 +104,4 @@ public enum SampleLedger {
         }, balances: balances)
     }
 }
+#endif

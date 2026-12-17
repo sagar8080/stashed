@@ -25,17 +25,23 @@ private func date(_ year: Int, _ month: Int, _ day: Int = 1) -> Date {
         row("income-reversal", date(2022, 7), -5, "Salary"),
         row("transfer", date(2022, 8), 600, "Credit Card Payment"),
         row("pending", date(2022, 9), -80, "Groceries", pending: true),
+        row("purchase", date(2022, 10), -15, "Dining"),
+        row("refund", date(2022, 10), 15, "Dining"),
         row("later", date(2024, 12, 30), -300, "Groceries")
     ])
     let history = LedgerAnalytics(snapshot: snapshot, calendar: utc).history(through: end)
-    #expect(history.observedMonths == [date(2020, 1), date(2022, 7), date(2022, 8), date(2024, 12)])
+    #expect(history.observedMonths == [date(2020, 1), date(2022, 7), date(2022, 8), date(2022, 10), date(2024, 12)])
     let months = history.months(ending: end, count: 60)
     #expect(months.count == 60 && months.first?.date == date(2020, 1))
     let july = try #require(months.first { $0.date == date(2022, 7) })
     #expect(july.income == -5 && july.spending == -27 && july.netCashFlow == 22)
     #expect(july.spending(in: " SHOPPING ") == -27 && july.spending(in: "Dining") == 0)
     let august = try #require(months.first { $0.date == date(2022, 8) })
-    #expect(august.transferCount == 1 && august.netCashFlow == 0)
+    #expect(august.postedCount == 1 && august.transferCount == 1 && !august.hasCashActivity)
+    #expect(august.income == nil && august.spending == nil && august.netCashFlow == nil)
+    #expect(august.spending(in: "Dining") == nil)
+    let october = try #require(months.first { $0.date == date(2022, 10) })
+    #expect(october.hasCashActivity && october.netCashFlow == 0 && october.spending(in: "Dining") == 0)
     #expect(months.first { $0.date == date(2022, 9) }?.spending == nil)
     #expect(months.last?.netWorth == -40 && months.last?.netCashFlow == nil)
     #expect(history.months(ending: date(2020, 1), count: 12).last?.income == 100)

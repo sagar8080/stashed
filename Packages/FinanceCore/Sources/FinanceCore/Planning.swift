@@ -65,9 +65,9 @@ public struct BudgetActivity: Sendable, Equatable {
     public func status(limit: Decimal) -> BudgetStatus {
         if spent > limit { return .over(by: spent - limit) }
         if finished { return .finishedUnder(by: limit - spent) }
-        // Ahead of the straight line from zero to the limit by more than 5% of the limit: at this
-        // pace the month ends over. The margin keeps a few cents ahead of pace from turning amber.
-        if let projected = projectedSpend, spent > limit * Decimal(elapsedFraction) + limit / 20, projected > limit {
+        // The month is estimated to end over the limit: what is spent, plus what earlier months spent in the
+        // days still to come. A bill that lands early in the month no longer reads as overspending.
+        if let projected = projectedSpend, projected > limit + limit / 20 {
             return .aheadOfPace(projectedOver: projected - limit)
         }
         return .onTrack(left: limit - spent)
@@ -87,22 +87,50 @@ public enum BudgetStatus: Sendable, Equatable {
 }
 
 extension LedgerAnalytics {
+    /// Spending in a month that no budget covers, by category, largest first. Transfers are not spending.
+    public func uncoveredSpending(budgets: [String], month: Date, through cutoff: Date) -> [(category: String, amount: Decimal)] {
+        guard let interval = calendar.dateInterval(of: .month, for: month), interval.start <= cutoff else { return [] }
+        var totals: [String: Decimal] = [:]
+        for row in transactions where row.date >= interval.start && row.date < interval.end && row.date <= cutoff && !CashTotals.isIncome(row) {
+            let name = CashTotals.expenseName(row)
+            guard row.contributesToEarningsOrSpending,
+                  !budgets.contains(where: { CategoryCatalog.covers($0, category: name, placements: placements) }) else { continue }
+            totals[name, default: 0] -= row.amount
+        }
+        return totals.filter { $0.value > 0 }.map { (category: $0.key, amount: $0.value) }
+            .sorted { $0.amount != $1.amount ? $0.amount > $1.amount : $0.category < $1.category }
+    }
+
     public func budgetActivity(category: String, month: Date, through cutoff: Date) -> BudgetActivity {
         guard let interval = calendar.dateInterval(of: .month, for: month), interval.start <= cutoff else {
             return BudgetActivity(spent: 0, purchases: 0, refunds: 0, rows: [], projectedSpend: nil)
         }
-        let categoryKey = SpendingCategory.key(category)
+        // A budget named for a group, such as Food, covers every category in that group.
         let entries = transactions.filter {
             $0.date >= interval.start && $0.date < interval.end && $0.date <= cutoff &&
-            !CashTotals.isIncome($0) && SpendingCategory.key(CashTotals.expenseName($0)) == categoryKey
+            !CashTotals.isIncome($0) && CategoryCatalog.covers(category, category: CashTotals.expenseName($0), placements: placements)
         }.sorted(by: ledgerRowOrder)
         let refunds = entries.filter { $0.amount > 0 }.reduce(Decimal.zero) { $0 + $1.amount }
         let purchases = entries.filter { $0.amount < 0 }.reduce(Decimal.zero) { $0 - $1.amount }
         let net = purchases - refunds
         let totalDays = calendar.range(of: .day, in: .month, for: month)?.count ?? 0
         let elapsed = calendar.component(.day, from: cutoff)
-        let projection: Decimal? = cutoff < interval.end && elapsed < totalDays && !entries.isEmpty
-            ? max(0, net) * Decimal(totalDays) / Decimal(elapsed) : nil
+        // What is still to come is what the earlier months spent after this day of the month, never a straight
+        // line from the days so far: rent on the 1st would otherwise project thirty rents. With no earlier
+        // month on record there is nothing to estimate from, so there is no estimate.
+        var later: [Decimal] = []
+        for back in 1...3 {
+            guard let start = calendar.date(byAdding: .month, value: -back, to: interval.start),
+                  let prior = calendar.dateInterval(of: .month, for: start),
+                  transactions.contains(where: { $0.date >= prior.start && $0.date < prior.end }) else { continue }
+            let rest = transactions.filter {
+                $0.date >= prior.start && $0.date < prior.end && calendar.component(.day, from: $0.date) > elapsed &&
+                !CashTotals.isIncome($0) && CategoryCatalog.covers(category, category: CashTotals.expenseName($0), placements: placements)
+            }.reduce(Decimal.zero) { $0 - $1.amount }
+            later.append(max(0, rest))
+        }
+        let projection: Decimal? = cutoff < interval.end && elapsed < totalDays && !entries.isEmpty && !later.isEmpty
+            ? max(0, net) + later.reduce(0, +) / Decimal(later.count) : nil
         // The month has ended once the cutoff reaches its last second; on its last day it is still running.
         let finished = cutoff >= interval.end.addingTimeInterval(-1)
         var activity = BudgetActivity(spent: net, purchases: purchases, refunds: refunds, rows: entries, projectedSpend: projection)
@@ -110,5 +138,86 @@ extension LedgerAnalytics {
         activity.elapsedFraction = finished || totalDays == 0 ? 1 : min(1, Double(elapsed) / Double(totalDays))
         activity.daysLeft = finished ? 0 : max(0, totalDays - elapsed)
         return activity
+    }
+}
+
+/// Shared by money fields, daily allowances and forecasts. Rates retain their own precision.
+public enum CurrencyPrecision {
+    // Resolve currency units once rather than instantiating a formatter for every
+    // posting. The ISO list excludes test tokens, unknown and non-money identifiers.
+    private static let units: [String: Int] = {
+        var result: [String: Int] = [:]
+        for code in Locale.commonISOCurrencyCodes where code != "XXX" && code != "XTS" {
+            let formatter = NumberFormatter()
+            formatter.locale = Locale(identifier: "en_US")
+            formatter.numberStyle = .currency
+            formatter.currencyCode = code
+            result[code] = formatter.maximumFractionDigits
+        }
+        return result
+    }()
+
+    public static func isValid(_ currency: String) -> Bool {
+        currency.utf8.count == 3 && currency.utf8.allSatisfy { (65...90).contains($0) || (97...122).contains($0) } &&
+            units[currency.uppercased()] != nil
+    }
+
+    public static func digits(_ currency: String) -> Int {
+        // The fallback is a display convention only. Never validate with a default unit.
+        units[currency.uppercased()] ?? 2
+    }
+
+    /// Require whole minor units without first rounding the evidence. Keeping fewer
+    /// than 10^18 minor units per posting leaves Decimal enough significant digits
+    /// to add even an Int-sized collection without losing its smallest unit.
+    public static func isExact(_ amount: Decimal, currency: String) -> Bool {
+        guard isValid(currency) else { return false }
+        return isExact(amount, digits: digits(currency))
+    }
+
+    static func isExact(_ amount: Decimal, digits: Int) -> Bool {
+        guard !amount.isNaN, abs(amount) < Decimal(sign: .plus, exponent: 18 - digits, significand: 1) else { return false }
+        if amount.exponent >= -digits { return true }
+        var raw = amount, rounded = Decimal()
+        NSDecimalRound(&rounded, &raw, digits, .plain)
+        return raw == rounded
+    }
+
+    public static func rounded(_ amount: Decimal, currency: String, mode: Decimal.RoundingMode = .plain) -> Decimal {
+        var value = amount, result = Decimal()
+        NSDecimalRound(&result, &value, digits(currency), mode)
+        return result
+    }
+}
+
+extension LedgerAnalytics {
+    /// A child limit inside a group is already counted in that group's limit.
+    public func outerBudgets(_ budgets: [BudgetLimit]) -> [BudgetLimit] {
+        let local = budgets.filter { $0.isInCurrency(currency) }
+        return local.filter { item in
+            !local.contains { other in
+                other.id != item.id && SpendingCategory.key(other.category) != SpendingCategory.key(item.category) &&
+                CategoryCatalog.covers(other.category, category: item.category, placements: placements)
+            }
+        }
+    }
+
+    /// Preview and save use the same validation. Refunds never allow the source limit to go negative.
+    public func movingLimit(_ amount: Decimal, from source: UUID, to target: UUID, in budgets: [BudgetLimit],
+                            month: Date, through cutoff: Date) -> [BudgetLimit]? {
+        let eligible = outerBudgets(budgets)
+        guard amount > 0, CurrencyPrecision.rounded(amount, currency: currency) == amount,
+              source != target, Set(budgets.map(\.id)).count == budgets.count,
+              eligible.contains(where: { $0.id == source }), eligible.contains(where: { $0.id == target }),
+              let i = budgets.firstIndex(where: { $0.id == source }), let j = budgets.firstIndex(where: { $0.id == target }),
+              SpendingCategory.key(budgets[i].category) != SpendingCategory.key(budgets[j].category),
+              amount < budgets[i].limit,
+              amount <= budgets[i].limit - budgetActivity(category: budgets[i].category, month: month, through: cutoff).spent
+        else { return nil }
+        var result = budgets
+        result[i].limit -= amount
+        result[j].limit += amount
+        guard budgets[i].limit - result[i].limit == amount, result[j].limit - budgets[j].limit == amount else { return nil }
+        return result
     }
 }

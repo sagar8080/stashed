@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Bank descriptors carry noise: a payment processor's prefix, a store number, a phone number,
 /// the city and state. `MerchantName` finds the merchant inside them, for people to read
@@ -15,6 +16,21 @@ public enum MerchantName {
     /// The grouping key: lowercased, punctuation folded. An online merchant groups by its
     /// domain, which is the one part of its descriptor that never changes.
     public static func key(_ raw: String) -> String {
+        if let known = keys.withLock({ $0[raw] }) { return known }
+        let key = makeKey(raw)
+        keys.withLock { cache in
+            // A ledger has a few thousand distinct descriptors; start over rather than grow without end.
+            if cache.count >= 50_000 { cache.removeAll(keepingCapacity: true) }
+            cache[raw] = key
+        }
+        return key
+    }
+
+    /// Keys already worked out. Reading a descriptor runs a dozen regular expressions, and every
+    /// scan of the ledger asks for the same descriptors again.
+    private static let keys = Mutex<[String: String]>([:])
+
+    private static func makeKey(_ raw: String) -> String {
         let words = core(raw)
         if let first = words.first, let domain = domainName(first) { return domain }
         let key = words.joined(separator: " ").folding(options: [.caseInsensitive, .diacriticInsensitive], locale: posix)

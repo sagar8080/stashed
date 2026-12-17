@@ -2,6 +2,12 @@ import Foundation
 import Testing
 @testable import FinanceCore
 
+@Test func budgetCurrencyMatchingIgnoresCaseButKeepsCurrenciesSeparate() {
+    let budget = BudgetLimit(category: "Dining", limit: 100, currency: "usd")
+    #expect(budget.isInCurrency("USD") && budget.isInCurrency("uSd"))
+    #expect(!budget.isInCurrency("CAD"))
+}
+
 @Test func transactionKeysRoundTripWhateverTheirIDsContain() {
     let keys = [
         TransactionKey(accountID: "café·checking", transactionID: "rent-1"),

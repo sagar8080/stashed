@@ -134,6 +134,7 @@ public struct CategoryRule: Identifiable, Codable, Equatable, Sendable {
 
 /// One part of a split transaction, in the transaction's currency and sign.
 public struct SplitLine: Codable, Equatable, Sendable {
+    public var identity: String?
     public var category: String
     public var amount: Decimal
     public var note: String?
@@ -144,11 +145,25 @@ public struct SplitLine: Codable, Equatable, Sendable {
         self.note = note
     }
 
-    /// A split needs two or more non-zero parts that add up exactly to the transaction.
+    /// A split divides one signed transaction. It cannot create a balancing
+    /// credit, a larger debit or a rounded-away remainder.
     public static func isValid(_ lines: [SplitLine], total: Decimal) -> Bool {
-        lines.count >= 2 && lines.allSatisfy { $0.amount != 0 && !$0.amount.isNaN &&
-            !$0.category.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } &&
-            lines.reduce(0) { $0 + $1.amount } == total
+        guard lines.count >= 2, !total.isNaN, total != 0 else { return false }
+        var sum = Decimal.zero
+        for line in lines {
+            guard !line.amount.isNaN, line.amount != 0, (line.amount < 0) == (total < 0),
+                  !line.category.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+            var part = line.amount, result = Decimal.zero
+            guard NSDecimalAdd(&result, &sum, &part, .plain) == .noError else { return false }
+            sum = result
+        }
+        return sum == total
+    }
+
+    public static func isValid(_ lines: [SplitLine], total: Decimal, currency: String) -> Bool {
+        CurrencyPrecision.isExact(total, currency: currency) &&
+            lines.allSatisfy { CurrencyPrecision.isExact($0.amount, currency: currency) } &&
+            isValid(lines, total: total)
     }
 }
 
@@ -165,6 +180,14 @@ public struct TransferPair: Hashable, Codable, Sendable {
 
 /// Everything the person has layered over the imported ledger.
 public struct LedgerOverlay: Equatable, Sendable {
+    public var evidence = LedgerEvidence()
+    /// Random per workspace, with no merchant text in a masked row's identity.
+    public var privateMerchantIDs: [String: UUID] = [:]
+    public var privateMerchants: Set<String> {
+        get { Set(privateMerchantIDs.keys) }
+        set { privateMerchantIDs = Dictionary(uniqueKeysWithValues: newValue.map { ($0, privateMerchantIDs[$0] ?? UUID()) }) }
+    }
+    public var localCategories: [TransactionKey: LocalSpendingCategory] = [:]
     public var edits: [TransactionKey: TransactionEdit]
     /// Applied in order; the first match wins.
     public var rules: [CategoryRule]
@@ -178,6 +201,14 @@ public struct LedgerOverlay: Equatable, Sendable {
     /// Categories the person created, in their order.
     public var customCategories: [String]
     public var accountNames: [String: String]
+    /// The group the person put a category in, keyed by `SpendingCategory.key`. Built-in placements apply otherwise.
+    public var categoryGroups: [String: String] = [:]
+    /// Categories the person put away, as `SpendingCategory.key` to name. They leave the pickers but stay on rows that use them.
+    public var hiddenCategories: [String: String] = [:]
+    /// Pairs of accounts the person said are not one account, as `AccountMatch.id`.
+    public var distinctAccounts: Set<String> = []
+    /// The last four digits of each account's number, where the person or a statement gave them.
+    public var accountSuffixes: [String: String] = [:]
 
     public init(edits: [TransactionKey: TransactionEdit] = [:], rules: [CategoryRule] = [], splits: [TransactionKey: [SplitLine]] = [:],
                 linkedTransfers: Set<TransferPair> = [], rejectedTransfers: Set<TransferPair> = [],
@@ -194,16 +225,95 @@ public struct LedgerOverlay: Equatable, Sendable {
 
     public func category(_ name: String) -> String { categoryAliases[SpendingCategory.key(name)] ?? name }
 
+    public func group(of category: String) -> String { CategoryCatalog.group(of: category, placements: categoryGroups) }
+
+    /// Keeps a renamed category in the group it had, unless the new name already has a place.
+    public mutating func carryGroup(from old: String, to new: String) {
+        let oldKey = SpendingCategory.key(old), newKey = SpendingCategory.key(new)
+        guard oldKey != newKey else { return }
+        let previous = group(of: old)
+        categoryGroups[oldKey] = nil
+        if categoryGroups[newKey] == nil, CategoryCatalog.builtInGroup(of: new) == nil, previous != CategoryCatalog.customGroup {
+            categoryGroups[newKey] = previous
+        }
+    }
+
+    /// Counts every rule independently, even when earlier rules win at presentation.
+    public func ruleMatchCounts(in ledger: LedgerSnapshot) throws -> [Int] {
+        guard !rules.isEmpty else { return [] }
+        let patterns = rules.map { MerchantText.normalized($0.pattern) }
+        var names = MerchantText.Index()
+        var counts = [Int](repeating: 0, count: rules.count)
+        for row in ledger.transactions {
+            try Task.checkCancellation()
+            let merchant = names.value(for: row.merchant)
+            for index in rules.indices where rules[index].matches(row, merchant: merchant, pattern: patterns[index]) {
+                counts[index] += 1
+            }
+        }
+        return counts
+    }
+
     /// Built-in, created and in-use categories, each once, built-ins first.
     public func categoryNames(in ledger: LedgerSnapshot) -> [String] {
         var seen = Set<String>()
         var names: [String] = []
-        let candidates = MerchantCategorizer.standardCategories + customCategories + ledger.transactions.map(\.category) +
-            rules.map(\.category) + edits.values.compactMap(\.category)
-        for name in candidates.map(category) where seen.insert(SpendingCategory.key(name)).inserted && !name.isEmpty {
-            names.append(name)
+        // The same category may appear on thousands of rows. Only resolve aliases
+        // and normalize each distinct spelling once, preserving first-seen order.
+        var spellings = Set<String>()
+        func append(_ raw: String) {
+            guard spellings.insert(raw).inserted else { return }
+            let name = category(raw)
+            if seen.insert(SpendingCategory.key(name)).inserted && !name.isEmpty { names.append(name) }
         }
+        MerchantCategorizer.standardCategories.forEach(append)
+        customCategories.forEach(append)
+        for row in ledger.transactions { append(row.category) }
+        for rule in rules { append(rule.category) }
+        for edit in edits.values { if let name = edit.category { append(name) } }
         return names
+    }
+
+    /// `categoryNames` without the ones the person hid.
+    public func visibleCategoryNames(in ledger: LedgerSnapshot) -> [String] {
+        categoryNames(in: ledger).filter { hiddenCategories[SpendingCategory.key($0)] == nil }
+    }
+}
+
+extension LedgerOverlay {
+    public static let privateLabel = "Others – Personal"
+
+    public func isPrivate(_ original: LedgerTransaction) -> Bool {
+        privateID(for: original) != nil
+    }
+
+    private func privateID(for original: LedgerTransaction) -> UUID? {
+        guard !privateMerchantIDs.isEmpty else { return nil }
+        return privateMerchantIDs[MerchantName.key(original.merchant)]
+    }
+
+    public func localCategory(for original: LedgerTransaction) -> LocalSpendingCategory? {
+        let key = original.ledgerKey
+        guard let suggestion = localCategories[key], suggestion.matches(original),
+              edits[key]?.category == nil, edits[key]?.merchant == nil, splits[key] == nil, evidence.overrides[key] == nil,
+              category(original.category) == original.category,
+              !rules.contains(where: { $0.matches(original) }) else { return nil }
+        return suggestion
+    }
+
+    /// Apply only after matching and accounting. A private label cannot change an
+    /// event's purpose, and even a stale suggestion cannot move money between flows.
+    func applyLabels(to row: inout LedgerTransaction, original: LedgerTransaction) {
+        if row.splitParentID == nil, row.transferPeer == nil, row.category == original.category,
+           row.economicKind == .expense || (row.economicKind == nil && SpendingCategory.key(row.category) == "unclassified purchases"),
+           let local = localCategory(for: original) {
+            row.category = category(local.category)
+        }
+        if let id = privateID(for: original) {
+            row.privateMerchantID = id
+            row.merchant = Self.privateLabel
+            row.note = nil
+        }
     }
 }
 
@@ -227,18 +337,29 @@ extension LedgerSnapshot {
     /// Applies the overlay in a fixed order of precedence. For a category:
     /// the person's own edit, then a confirmed transfer, then the first matching rule,
     /// then a clear automatic transfer match, then the imported category under any rename.
-    public func presented(with overlay: LedgerOverlay) -> PresentedLedger {
+    public func presented(with overlay: LedgerOverlay, calendar: Calendar = .current) -> PresentedLedger {
         let patterns = overlay.rules.map { MerchantText.normalized($0.pattern) }
+        var names = MerchantText.Index()
+        var protectedByRule = Set<TransactionKey>()
         var rows = transactions.map { original -> LedgerTransaction in
             var row = original
+            row.transferPeer = nil
             row.category = overlay.category(row.category)
-            let merchant = overlay.rules.isEmpty ? "" : MerchantText.normalized(original.merchant)
+            let merchant = overlay.rules.isEmpty ? "" : names.value(for: original.merchant)
             if let index = overlay.rules.indices.first(where: { overlay.rules[$0].matches(original, merchant: merchant, pattern: patterns[$0]) }) {
                 let rule = overlay.rules[index]
                 row.category = rule.category
+                if !SpendingCategory.isTransfer(rule.category) { protectedByRule.insert(TransactionKey(original)) }
                 if let merchant = rule.merchant, !merchant.isEmpty { row.merchant = merchant }
             }
             return row
+        }
+        // Money arriving in a card or loan account pays the debt down or reverses a charge. It is never income.
+        let debts = Set(accounts.filter { $0.kind == .credit || $0.kind == .loan }.map(\.id))
+        for position in rows.indices where rows[position].amount > 0 && debts.contains(rows[position].accountID) {
+            let category = rows[position].category
+            guard SpendingCategory.isIncome(category), !SpendingCategory.isTransfer(category) else { continue }
+            rows[position].category = TransferMatcher.readsAsPayment(rows[position].merchant) ? "Credit Card Payment" : "Card credit"
         }
         let index = Dictionary(rows.indices.map { (TransactionKey(rows[$0]), $0) }, uniquingKeysWith: { first, _ in first })
         func isHidden(_ key: TransactionKey) -> Bool { overlay.edits[key]?.isHidden == true }
@@ -255,20 +376,60 @@ extension LedgerSnapshot {
         }
         func eligible(_ key: TransactionKey) -> Bool {
             guard let position = index[key] else { return false }
-            return !rows[position].isPending && !isHidden(key) && overlay.splits[key] == nil && !paired.contains(key)
+            return !rows[position].isPending && !isHidden(key) && overlay.splits[key] == nil && !paired.contains(key) &&
+                (overlay.evidence.ownership[key.accountID] ?? .owned) == .owned &&
+                (overlay.evidence.overrides[key]?.isMovement ?? true)
         }
-        for pair in overlay.linkedTransfers.sorted(by: TransferMatcher.order)
-        where eligible(pair.outflow) && eligible(pair.inflow) && rows[index[pair.outflow]!].amount < 0 {
+        let currencies = Dictionary(grouping: accounts, by: \.id).compactMapValues { group in
+            group.count == 1 ? group[0].currency.uppercased() : nil
+        }
+        let kinds = Dictionary(accounts.map { ($0.id, $0.kind) }, uniquingKeysWith: { first, _ in first })
+        func compatible(_ pair: TransferPair) -> Bool {
+            let purpose = EconomicKind.paired(from: kinds[pair.outflow.accountID], to: kinds[pair.inflow.accountID])
+            return [pair.outflow, pair.inflow].allSatisfy { key in
+                guard (overlay.evidence.overrides[key] ?? purpose) == purpose else { return false }
+                guard let label = overlay.edits[key]?.category else { return true }
+                guard SpendingCategory.isTransfer(label) else { return false }
+                if SpendingCategory.isSavingsTransfer(label) { return purpose == .savings }
+                if SpendingCategory.key(label).contains("card") { return purpose == .cardPayment }
+                return true
+            }
+        }
+        var claims = [TransactionKey: Int]()
+        for pair in overlay.linkedTransfers {
+            claims[pair.outflow, default: 0] += 1
+            claims[pair.inflow, default: 0] += 1
+        }
+        for pair in overlay.linkedTransfers.sorted(by: TransferMatcher.order) {
+            guard claims[pair.outflow] == 1, claims[pair.inflow] == 1, !overlay.rejectedTransfers.contains(pair),
+                  eligible(pair.outflow), eligible(pair.inflow), compatible(pair),
+                  pair.outflow.accountID != pair.inflow.accountID,
+                  let code = currencies[pair.outflow.accountID], code == currencies[pair.inflow.accountID],
+                  let debit = index[pair.outflow], let credit = index[pair.inflow],
+                  CurrencyPrecision.isExact(rows[debit].amount, currency: code),
+                  rows[debit].amount < 0, rows[credit].amount == -rows[debit].amount else { continue }
             link(pair)
         }
         let candidates = rows.filter { row in
             let key = TransactionKey(row)
-            return eligible(key) && overlay.edits[key]?.category == nil
+            guard claims[key] == nil, !protectedByRule.contains(key) else { return false }
+            return eligible(key) &&
+                (overlay.edits[key]?.category == nil || SpendingCategory.isTransfer(overlay.edits[key]?.category ?? ""))
         }
-        let matches = TransferMatcher.matches(candidates, accounts: accounts, excluding: overlay.rejectedTransfers)
+        let matches = TransferMatcher.matches(candidates, accounts: accounts, excluding: overlay.rejectedTransfers,
+                                              calendar: calendar) { pair in
+            guard let credit = index[pair.inflow], LedgerHealth.isUncategorized(transactions[credit].category) else { return false }
+            for key in [pair.outflow, pair.inflow] {
+                guard let position = index[key], overlay.evidence.overrides[key] == nil,
+                      overlay.edits[key]?.category == nil, overlay.edits[key]?.merchant == nil,
+                      !overlay.rules.contains(where: { $0.matches(transactions[position]) }) else { return false }
+            }
+            return true
+        }
         var suggested: [TransferPair] = []
         for match in matches {
-            if match.isClear { link(match.pair) } else { suggested.append(match.pair) }
+            let pair = match.pair
+            if match.isClear && compatible(pair) { link(pair) } else { suggested.append(pair) }
         }
 
         var visible: [LedgerTransaction] = []
@@ -276,12 +437,16 @@ extension LedgerSnapshot {
         for var row in rows {
             let key = TransactionKey(row)
             if let edit = overlay.edits[key] {
-                if let category = edit.category { row.category = category; row.transferPeer = nil }
+                if let category = edit.category {
+                    row.category = category
+                    if !SpendingCategory.isTransfer(category) { row.transferPeer = nil }
+                }
                 if let merchant = edit.merchant { row.merchant = merchant }
                 row.note = edit.note
                 if edit.isHidden { hidden.append(row); continue }
             }
-            if let lines = overlay.splits[key], SplitLine.isValid(lines, total: row.amount) {
+            if let lines = overlay.splits[key], let code = currencies[row.accountID],
+               SplitLine.isValid(lines, total: row.amount, currency: code) {
                 for (offset, line) in lines.enumerated() {
                     visible.append(LedgerTransaction(id: row.id + "#split-\(offset + 1)", accountID: row.accountID, date: row.date,
                                                      merchant: row.merchant, amount: line.amount, category: line.category,
@@ -290,6 +455,14 @@ extension LedgerSnapshot {
                 continue
             }
             visible.append(row)
+        }
+        if !overlay.privateMerchantIDs.isEmpty || !overlay.localCategories.isEmpty {
+            for i in visible.indices {
+                if let source = index[visible[i].ledgerKey] { overlay.applyLabels(to: &visible[i], original: transactions[source]) }
+            }
+            for i in hidden.indices {
+                if let source = index[hidden[i].ledgerKey] { overlay.applyLabels(to: &hidden[i], original: transactions[source]) }
+            }
         }
         var renamed = accounts
         for index in renamed.indices {
@@ -302,6 +475,18 @@ extension LedgerSnapshot {
 
 /// Merchant text compared the way statements vary: case, accents and punctuation ignored.
 enum MerchantText {
+    /// Local to one ledger pass. No bank descriptors are retained after it ends.
+    struct Index {
+        private var normalizedNames: [String: String] = [:]
+
+        mutating func value(for raw: String) -> String {
+            if let value = normalizedNames[raw] { return value }
+            let value = MerchantText.normalized(raw)
+            normalizedNames[raw] = value
+            return value
+        }
+    }
+
     static func normalized(_ text: String) -> String {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
             .lowercased()

@@ -13,9 +13,10 @@ public struct HistoryMonth: Identifiable, Sendable, Equatable {
         !postingAccounts.isEmpty && postingAccounts == other.postingAccounts
     }
     public let transferCount: Int
+    public var hasCashActivity: Bool { income != nil }
     public let balanceAccountCount: Int
     public let accountCount: Int
-    /// Signed income and expenses on posted non-transfer entries. Nil means there were no postings.
+    /// Signed income and expenses. Nil means there were no posted non-transfer entries.
     public let income: Decimal?
     public let spending: Decimal?
     public var netCashFlow: Decimal? {
@@ -26,9 +27,13 @@ public struct HistoryMonth: Identifiable, Sendable, Equatable {
     public let categories: [CategoryTotal]
     /// Sum of the latest reports *within this month*, only when every scoped account reported.
     public let netWorth: Decimal?
+    /// Chart display only. Reports and comparisons retain the evidence-only netWorth.
+    public var displayBalance: Decimal? { netWorth ?? estimate }
+    public var isEstimated: Bool { netWorth == nil && estimate != nil }
+    fileprivate var estimate: Decimal? = nil
 
     public func spending(in category: String?) -> Decimal? {
-        guard postedCount > 0, let category else { return spending }
+        guard hasCashActivity, let category else { return spending }
         return categories.first { SpendingCategory.key($0.category) == SpendingCategory.key(category) }?.amount ?? 0
     }
 }
@@ -41,7 +46,7 @@ public struct LedgerHistory: Sendable {
     private let calendar: Calendar
     private let records: [Date: HistoryMonth]
 
-    fileprivate init(_ analytics: LedgerAnalytics, through cutoff: Date) {
+    fileprivate init(_ analytics: LedgerAnalytics, through cutoff: Date, journey: BalanceJourney?) {
         currency = analytics.currency
         accountCount = analytics.accounts.count
         let cal = analytics.calendar
@@ -60,21 +65,28 @@ public struct LedgerHistory: Sendable {
         for account in analytics.accounts {
             record(.init(accountID: account.id, date: account.asOf, amount: account.balance))
         }
-        observedMonths = Set(postings.keys).union(reports.keys).sorted()
+        let source = journey.flatMap {
+            $0.ids == ids && $0.currency == analytics.currency && $0.cutoff == cutoff && $0.calendar == cal ? $0 : nil
+        }
+        observedMonths = Set(postings.keys).union(reports.keys).union(source?.months ?? []).sorted()
         var result: [Date: HistoryMonth] = [:]
         for date in observedMonths {
             let entries = postings[date] ?? []
-            let activity = entries.filter { !SpendingCategory.isTransfer($0.category) }
+            let activity = entries.filter { $0.contributesToEarningsOrSpending }
             let totals = CashTotals(activity)
+            let until = min(cutoff, cal.dateInterval(of: .month, for: date)!.end.previousLedgerInstant)
+            let observed = !activity.isEmpty || (entries.allSatisfy { $0.isMovement } &&
+                analytics.hasStatementCoverage(from: date, through: until))
             let balances = reports[date] ?? [:]
             let complete = !ids.isEmpty && balances.count == ids.count
             result[date] = HistoryMonth(date: date, postedCount: entries.count,
-                postingAccounts: Set(entries.map(\.accountID)), transferCount: entries.count - activity.count,
+                postingAccounts: Set(entries.map(\.accountID)), transferCount: entries.filter { $0.isMovement }.count,
                 balanceAccountCount: balances.count, accountCount: ids.count,
-                income: entries.isEmpty ? nil : totals.income,
-                spending: entries.isEmpty ? nil : totals.categoryTotals.reduce(0) { $0 + $1.amount },
+                income: observed ? totals.income : nil,
+                spending: observed ? totals.categoryTotals.reduce(0) { $0 + $1.amount } : nil,
                 categories: totals.categoryTotals,
-                netWorth: complete ? balances.values.reduce(0) { $0 + $1.amount } : nil)
+                netWorth: complete ? balances.values.reduce(0) { $0 + $1.amount } : nil,
+                estimate: complete ? nil : source?.total(in: date))
         }
         records = result
     }
@@ -102,7 +114,9 @@ public struct LedgerHistory: Sendable {
 }
 
 extension LedgerAnalytics {
-    public func history(through date: Date) -> LedgerHistory { LedgerHistory(self, through: date) }
+    public func history(through date: Date, journey: BalanceJourney? = nil) -> LedgerHistory {
+        LedgerHistory(self, through: date, journey: journey)
+    }
 
     public func history(ending date: Date, months: Int = 60) -> [HistoryMonth] {
         history(through: date).months(ending: date, count: months)
