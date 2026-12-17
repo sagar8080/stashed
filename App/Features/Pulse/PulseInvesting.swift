@@ -70,7 +70,7 @@ extension PulseContent {
         let list = report.investments
         let parts = list.enumerated().map { PulseSlice(name:$0.element.name,amount:$0.element.balance,color:PS.series($0.offset)) }
         return HStack(spacing:Space.x4) {
-            if parts.contains(where: { $0.amount > 0 }) {
+            if parts.allSatisfy({ $0.amount >= 0 }), parts.contains(where: { $0.amount > 0 }) {
                 PulseRing(slices:parts).frame(width:120,height:120)
             }
             VStack(alignment:.leading,spacing:Space.x2) {
@@ -109,7 +109,7 @@ extension PulseContent {
     }
     private func growthPanel(full: Bool) -> some View {
         @Bindable var ui = session
-        let t = min(session.cursor ?? session.horizon,session.horizon)
+        let t = max(0, min(session.cursor ?? session.horizon,session.horizon))
         let r = full ? 5 : session.annual
         let v = projection(t,r)
         return VStack(alignment:.leading,spacing:Space.x3) {
@@ -149,8 +149,9 @@ extension PulseContent {
     }
 
     func fan(monthly: Decimal, years: Int, full: Bool = true, small: Bool = true) -> some View {
+        let series = rates.map { PulseProjection.annualValues(monthly: monthly, years: years, rate: $0) }
         let points = (0...years).map { year in
-            PathValue(id:year,values:rates.map { PulseProjection.value(monthly:monthly,months:year*12,rate:$0) })
+            PathValue(id: year, values: series.map { $0[year] })
         }
         let plotted = full ? [0,1,2,3] : Array(Set([1,session.rate])).sorted()
         return Chart {

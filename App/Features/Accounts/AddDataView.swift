@@ -32,7 +32,7 @@ struct AddDataView: View {
             }
             Text(state.source == .file ? (state.statementBatch.isBatch ? "Import statements" : "Import a statement") :
                     state.source == .bank ? "Connect a bank" : state.source == .plaid ? "Connect through Plaid" : "Record a balance")
-                .font(.role(.title)).foregroundStyle(Color.text)
+                .font(PS.amount).foregroundStyle(PS.ink)
             Picker("Data source", selection: $state.source) {
                 Text("Statement").tag(DataSource.file)
                 Text("SimpleFIN").tag(DataSource.bank)
@@ -88,7 +88,7 @@ struct AddDataView: View {
             }
         }
         .padding(Space.x6).frame(width: 654)
-        .foregroundStyle(Color.text).tint(Color.text).background(Color.canvas)
+        .foregroundStyle(PS.ink).tint(PS.accent).background(PS.panel)
         .interactiveDismissDisabled(state.isBusy)
         .task(id: state.source) {
             if state.source == .manual, !personalReady { await state.openPersonal() }

@@ -8,6 +8,12 @@ How established finance apps show the same information, and what Stashed takes f
 fluently win over theory: change one only with evidence that the replacement reads better.
 Where the app still diverges is tracked in [docs/design/audit.md](docs/design/audit.md).
 
+## Every window
+
+Use the same cool canvas, paper panels, iris selection, type scale and spacing in Pulse, detailed tools, setup, settings and Ask. Lead with the purpose of the screen. Keep the next action close to the answer. Let headers wrap their controls below the title on smaller windows. Use native controls for forms and menus. Respect Increase Contrast and make disabled actions visibly different.
+
+Explain sharing in ordinary language. Show the reviewed question, recipient, context and local alternative before sending. Keep saved answers readable without exposing model instructions, serialized requests or diagnostic codes. Make a copy of the prepared details available only on explicit request. A saved failure describes a past attempt. Every waiting state needs a way out.
+
 ## Pulse and Ask
 
 Use [the Insights prototype](Design/Mockups/stashed-insights.html) as the visual reference for the primary sidebar, Pulse, Insights, Spending, Cash flow, Investments, Goals, Opportunities and Ask Stashed. These screens use the adaptive surfaces, typography, chart colors and illustrated cards in `App/DesignSystem/PulseStyle.swift`. Keep the detailed accounting tools available under More tools and preserve the Navigate menu shortcuts.

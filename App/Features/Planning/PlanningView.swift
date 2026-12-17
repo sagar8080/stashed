@@ -15,7 +15,8 @@ struct PlanningView: View {
             case .insights: InsightWorkspace(state: state) { editor = .goal($0) }
             default: EmptyView()
             }
-        }.foregroundStyle(Color.text)
+        }.foregroundStyle(PS.ink)
+            .onChange(of: state.currency) { editor = nil }
             .sheet(item: $editor) { PlanEditorView(state: state, editor: $0) }
     }
 }
@@ -29,8 +30,8 @@ func planningCards(_ state: AppState) -> [CardPreference] {
 }
 
 enum PlanningType {
-    static let number = Font.role(.figureLead)
-    static let title = Font.role(.title)
+    static let number = PS.title.monospacedDigit()
+    static let title = PS.heading
 }
 
 struct PlanningRule: View {
@@ -42,7 +43,7 @@ struct PlanningHeading<Trailing: View>: View {
     @ViewBuilder var trailing: () -> Trailing
     var body: some View {
         HStack {
-            Text(title).font(.role(.heading)).foregroundStyle(Color.text).accessibilityAddTraits(.isHeader)
+            Text(title).font(PS.heading).foregroundStyle(PS.ink).accessibilityAddTraits(.isHeader)
             Spacer(minLength: Space.x3)
             trailing()
         }

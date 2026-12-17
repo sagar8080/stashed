@@ -1,25 +1,30 @@
 import SwiftUI
 
 enum PulseStyle {
-    static func color(_ light: Int, _ dark: Int? = nil) -> Color {
+    static func color(_ light: Int, _ dark: Int? = nil, contrast: ColorRole? = nil) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
-            let rgb = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark ?? light : light
+            let mode = Appearance(appearance)
+            if mode.isHighContrast, let contrast {
+                let (r, g, b) = Palette.value(contrast, mode).sRGB
+                return NSColor(srgbRed: r, green: g, blue: b, alpha: 1)
+            }
+            let rgb = mode.isDark ? dark ?? light : light
             return NSColor(srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat(rgb >> 8 & 255) / 255,
                            blue: CGFloat(rgb & 255) / 255, alpha: 1)
         })
     }
-    static let canvas = color(0xf4f5fa, 0x0f111d)
-    static let sidebar = color(0xfdfdff, 0x151722)
-    static let panel = color(0xffffff, 0x1c1f2e)
-    static let ink = color(0x161827, 0xf7f7fb)
-    static let secondary = color(0x65697e, 0xb3b6ca)
-    static let soft = color(0xf3f4f9, 0x272a3d)
-    static let tint = color(0xeeecff, 0x303053)
-    static let rule = color(0xe5e6f0, 0x383c53)
-    static let accent = color(0x5849d3, 0xb7adff)
-    static let iris = color(0x6658ed, 0xa697ff)
-    static let gain = color(0x087958, 0x65d9ac)
-    static let loss = color(0xa84c25, 0xffbc96)
+    static let canvas = color(0xf4f5fa, 0x0f111d, contrast: .canvas)
+    static let sidebar = color(0xfdfdff, 0x151722, contrast: .canvas)
+    static let panel = color(0xffffff, 0x1c1f2e, contrast: .canvas)
+    static let ink = color(0x161827, 0xf7f7fb, contrast: .text)
+    static let secondary = color(0x5c6075, 0xb3b6ca, contrast: .textSecondary)
+    static let soft = color(0xf3f4f9, 0x272a3d, contrast: .well)
+    static let tint = color(0xeeecff, 0x303053, contrast: .accentWash)
+    static let rule = color(0xe5e6f0, 0x383c53, contrast: .ruleStrong)
+    static let accent = color(0x5849d3, 0xb7adff, contrast: .accent)
+    static let iris = color(0x6658ed, 0xa697ff, contrast: .accent)
+    static let gain = color(0x066f50, 0x65d9ac, contrast: .gain)
+    static let loss = color(0xa84c25, 0xffbc96, contrast: .loss)
     static let sea = color(0x1baf86, 0x47cba3)
     static let peach = color(0xfb936d, 0xffab88)
     static let slate = color(0x929acc, 0xa3a7c7)
@@ -48,6 +53,11 @@ extension View {
             .background(fill, in: RoundedRectangle(cornerRadius: PS.radius))
             .overlay(RoundedRectangle(cornerRadius: PS.radius).stroke(PS.ink.opacity(0.045)))
     }
+    /// A full-width surface for forms and reports. Preserve intrinsic height in scroll views.
+    func reportSurface() -> some View {
+        padding(PS.gap).frame(maxWidth: .infinity, alignment: .leading)
+            .background(PS.panel, in: RoundedRectangle(cornerRadius: PS.radius))
+    }
     func pulseTile(_ fill: Color = PS.soft) -> some View {
         padding(16).frame(maxWidth: .infinity, alignment: .leading)
             .background(fill, in: RoundedRectangle(cornerRadius: 16))
@@ -61,17 +71,19 @@ extension View {
     }
 }
 struct PulseAction: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
     var primary = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(PS.strong).lineLimit(1).padding(.horizontal, 17).frame(height: 39)
             .foregroundStyle(primary ? PS.bright : PS.accent)
             .background(primary ? AnyShapeStyle(PS.spark) : AnyShapeStyle(PS.tint), in: Capsule())
-            .opacity(configuration.isPressed ? 0.7 : 1)
+            .opacity(enabled ? (configuration.isPressed ? 0.7 : 1) : 0.48)
     }
 }
 struct PulseTabs: View {
     let labels: [String]
     @Binding var value: Int
+    var identifier: ((Int) -> String)? = nil
     var body: some View {
         HStack(spacing: 2) {
             ForEach(labels.indices,id: \.self) { i in
@@ -81,6 +93,7 @@ struct PulseTabs: View {
                         .foregroundStyle(i == value ? PS.ink : PS.secondary)
                         .background(i == value ? PS.panel : .clear, in: RoundedRectangle(cornerRadius: 13))
                 }.buttonStyle(.row(radius: 13)).accessibilityAddTraits(i == value ? .isSelected : [])
+                    .accessibilityIdentifier(identifier?(i) ?? labels[i])
             }
         }.padding(4).background(PS.soft, in: RoundedRectangle(cornerRadius: 17))
     }
@@ -144,5 +157,19 @@ struct PulsePair<A: View,B: View>: View {
         } else {
             VStack(spacing: PS.gap) { leading(); trailing() }
         }
+    }
+}
+
+/// Keep the audit trail accessible without displaying internal messages in the conversation.
+struct SharingDetails: View {
+    let content: String
+    var body: some View {
+        Button {
+            SensitivePasteboard.copy(content)
+        } label: {
+            Label("Copy sharing details", systemImage: "doc.on.doc").font(PS.small)
+        }
+        .buttonStyle(.pressable).foregroundStyle(PS.accent)
+        .help("Copies the prepared message to the clipboard for one minute. It can contain personal information.")
     }
 }

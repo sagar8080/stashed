@@ -90,6 +90,10 @@ import SwiftUI
             .netWorth, .savings, .cards, .shopping, .workbook, .insights, .today, .overview, .transactions,
             .netWorth, .history, .overview
         ]
+        guard Set(destinations) == Set(Destination.allCases) else {
+            print("Missing a navigation destination")
+            throw CancellationError()
+        }
         var gaps = [Int](), delays = [Int]()
         for (index, destination) in destinations.enumerated() {
             let start = ContinuousClock.now
@@ -108,6 +112,23 @@ import SwiftUI
             gaps.append(ms)
             print("\(destination.rawValue) longest gap \(ms) ms")
         }
+        // Test actual layout in a second pass without contaminating the heartbeat measurements.
+        // Hold a fixed outer size and fail when a new page forces the window offscreen.
+        let compact = NSSize(width: 830, height: 580)
+        window.setContentSize(compact)
+        window.appearance = NSAppearance(named: .darkAqua)
+        for route in Destination.allCases {
+            state.destination = route
+            try await Task.sleep(for: .milliseconds(450))
+            guard let view = window.contentView else { throw CancellationError() }
+            view.layoutSubtreeIfNeeded()
+            guard abs(view.bounds.width - compact.width) <= 2,
+                  abs(view.bounds.height - compact.height) <= 2 else {
+                print("Window overflow in " + route.navigationTitle)
+                throw CancellationError()
+            }
+        }
+        print("Compact layouts passed for \(Destination.allCases.count) destinations")
         print("Main actor heartbeat p95 \(delays.sorted()[delays.count * 95 / 100]) ms")
         print("Median \(gaps.sorted()[gaps.count / 2]) ms, maximum \(gaps.max() ?? 0) ms")
     }

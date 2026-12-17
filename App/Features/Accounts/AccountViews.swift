@@ -72,8 +72,8 @@ struct AccountsView: View {
             report = value
             loaded = query
         }
-        .onChange(of: state.currency) { expanded = nil; scope = .all }
-        .onChange(of: state.isSample) { expanded = nil; scope = .all }
+        .onChange(of: state.currency) { expanded = nil; scope = .all; merge = nil }
+        .onChange(of: state.isSample) { expanded = nil; scope = .all; merge = nil }
     }
 
     @ViewBuilder private func content(_ report: AccountSummary) -> some View {
@@ -81,7 +81,7 @@ struct AccountsView: View {
         let groups = Dictionary(grouping: accounts.filter(scope.includes)) { $0.institution }
         VStack(alignment: .leading, spacing: Space.x5) {
             if !accounts.isEmpty {
-                BalanceHeadline(position: report.position, currency: state.currency, title: "Net balance")
+                BalanceHeadline(position: report.position, currency: state.currency, title: "Net worth")
                 BalanceComposition(position: report.position, currency: state.currency) { account in
                     scope = .all
                     expanded = expanded == account.id ? nil : account.id
@@ -215,7 +215,7 @@ struct AccountsView: View {
     }
 
     @ViewBuilder private func actions(_ account: FinancialAccount, latest: Date) -> some View {
-        LedgerLink(title: "Open " + latest.formatted(.dateTime.month(.wide).year()) + " in the ledger") {
+        LedgerLink(title: "Open " + latest.formatted(.dateTime.month(.wide).year()) + " in Transactions") {
             state.openLedger(accountID: account.id, month: latest)
         }.accessibilityIdentifier("account-open-ledger")
         Button("Import statement") { state.addStatement(forAccountID: account.id) }

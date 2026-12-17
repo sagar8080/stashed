@@ -200,7 +200,7 @@ struct BudgetWorkspace: View {
                         HStack {
                             PlanAction(text: "Edit limit", icon: "pencil", id: "budget-edit") { edit(picked.limit) }
                             if !picked.activity.rows.isEmpty {
-                                PlanAction(text: "Ledger", icon: Destination.transactions.symbol, id: "budget-ledger") {
+                                PlanAction(text: "Transactions", icon: Destination.transactions.symbol, id: "budget-ledger") {
                                     state.openLedger(month: state.selectionDate, budget: picked.limit.category)
                                 }
                             }

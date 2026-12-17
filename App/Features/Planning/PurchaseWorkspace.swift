@@ -34,7 +34,7 @@ struct PurchaseWorkspace: View {
                     }
                     Caption("Purchase amount in " + state.currency)
                     TextField("0.00", text: $state.purchaseAmount)
-                        .textFieldStyle(.plain).font(PlanningType.number).foregroundStyle(Color.text)
+                        .textFieldStyle(.plain).font(PlanningType.number).foregroundStyle(PS.ink)
                         .accessibilityLabel("Purchase amount in " + state.currency).accessibilityIdentifier("shop-amount")
                     PlanningRule()
                     Picker("Category", selection: $state.purchaseCategory) {
@@ -56,7 +56,7 @@ struct PurchaseWorkspace: View {
                             PlanningDatum(label: "Before purchase", value: planningAmount(limit.limit - spent, state.currency))
                         }
                     } else {
-                        Text("No category limit").font(PlanningType.title).foregroundStyle(Color.text)
+                        Text("No category limit").font(PlanningType.title).foregroundStyle(PS.ink)
                         Text("Set a \(state.purchaseCategory.lowercased()) budget to see the effect of this purchase.").font(.role(.body))
                     }
                     PlanAction(text: "Open budgets", icon: Destination.budgets.symbol, id: "shop-budgets") {
@@ -127,6 +127,6 @@ private struct PurchaseTerms: View {
             PlanningDatum(label: "Annual fee", value: planningAmount(card.annualFee, state.currency))
             Text("The estimate applies the recorded cashback rate to this purchase and excludes the annual fee.")
                 .font(.role(.caption)).foregroundStyle(Color.textSecondary)
-        }.padding(Space.x6).frame(width: 360).background(Color.canvas)
+        }.padding(Space.x6).frame(width: 360).background(PS.panel)
     }
 }

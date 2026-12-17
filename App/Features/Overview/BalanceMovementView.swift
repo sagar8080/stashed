@@ -344,7 +344,7 @@ private struct DailyBalanceInspector: View {
             }
             if !day.transactions.isEmpty {
                 Button { showLedger(day.date) } label: {
-                    Text("See day in ledger")
+                    Text("See transactions for this day")
                 }.buttonStyle(.row).font(.role(.body))
                     .foregroundStyle(Color.accent).padding(.top, Space.x1)
                     .accessibilityIdentifier("balance-show-entries")

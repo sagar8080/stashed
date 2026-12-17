@@ -27,45 +27,47 @@ struct RecurringView: View {
     @ViewBuilder private var schedule: some View {
         let payments = state.recurring(asOf: state.throughToday)
         let current = calendar.dateInterval(of: .month, for: state.reference)?.start ?? state.reference
-        let anchor = selectedMonth ?? payments.first?.nextDate ?? current
+        let anchor = selectedMonth ?? payments.map(\.nextDate).min() ?? current
         let month = calendar.dateInterval(of: .month, for: max(current, anchor))?.start ?? current
         VStack(alignment: .leading, spacing: Space.x5) {
             ScreenHeader(Destination.recurring.rawValue, subtitle: Destination.recurring.subtitle) {
                 if !payments.isEmpty {
                     let months = (0...12).reversed().compactMap { calendar.date(byAdding: .month, value: $0, to: current) }
-                    MonthStepper(month: Binding(get: { month }, set: { selectedMonth = $0 }), months: months, latest: .distantFuture)
+                    MonthStepper(month: Binding(get: { month }, set: { selectedMonth = $0 }), months: months, latest: months.first ?? current)
                 }
             }
-            if !payments.isEmpty, let interval = calendar.dateInterval(of: .month, for: month) {
-                let charges = occurrences(payments, interval: interval)
-                let estimated = charges.reduce(Decimal.zero) { $0 + $1.payment.amount }
-                HStack(alignment: .bottom, spacing: Space.x10) {
-                    // In the month under way only what is still to come is counted; what was already charged is in the ledger.
-                    Figure(label: (month == current ? "Still expected in " : "Expected in ") + month.formatted(.dateTime.month(.wide)),
-                           value: "~" + money(estimated, state.currency))
-                    Figure(label: month == current ? "Payments to come" : "Expected payments", value: String(charges.count))
-                    Figure(label: "Detected schedules", value: String(payments.count))
-                    Spacer(minLength: 0)
-                }.padding(.vertical, Space.x1)
-                commitments(charges, total: estimated)
-                Rule()
-                paymentCalendar(month: month, charges: charges)
-                agenda(charges)
-            } else {
-                EmptyMessage(symbol: "calendar.badge.clock", title: "No recurring payments detected",
-                             detail: "Stashed looks for charges from the same merchant on one account that repeat on a consistent schedule.")
-                LedgerLink(title: "View this month’s transactions") { state.openLedger(month: state.reference) }
-            }
-            let hidden = state.setAsideRecurringCount
-            if hidden > 0 {
-                HStack(spacing: Space.x2) {
-                    Text("\(AppState.count(hidden, "schedule")) you set aside in Review \(hidden == 1 ? "is" : "are") hidden.")
-                        .font(.role(.caption)).foregroundStyle(Color.textSecondary)
-                    Button("Show Again") { state.restoreSetAsideRecurring() }.buttonStyle(.pressable).font(.role(.caption))
-                        .foregroundStyle(Color.accent).accessibilityIdentifier("recurring-restore")
+            VStack(alignment: .leading, spacing: PS.gap) {
+                if !payments.isEmpty, let interval = calendar.dateInterval(of: .month, for: month) {
+                    let charges = occurrences(payments, interval: interval)
+                    let estimated = charges.reduce(Decimal.zero) { $0 + $1.payment.amount }
+                    HStack(alignment: .bottom, spacing: Space.x10) {
+                        // In the month under way only what is still to come is counted; what was already charged is in the ledger.
+                        Figure(label: (month == current ? "Still expected in " : "Expected in ") + month.formatted(.dateTime.month(.wide)),
+                               value: "~" + money(estimated, state.currency))
+                        Figure(label: month == current ? "Payments to come" : "Expected payments", value: String(charges.count))
+                        Figure(label: "Detected schedules", value: String(payments.count))
+                        Spacer(minLength: 0)
+                    }.padding(.vertical, Space.x1)
+                    commitments(charges, total: estimated)
+                    Rule()
+                    paymentCalendar(month: month, charges: charges)
+                    agenda(charges)
+                } else {
+                    EmptyMessage(symbol: "calendar.badge.clock", title: "No recurring payments detected",
+                                 detail: "Stashed looks for charges from the same merchant on one account that repeat on a consistent schedule.")
+                    LedgerLink(title: "View this month’s transactions") { state.openLedger(month: state.reference) }
                 }
-            }
-        }.foregroundStyle(Color.text)
+                let hidden = state.setAsideRecurringCount
+                if hidden > 0 {
+                    HStack(spacing: Space.x2) {
+                        Text("\(AppState.count(hidden, "schedule")) you set aside in Review \(hidden == 1 ? "is" : "are") hidden.")
+                            .font(.role(.caption)).foregroundStyle(Color.textSecondary)
+                        Button("Show Again") { state.restoreSetAsideRecurring() }.buttonStyle(.pressable).font(.role(.caption))
+                            .foregroundStyle(Color.accent).accessibilityIdentifier("recurring-restore")
+                    }
+                }
+            }.reportSurface()
+        }.foregroundStyle(PS.ink)
         .onChange(of: month) { selectedDay = nil; evidenceID = nil }
     }
 
@@ -91,7 +93,7 @@ struct RecurringView: View {
                     Meter(fraction: amountValue(total / income), tint: .accent)
                 }
                 ShareBar(segments: byCategory.map { ShareSegment(name: $0.name, amount: $0.amount, color: .category($0.name)) },
-                         currency: state.currency, columns: min(3, byCategory.count))
+                         currency: state.currency, columns: min(2, byCategory.count))
             }.accessibilityIdentifier("recurring-commitments")
         }
     }
@@ -205,7 +207,7 @@ struct RecurringView: View {
                 }.buttonStyle(.row).font(.role(.body)).accessibilityIdentifier("recurring-evidence-" + row.id)
             }
             if let latest = rows.first {
-                LedgerLink(title: "Open merchant ledger") {
+                LedgerLink(title: "View merchant transactions") {
                     state.openLedger(accountID: payment.accountID, merchant: payment.merchant, month: latest.date)
                 }.accessibilityIdentifier("recurring-open-ledger")
             }

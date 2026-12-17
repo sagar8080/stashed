@@ -78,23 +78,25 @@ struct StashedApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("Add Financial Data…") { openWindow(id: "workspace"); state.add() }.keyboardShortcut("n")
+                    .disabled(state.workspaceHidden || state.showingAddData || state.isBusy || !state.isReady)
                 Button("Import Statement…") { openWindow(id: "workspace"); state.add(.file) }.keyboardShortcut("i")
+                    .disabled(state.workspaceHidden || state.showingAddData || state.isBusy || !state.isReady)
                 Button("Synchronize Accounts") { Task { await state.synchronize() } }
-                    .keyboardShortcut("r").disabled(!state.canSync || state.isBusy)
+                    .keyboardShortcut("r").disabled(state.workspaceHidden || !state.canSync || state.isBusy)
             }
             CommandMenu("Workspace") {
                 Button("Ask Stashed…") { openWindow(id: "workspace"); state.ask() }
                     .keyboardShortcut("k", modifiers: .command)
-                    .disabled(!state.isReady || state.isLocked || state.snapshot.accounts.isEmpty)
+                    .disabled(state.workspaceHidden || !state.isReady || state.isLocked || state.snapshot.accounts.isEmpty)
                 Divider()
                 Button("Lock Personal Workspace") { state.lock() }
                     .keyboardShortcut("l", modifiers: [.command, .shift])
                     .disabled(state.isSample || state.isLocked)
                 Divider()
-                Button("Back Up Ledger…") { BackupPanel.export(state) }
-                    .disabled(!state.personalReady || state.isBusy)
+                Button("Back Up Workspace…") { BackupPanel.export(state) }
+                    .disabled(state.workspaceHidden || !state.personalReady || state.isBusy)
                 Button("Restore from Backup…") { openWindow(id: "workspace"); state.showingRestore = true }
-                    .disabled(state.isBusy)
+                    .disabled(state.workspaceHidden || state.isBusy)
             }
             CommandMenu("Navigate") {
                 ForEach(Destination.primary) { destination in
@@ -109,7 +111,7 @@ struct StashedApp: App {
                 ForEach(Area.allCases.filter { $0.destinations.count > 1 }) { area in
                     Menu(area.rawValue) {
                         ForEach(area.destinations) { item in
-                            Button(item.rawValue) { openWindow(id: "workspace"); state.destination = item }
+                            Button(item.navigationTitle) { openWindow(id: "workspace"); state.destination = item }
                         }
                     }
                 }
@@ -118,7 +120,7 @@ struct StashedApp: App {
         Settings { SettingsView(state: state) }
         MenuBarExtra("Stashed", systemImage: "square.3.layers.3d", isInserted: $menuBarEnabled) {
             Text(state.isSample ? "Stashed sample workspace" : "Stashed personal workspace")
-            if state.personalReady && state.preferences.showMenuBalance == true {
+            if state.mayShowMenuBalance {
                 Text("Net worth  \(state.currentWorth.map { money($0, state.currency) } ?? "—")")
             } else if state.isLocked { Text("Workspace locked") }
             Divider()
@@ -130,7 +132,7 @@ struct StashedApp: App {
                 Button("Lock workspace") { state.lock() }
             }
             Button("Synchronize Accounts") { Task { await state.synchronize() } }
-                .disabled(!state.canSync || state.isBusy)
+                .disabled(state.workspaceHidden || !state.canSync || state.isBusy)
             SettingsLink { Text("Settings…") }
             Divider()
             Button("Quit Stashed") { NSApp.terminate(nil) }

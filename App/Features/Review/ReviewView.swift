@@ -19,7 +19,9 @@ struct ReviewView: View {
             if state.reviewIsPrepared { review }
             else { ProgressView("Checking transactions").frame(maxWidth: .infinity).padding(Space.x6) }
         }
-        .onChange(of: state.isSample) { lastAction = nil; selectedID = nil }
+        .onChange(of: state.isSample) { lastAction = nil; selectedID = nil; pendingCloud = nil }
+        .onChange(of: state.currency) { lastAction = nil; selectedID = nil; pendingCloud = nil }
+        .onChange(of: state.ledgerRevision) { pendingCloud = nil }
         .onChange(of: state.overlay.privateMerchants) { lastAction = nil; selectedID = nil; pendingCloud = nil }
         .onChange(of: selectedID) { showAllRows = false }
         .sheet(item: $pendingCloud) { pending in CloudSendSheet(state: state, pending: pending) }
@@ -34,7 +36,7 @@ struct ReviewView: View {
             if let lastAction { undoBar(lastAction) }
             if groups.isEmpty && transfers.isEmpty && problems.isEmpty && recurring.isEmpty {
                 EmptyMessage(symbol: "checkmark.circle", title: "Nothing to review",
-                             detail: "Every transaction has a category, every likely transfer is settled and nothing looks unusual. When an import brings something Stashed can’t place, it appears here.")
+                             detail: "You’re caught up. We’ll flag new transactions here when we need your help.")
             }
             if !problems.isEmpty { problemSection(problems) }
             if !groups.isEmpty { uncategorized(groups) }
@@ -202,7 +204,7 @@ struct ReviewView: View {
         switch guess.basis {
         case .model(let engine): engine.isCloud ? "A suggestion from \(engine.name). Check it before you accept." :
             "A suggestion from \(engine.name), on this Mac. Check it before you accept."
-        case .sameMerchant, .similarMerchants: "Learned on this Mac from your ledger."
+        case .sameMerchant, .similarMerchants: "Based on your past transactions."
         }
     }
 

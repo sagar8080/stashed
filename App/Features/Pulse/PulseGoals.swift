@@ -10,8 +10,12 @@ extension PulseContent {
         guard let months, let date = Calendar.current.date(byAdding:.month,value:months,to:report.now.id) else { return "Open-ended" }
         return months == 0 ? "Reached" : date.formatted(.dateTime.month(.abbreviated).year())
     }
-    private var postcard: some View {
-        Image("PulseJourney").resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius:18))
+    @ViewBuilder private var postcard: some View {
+        if NSImage(named: "PulseJourney") != nil {
+            Color.clear.frame(height: 150)
+                .overlay { Image("PulseJourney").resizable().scaledToFill() }
+                .clipShape(RoundedRectangle(cornerRadius:18)).accessibilityHidden(true)
+        }
     }
     private func goalPicker(_ goal: SavingsPlan) -> some View {
         Picker("Goal",selection:Binding(get:{goal.id},set:{session.goalID=$0})) {
@@ -35,7 +39,6 @@ extension PulseContent {
         if let goal=selectedGoal {
             PulsePair(width:mainWidth) {
                 VStack(alignment:.leading,spacing:Space.x5) {
-                    postcard
                     HStack {
                         Text(goal.name).font(PS.title)
                         Spacer()
@@ -43,6 +46,7 @@ extension PulseContent {
                     }
                     Text(value(goal.saved)+" of "+value(goal.target)).pulseMetric(PS.amount)
                     PulseBar(fraction:goal.target>0 ? amountValue(goal.saved/goal.target) : 0)
+                    postcard
                     PulseHeading("Next five months") { show(.opportunities) }
                     HStack { PulseLegend("Current plan",PS.slate); PulseLegend("With changes",PS.iris) }
                     Chart(1...5,id:\.self) { i in
@@ -67,7 +71,7 @@ extension PulseContent {
                         Button("Manage goals and contributions") { show(.savings) }.buttonStyle(PulseAction())
                     }.pulseCard()
                     VStack(alignment:.leading,spacing:Space.x5) {
-                        Label(goal.name,systemImage:"airplane").foregroundStyle(PS.accent)
+                        Label(goal.name,systemImage:"target").foregroundStyle(PS.accent)
                         goalDates(goal)
                         Button("Compare with investing") { session.choice=1; show(.opportunities) }.buttonStyle(PulseAction(primary:true))
                     }.pulseCard()
@@ -75,10 +79,10 @@ extension PulseContent {
             }
         } else {
             VStack(alignment:.leading,spacing:Space.x5) {
-                postcard.frame(maxHeight:300)
                 Text("What are you saving for?").font(PS.title)
                 PulseNote("Add a goal in \(cur) to see your timeline and compare monthly contributions.")
                 Button("Manage goals") { show(.savings) }.buttonStyle(PulseAction(primary:true))
+                postcard
             }.pulseCard()
         }
     }

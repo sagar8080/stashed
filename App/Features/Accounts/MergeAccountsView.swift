@@ -101,6 +101,6 @@ private struct MergeAccountSheet: View {
                     }
                 }.disabled(working || state.isBusy || state.isLocked).accessibilityIdentifier("merge-confirm")
             }
-        }.padding(Space.x5).frame(width: 460).background(Color.canvas).foregroundStyle(Color.text)
+        }.padding(Space.x5).frame(width: 460).background(PS.panel).foregroundStyle(PS.ink)
     }
 }

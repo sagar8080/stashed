@@ -110,7 +110,7 @@ final class ModelLibrary {
         let files = model.files.compactMap { file in model.downloadURL(for: file).map { (file, $0) } }
         guard files.count == model.files.count else { return }
         start(model.id) { library in
-            try await library.fetch(model.id, files: files.map { file, url in
+            _ = try await library.fetch(model.id, files: files.map { file, url in
                 Pending(name: file.name, size: file.size, sha256: file.sha256, origin: .web(url))
             })
             library.finish(model)

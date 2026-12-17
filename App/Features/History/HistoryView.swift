@@ -68,8 +68,8 @@ struct HistoryView: View {
                     report(current, through: end ?? newest)
                 } else {
                     EmptyMessage(symbol: "calendar", title: "No dated records for this selection",
-                                 detail: "Import account balances or posted transactions in " + query.currency + ".")
-                    Button("Import a statement") { state.add(.file) }.frame(maxWidth: .infinity)
+                                 detail: "Add an account or check your bank activity in " + query.currency + ".")
+                    Button("Add data") { state.add() }.buttonStyle(PulseAction(primary: true)).frame(maxWidth: .infinity)
                 }
             } else {
                 ProgressView("Reading history").controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, Space.x12)
@@ -262,7 +262,7 @@ struct HistoryView: View {
             }
             Spacer(minLength: 0)
             if month.postedCount > 0 {
-                Button(category == nil ? "Open month in ledger" : "Open category in ledger") {
+                Button(category == nil ? "View transactions" : "View category transactions") {
                     state.openLedger(accountID: account, category: category, month: month.date, flow: category == nil ? nil : .spending)
                 }
                 .buttonStyle(.pressable).foregroundStyle(Color.accent).accessibilityIdentifier("history-ledger")
@@ -320,7 +320,7 @@ struct HistoryView: View {
         Picker("Accounts", selection: $accountID) {
             Text("All \(state.currency) accounts").tag("")
             ForEach(accounts) { Text($0.name).tag($0.id) }
-        }.labelsHidden().fixedSize().accessibilityIdentifier("history-account")
+        }.labelsHidden().frame(maxWidth: 280, alignment: .leading).accessibilityIdentifier("history-account")
     }
 
     private var rangePicker: some View {

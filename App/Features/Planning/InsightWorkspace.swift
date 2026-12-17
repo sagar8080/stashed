@@ -25,7 +25,7 @@ struct InsightWorkspace: View {
             }
             PlanningRule()
             if !ready {
-                ProgressView("Evaluating posted activity").controlSize(.small)
+                ProgressView("Checking for changes").controlSize(.small)
             } else if let insight = insights.first(where: { $0.id == selected }) ?? insights.first {
                 HStack(alignment: .top, spacing: Space.x5) {
                     VStack(alignment: .leading, spacing: 0) {
@@ -70,7 +70,7 @@ struct InsightWorkspace: View {
                 }
             } else {
                 Text("No findings for this period").font(PlanningType.title).foregroundStyle(Color.text)
-                Text("Recurring bills, spending changes, recorded reward programs and active savings goals are evaluated against this workspace’s records.")
+                Text("Try another month to compare bills, rewards and progress toward your goals.")
                     .foregroundStyle(Color.textSecondary)
             }
             SpendingPatternsSection(state: state)

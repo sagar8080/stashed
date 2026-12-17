@@ -80,11 +80,11 @@ struct TodayView: View {
                     firstAccount
                 } else if let report {
                     LedgerHealthView(state: state)
-                    lead(report)
+                    lead(report).reportSurface()
                     if !report.budgets.isEmpty { budgetStrip(report.budgets) }
-                    lists(report)
+                    lists(report).reportSurface()
                     TodayInsights(state: state, events: report.base?.events, wide: wide)
-                    recent(report)
+                    recent(report).reportSurface()
                 } else {
                     ProgressView("Working out today").frame(maxWidth: .infinity).padding(Space.x12)
                 }
@@ -422,7 +422,7 @@ struct TodayView: View {
     private var trialForm: some View {
         VStack(alignment: .leading, spacing: Space.x3) {
             Text("Try a purchase").font(.role(.bodyStrong))
-            Text("See where the balance would go if you spent this today. Nothing in your ledger changes.")
+            Text("See where the balance would go if you spent this today. This preview won’t change your records.")
                 .font(.role(.body)).foregroundStyle(.textSecondary).fixedSize(horizontal: false, vertical: true)
             TextField("Amount (\(currency))", text: $trialText).textFieldStyle(.roundedBorder).accessibilityIdentifier("today-try-amount")
                 .onSubmit(saveTrial)

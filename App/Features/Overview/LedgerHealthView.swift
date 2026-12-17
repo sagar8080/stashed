@@ -37,7 +37,7 @@ struct LedgerHealthView: View {
                 Button("Hide " + AppState.count(health.possibleDuplicates, "transaction")) { state.hideLikelyDuplicates() }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Each pair has the same amount within three days and descriptions that share a word. Hidden transactions leave every total but stay in the ledger, and Activity can show them again.")
+                Text("Each pair has the same amount within three days and descriptions that share a word. Hidden transactions stay out of totals. You can restore them in Transactions.")
             }
         }
     }

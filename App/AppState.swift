@@ -144,6 +144,11 @@ final class AppState {
     private(set) var isSample = false
     #endif
     private(set) var isBusy = false
+    // A presentation preference for screen sharing. Only lock() closes the store.
+    var workspaceHidden = false
+    var mayShowMenuBalance: Bool {
+        personalReady && !workspaceHidden && preferences.showMenuBalance == true
+    }
     var isLocked = false
     var isReady = false
     var hasConnection = false
@@ -741,6 +746,10 @@ final class AppState {
     }
 
     private func clearWorkspaceDetails() {
+        workspaceHidden = false
+        pulseQuestion = nil
+        insightRequest = nil
+        budgetRequest = nil
         unlockedAuthentication?.context.invalidate()
         unlockedAuthentication = nil
         lockMinutes = 5

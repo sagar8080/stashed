@@ -38,14 +38,19 @@ extension PulseContent {
                 PulseTabs(labels:["3M","6M","1Y","All"],value:$ui.worthRange)
             }
             Text(end.map { money($0,cur,cents:true) } ?? "—").pulseMetric(PS.large)
-            if let end, let first, history.compactMap(\.displayBalance).count > 1 {
+            let available = history.compactMap(\.displayBalance).count
+            if let end, let first, available > 1 {
                 let change = end-first
                 HStack {
                     Text(signedMoney(change,cur)).font(PS.strong).foregroundStyle(change>=0 ? PS.gain : PS.loss)
                     if let start = history.first(where: { $0.displayBalance != nil }) {
-                        PulseNote("Since "+start.date.formatted(.dateTime.month(.abbreviated).year()))
+                        PulseNote((start.isEstimated ? "Since estimated balance in " : "Since ") + start.date.formatted(.dateTime.month(.abbreviated).year()))
                     }
                 }
+            } else if end == nil {
+                PulseNote("A current total needs a balance for every account in " + cur + ".")
+            }
+            if available > 1 {
                 Chart {
                     ForEach(history.indices,id:\.self) { i in
                         if let amount = history[i].displayBalance {
@@ -59,7 +64,13 @@ extension PulseContent {
                 }.chartYScale(domain:.automatic(includesZero:false)).frame(height:155)
             } else {
                 Spacer()
-                PulseNote(end == nil ? "Current net worth needs a balance for each account in \(cur)." : "One balance available. History will grow as new balances arrive.")
+                if let last = history.last(where: { $0.displayBalance != nil }), let balance = last.displayBalance {
+                    if end == nil {
+                        PulseNote((last.isEstimated ? "Last estimate " : "Last balance ") + last.date.formatted(.dateTime.month(.wide).year()))
+                        Text(value(balance)).pulseMetric(PS.amount)
+                    }
+                    PulseNote("Your trend will appear after another monthly balance.")
+                }
                 Spacer()
             }
             HStack {
@@ -97,7 +108,7 @@ extension PulseContent {
             }.buttonStyle(.pressable).environment(\.colorScheme,.light)
             Spacer(minLength: Space.x10)
         }.padding(PS.inset).foregroundStyle(PS.bright).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-            .background { Image("PulseVista").resizable() }.clipShape(RoundedRectangle(cornerRadius:PS.radius))
+            .background { PS.night; Image("PulseVista").resizable().accessibilityHidden(true) }.clipShape(RoundedRectangle(cornerRadius:PS.radius))
     }
 
     private var miniSpend: some View {

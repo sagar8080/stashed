@@ -26,7 +26,7 @@ struct SectionHeader<Trailing: View>: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.x4) {
             VStack(alignment: .leading, spacing: Space.x1) {
-                Text(title).font(.role(.heading)).foregroundStyle(.text)
+                Text(title).font(PS.heading).foregroundStyle(PS.ink)
                     .accessibilityAddTraits(.isHeader)
                 if let detail {
                     Text(detail).font(.role(.body)).foregroundStyle(.textSecondary)
@@ -345,9 +345,9 @@ struct EmptyMessage: View {
     let detail: String
     var body: some View {
         VStack(spacing: Space.x2) {
-            Image(systemName: symbol).font(.role(.heading)).foregroundStyle(.textSecondary)
-            Text(title).font(.role(.bodyStrong)).foregroundStyle(.text)
-            Text(detail).font(.role(.body)).foregroundStyle(.textSecondary).multilineTextAlignment(.center)
+            Image(systemName: symbol).pulseSymbol().accessibilityHidden(true)
+            Text(title).font(PS.heading).foregroundStyle(PS.ink).multilineTextAlignment(.center)
+            Text(detail).font(PS.note).foregroundStyle(PS.secondary).multilineTextAlignment(.center)
                 .frame(maxWidth: 420)
         }
         .frame(maxWidth: .infinity).padding(.vertical, Space.x8)
@@ -360,8 +360,7 @@ struct EmptyMessage: View {
 struct Panel<Content: View>: View {
     @ViewBuilder var content: () -> Content
     var body: some View {
-        content().padding(Space.x5)
-            .background(.well, in: RoundedRectangle(cornerRadius: Radius.element))
+        content().pulseTile()
     }
 }
 
@@ -375,15 +374,23 @@ struct ScreenHeader<Trailing: View>: View {
         self.title = title; self.subtitle = subtitle; self.trailing = trailing
     }
 
-    var body: some View {
-        HStack(alignment: .center, spacing: Space.x3) {
-            VStack(alignment: .leading, spacing: Space.x1) {
-                Text(title).font(.role(.title)).foregroundStyle(.text).accessibilityAddTraits(.isHeader)
-                if let subtitle { Text(subtitle).font(.role(.body)).foregroundStyle(.textSecondary) }
-            }
-            Spacer(minLength: Space.x3)
-            trailing()
+    private var heading: some View {
+        VStack(alignment: .leading, spacing: Space.x1) {
+            Text(title).font(PS.title).foregroundStyle(PS.ink).accessibilityAddTraits(.isHeader)
+            if let subtitle { PulseNote(subtitle) }
         }
+    }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Space.x3) {
+                heading.fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: Space.x3)
+                trailing().fixedSize(horizontal: true, vertical: false)
+            }
+            VStack(alignment: .leading, spacing: Space.x3) { heading; trailing() }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

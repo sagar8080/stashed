@@ -51,7 +51,7 @@ struct PlanEditorView: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: Space.x5) {
-            Text(editor.title).font(PlanningType.title).foregroundStyle(Color.text)
+            Text(editor.title).font(PlanningType.title).foregroundStyle(PS.ink)
             Form {
                 switch editor {
                 case .budget:
@@ -67,7 +67,7 @@ struct PlanEditorView: View {
                     TextField("Base cashback (%)", text: $value).accessibilityIdentifier("plan-value")
                     categoryPicker
                     TextField("Category cashback (%)", text: $second).accessibilityIdentifier("plan-second")
-                    Picker("Ledger account", selection: $accountID) {
+                    Picker("Account", selection: $accountID) {
                         Text("Unlinked").tag("")
                         ForEach(state.snapshot.accounts.filter { $0.kind == .credit && $0.currency.uppercased() == state.currency }) { Text($0.name).tag($0.id) }
                     }.accessibilityIdentifier("plan-account")
@@ -82,7 +82,7 @@ struct PlanEditorView: View {
                 Button("Cancel") { dismiss() }.accessibilityIdentifier("plan-cancel").keyboardShortcut(.cancelAction)
                 Button("Save") { save() }.accessibilityIdentifier("plan-save").keyboardShortcut(.defaultAction).disabled(!valid)
             }
-        }.padding(Space.x6).frame(width: 440).background(Color.canvas).tint(Color.accent)
+        }.padding(Space.x6).frame(width: 440).background(PS.panel).tint(PS.accent)
         .onAppear { populate() }
         .confirmationDialog("Delete this item?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) { delete() }.accessibilityIdentifier("plan-confirm-delete")

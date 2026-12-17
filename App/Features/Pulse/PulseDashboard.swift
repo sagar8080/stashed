@@ -23,7 +23,6 @@ extension FinancialAccount {
 
 @Observable @MainActor
 final class PulseSession {
-    var masked: Bool
     var lens = 0
     var metric = 1
     var period = 5
@@ -43,7 +42,6 @@ final class PulseSession {
     var cursor: Int?
     var horizon: Int { [5,10,20,30][years] }
     var annual: Int { [-3,0,5,8][rate] }
-    init(masked: Bool = false) { self.masked = masked }
 }
 
 struct PulseDashboard: View {
@@ -65,7 +63,7 @@ struct PulseDashboard: View {
         switch state.destination {
         case .pulse: state.reference.formatted(.dateTime.weekday(.wide).month(.wide).day().year())
         case .charts: ["How is my spending changing?", "What changed since last month?", "When does my money move?", "How could my choices add up?"][lens]
-        case .spend, .flow: state.reference.formatted(.dateTime.month(.wide).year()) + " through day \(Calendar.current.component(.day, from: state.reference))"
+        case .spend, .flow: "Through " + state.reference.formatted(.dateTime.month(.wide).day().year())
         default: state.destination.subtitle
         }
     }
@@ -112,7 +110,7 @@ struct PulseDashboard: View {
     @ViewBuilder private var header: some View {
         @Bindable var ui = session
         let isChart = state.destination == .charts
-        let tabs = PulseTabs(labels: ["Momentum","Drivers","Timing","Scenarios"], value: $ui.lens)
+        let tabs = PulseTabs(labels: ["Trends","Changes","Calendar","What if"], value: $ui.lens)
         HStack(spacing: Space.x3) {
             VStack(alignment: .leading, spacing: Space.x1) {
                 Text(title).font(PS.title).accessibilityAddTraits(.isHeader)
@@ -125,13 +123,10 @@ struct PulseDashboard: View {
                     Label("Explore insights",systemImage: "chart.bar")
                 }.buttonStyle(.pressable).foregroundStyle(PS.secondary)
             }
-            Button { session.masked = true } label: {
-                Image(systemName: "eye").frame(width: 40,height: 40).background(PS.panel,in: Circle())
-            }.buttonStyle(.pressable).accessibilityLabel("Hide numbers")
             Button {
                 if isChart {
                     let index = session.period
-                    let period = result?.periods[index].label ?? "this month"
+                    let period = result.flatMap { $0.query == query ? $0.periods[index].id.formatted(.dateTime.month(.wide).year()) : nil } ?? "this month"
                     let metric = ["income","spending","net cash flow"][session.metric]
                     state.pulseQuestion = [
                         "How did my \(metric) in \(period) compare with the previous three months?",
@@ -157,9 +152,10 @@ struct PulseContent: View {
     @State private var flowKey: CashFlowBranch?
     var cur: String { report.currency }
     var lens: Int { session.lens }
-    func value(_ amount: Decimal) -> String { money(amount, cur) }
+    func value(_ amount: Decimal) -> String { money(amount, cur, cents: true) }
     func show(_ target: Destination, _ index: Int? = nil) {
         if let index { session.lens = index }
+        if target == .budgets { state.selectionDate = state.reference }
         state.destination = target
     }
     func rows(_ rows: [LedgerTransaction], _ label: String) {

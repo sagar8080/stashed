@@ -204,7 +204,7 @@ struct NetWorthView: View {
                 VStack(spacing: Space.x2) {
                     EmptyMessage(symbol: "chart.line.uptrend.xyaxis", title: "No balance reports yet",
                                  detail: "Add a balance or connect an account to see your net worth in \(query.currency).")
-                    Button("Add account") { state.add() }
+                    Button("Add account") { state.add() }.buttonStyle(PulseAction(primary: true))
                 }
             }
         }
@@ -253,7 +253,7 @@ private struct WorthExplorer: View {
                         state.openLedger(accountID: account.id, month: account.asOf)
                     }.accessibilityIdentifier("worth-composition")
                 } else {
-                    Caption("All reported accounts have zero balances.")
+                    Caption(current.total == nil ? "Some balances are still missing." : "All reported accounts have zero balances.")
                 }
                 DisclosureGroup(isExpanded: $details) {
                     breakdown(current)

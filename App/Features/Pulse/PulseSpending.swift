@@ -21,7 +21,7 @@ extension PulseContent {
                                     PulseNote(compareDates)
                                 }
                             } else { PulseNote("No income or spending recorded for this period.") }
-                            Button("Explore the drivers") { show(.charts,1) }.buttonStyle(.pressable).foregroundStyle(PS.accent)
+                            Button("See what changed") { show(.charts,1) }.buttonStyle(.pressable).foregroundStyle(PS.accent)
                         }
                     }
                 }.pulseCard()

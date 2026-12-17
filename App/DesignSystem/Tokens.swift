@@ -144,8 +144,8 @@ enum TypeRole: CaseIterable {
 
     var size: CGFloat {
         switch self {
-        case .caption: 11
-        case .body, .bodyStrong, .amount, .amountStrong: 13
+        case .caption: 12
+        case .body, .bodyStrong, .amount, .amountStrong: 14
         case .heading, .code: 16
         case .figure: 19
         case .title: 22
@@ -204,7 +204,7 @@ enum Radius {
 
 enum Metrics {
     /// The widest a screen's content grows. Wider windows add margin, not line length.
-    static let contentWidth: CGFloat = 1480
+    static let contentWidth: CGFloat = 1340
     /// Horizontal margin of a screen's content.
     static let screenInset: CGFloat = Space.x8
     /// Vertical gap between a screen's sections.

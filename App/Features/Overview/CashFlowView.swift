@@ -538,7 +538,7 @@ private struct RibbonInspector: View {
                     Text(isNet ? "See cash flow entries" : "See \(count.formatted()) " + (count == 1 ? "transaction" : "transactions"))
                         .font(.role(.body)).contentShape(Rectangle())
                 }.buttonStyle(.pressable).foregroundStyle(Color.accent)
-                    .accessibilityLabel("Show \(count) ledger entries for \(key.title)")
+                    .accessibilityLabel("Show \(count) transactions for \(key.title)")
                     .accessibilityIdentifier("flow-show-entries")
             }
         }
@@ -620,7 +620,7 @@ private struct RibbonInspector: View {
             Button { onShowEntries(key, item) } label: {
                 detailRow(item.name, item.amount)
             }.buttonStyle(.row)
-            .accessibilityHint("Show this merchant’s entries in the ledger")
+            .accessibilityHint("Show this merchant’s transactions")
             .accessibilityIdentifier("flow-merchant")
         }
     }

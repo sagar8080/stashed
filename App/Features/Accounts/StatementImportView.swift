@@ -343,7 +343,7 @@ private struct StatementFileReview: View {
                     }.disabled(state.isBusy || saving || state.statementBatch.automatic != nil)
                      .accessibilityIdentifier("import-skip-file")
                 } else {
-                    Label("Local, encrypted ledger", systemImage: "lock").font(.role(.caption)).foregroundStyle(Color.textSecondary)
+                    Label("Encrypted on this Mac", systemImage: "lock").font(.role(.caption)).foregroundStyle(Color.textSecondary)
                 }
                 Spacer()
                 if state.isBusy || saving || (parsed != nil && parsedKey != key) { ProgressView().controlSize(.small) }
@@ -516,7 +516,7 @@ private struct StatementFileReview: View {
             }
             VStack(alignment: .leading, spacing: Space.x2) {
                 Text("Which account is this statement for?").font(.role(.bodyStrong)).accessibilityIdentifier("import-account-heading")
-                Text("A file does not always say. The account and its type decide how amounts are read and which rows are already in your ledger.")
+                Text("A file does not always say. The account and its type decide how amounts are read and which rows are already in your records.")
                     .font(.role(.caption)).foregroundStyle(Color.textSecondary).fixedSize(horizontal: false, vertical: true)
                 ImportAccountFields(draft: editableDraft, available: accounts, manual: false, suffixes: state.overlay.accountSuffixes)
                 if let code = preview.detectedCurrency, code.caseInsensitiveCompare(currency) != .orderedSame {
@@ -540,8 +540,8 @@ private struct StatementFileReview: View {
                 if let overlap = overlap(preview) {
                     let already = overlap.known.count + overlap.repeats.count
                     Text(already == 0 ? "All \(overlap.new.count) transactions are new to this account."
-                         : overlap.new.isEmpty ? "All \(already) transactions are already in your ledger. Importing updates the balance only."
-                         : "\(already) of these are already in your ledger and \(overlap.new.count) are new. Only the new ones are added.")
+                         : overlap.new.isEmpty ? "All \(already) transactions are already in your records. Importing updates the balance only."
+                         : "\(already) of these are already in your records and \(overlap.new.count) are new. Only the new ones are added.")
                         .font(.role(.body)).accessibilityIdentifier("import-overlap")
                     if !overlap.repeats.isEmpty {
                         Text("\(overlap.repeats.count) matched a transaction from another file by amount and date, under a different description.")

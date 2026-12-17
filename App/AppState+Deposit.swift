@@ -103,12 +103,12 @@ extension AppState {
                 $0.accountID == account && !$0.isPending && days.contains($0.date) && $0.amount > 0 &&
                     (amount == nil || $0.amount == amount)
             }
-            if rows.count > 1 { return DepositEvidence(message: "Several credits match. Review this day in Activity.") }
+            if rows.count > 1 { return DepositEvidence(message: "Several credits match. Review this day in Transactions.") }
             if let row = rows.first {
                 let source = try store.mappedPlaidKeys(linkID: bank.source).contains(row.ledgerKey)
                 let prefix = source ? "Posted in Plaid. " : "Local posting without a matching bank source. "
                 if hidden.contains(where: { $0.ledgerKey == row.ledgerKey }) {
-                    return DepositEvidence(message: prefix + "Hidden from reports. Review hidden transactions in Activity.")
+                    return DepositEvidence(message: prefix + "Hidden from reports. Review hidden transactions in Transactions.")
                 }
                 let copies = presented.transactions.filter { $0.accountID == account && ($0.id == row.id || $0.splitParentID == row.id) }
                 guard let display = copies.first else { return DepositEvidence(message: prefix + "Excluded from reports. Review its classification.") }

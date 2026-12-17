@@ -17,7 +17,7 @@ struct CardWorkspace: View {
             if let card = cards.first(where: { $0.id == selection }) ?? cards.first {
                 Picker("Card", selection: Binding(get: { card.id }, set: { selection = $0 })) {
                     ForEach(cards) { Text($0.name).tag($0.id) }
-                }.fixedSize().accessibilityIdentifier("card-picker")
+                }.frame(maxWidth: 360, alignment: .leading).accessibilityIdentifier("card-picker")
                 let account = state.snapshot.accounts.first { $0.id == card.accountID }
                 let digits = currencyDigits(state.currency)
                 MonthlyReport(state: state, input: card) { analytics, month, through, program -> [RecordedReward] in
@@ -57,7 +57,7 @@ struct CardWorkspace: View {
                     if let account {
                         PlanningRule()
                         PlanningHeading(title: "Reward activity") {
-                            PlanAction(text: "Open ledger", icon: Destination.transactions.symbol, id: "card-ledger") {
+                            PlanAction(text: "View transactions", icon: Destination.transactions.symbol, id: "card-ledger") {
                                 state.openLedger(accountID: account.id, month: state.selectionDate)
                             }
                         }
@@ -85,7 +85,8 @@ struct CardWorkspace: View {
                     }
                 }
             } else {
-                Text("Add the base rate, bonus category and annual fee from a card’s reward terms. Link a credit account to compare the rules with actual purchases.").foregroundStyle(Color.textSecondary)
+                EmptyMessage(symbol: "creditcard", title: "How much could your card earn?",
+                             detail: "Add your rewards rate and annual fee. Link the card to see an estimate based on your purchases.")
             }
         }.onChange(of: cards.map(\.id)) { previous, current in
             if let added = current.first(where: { !previous.contains($0) }) { selection = added }

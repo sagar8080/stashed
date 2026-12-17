@@ -159,6 +159,31 @@ import Foundation
     try check(periods.count == 6 && periods.allSatisfy { $0.days == 16 }, "Pulse did not compare equal windows")
     try check(periods[2].value(1) == nil && periods[3].value(1) == nil, "Missing or transfer-only activity became zero")
     try check(periods[5].value(2) == (Decimal(48766) / 100) && periods[4].value(1) == -(Decimal(417) / 100), "Pulse included unrelated activity or lost a refund")
+    try check(PulseReport.rolling(periods, index: 5, metric: 1) == nil,
+              "A transfer-only month counted as zero spending in a comparison")
+    let matched = [periods[4], periods[5], periods[5]]
+    try check(PulseReport.rolling(matched, index: 2, metric: 1) == Decimal(2051) / 100 / 3,
+              "A net refund was dropped from the rolling average")
+    for rate in [-3, 0, 5, 8] {
+        let monthly = Decimal(5329) / 100
+        let path = PulseProjection.annualValues(monthly: monthly, years: 30, rate: rate)
+        try check(path.count == 31 && path[0] == 0 && [1, 5, 10, 20, 30].allSatisfy {
+            path[$0] == PulseProjection.value(monthly: monthly, months: $0 * 12, rate: rate)
+        }, "A chart point disagrees with the selected investment projection")
+    }
+    let excluded = FinancialAccount(id: "excluded", name: "Outside", institution: "", kind: .checking,
+                                    currency: "USD", balance: 990, asOf: end)
+    let scoped = LedgerAnalytics(snapshot: LedgerSnapshot(accounts: [accounts[0]], transactions: []),
+                                 currency: "USD", calendar: calendar)
+    let original = LedgerSnapshot(accounts: [accounts[0], excluded], transactions: [
+        row("hidden", day(12, 8), -Decimal(1025) / 100),
+        row("outside", day(12, 9), -850, currency: excluded.id)
+    ])
+    let history = PulseReport.history(scoped, original: original, through: end,
+                                      bankStart: ["USD": day(11, 1), excluded.id: day(11, 1)])
+    try check(history.count == 2 && history.first?.isEstimated == true &&
+              history.first?.displayBalance == Decimal(11025) / 100 && history.last?.netWorth == 100 &&
+              history.last?.spending == nil, "Excluded accounts or hidden activity distorted Pulse balances")
     let groups = PulseCategory.compare(periods[5].flow, periods[4].flow)
     try check(groups.count == 1 && groups[0].delta == (Decimal(1651) / 100) && groups[0].maxCut == (Decimal(1234) / 100),
               "Spending changes or adjustable limits do not reconcile")

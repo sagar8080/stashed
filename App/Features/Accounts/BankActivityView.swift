@@ -145,7 +145,7 @@ struct BankActivityView: View {
                             Text("Only bank history is requested. The date and amount stay on this Mac.")
                         }
                     } else {
-                        Button("Open Activity") {
+                        Button("View transactions") {
                             state.showingAddData = false
                             if let row = evidence.row { state.openLedger(transaction: row) }
                             else { state.openLedger(accountID: item.id, day: date) }
@@ -167,7 +167,7 @@ struct BankActivityView: View {
                     if local.mayVerify {
                         let outcome = try await state.compareHistory(bank.id, account: id, days: interval.start..<interval.end, amount: value)
                         if outcome == .review || outcome == .verified {
-                            evidence = DepositEvidence(message: outcome == .review ? "History incomplete or ambiguous. Review the account in Activity." : "Match found. Comparison mode left records unchanged.")
+                            evidence = DepositEvidence(message: outcome == .review ? "History incomplete or ambiguous. Review the account in Transactions." : "Match found. Comparison mode left records unchanged.")
                             return
                         }
                     }

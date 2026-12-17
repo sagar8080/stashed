@@ -135,6 +135,10 @@ struct Failure: Error, CustomStringConvertible {
         try check(FileManager.default.fileExists(atPath: vault.location.keyring.path), "Migration did not write the keyring")
         try check(state.preferences.showMenuBalance == nil, "An older ledger exposed the balance by default")
         try check(state.updatePreferences { $0.showMenuBalance = true }, "Could not opt in to the menu balance")
+        try check(state.mayShowMenuBalance, "An explicit menu balance opt-in was ignored")
+        state.workspaceHidden = true
+        try check(!state.mayShowMenuBalance, "Screen sharing exposed the menu balance")
+        state.workspaceHidden = false
         let savedPreferences = try LedgerStore(url: url, key: key).workspace()
         try check(savedPreferences.showMenuBalance == true, "Menu preference was not saved in the encrypted ledger")
         let started = Mutex(false)

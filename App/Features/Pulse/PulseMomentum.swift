@@ -48,6 +48,7 @@ struct PulseRing: View {
                 }.frame(width: size*0.63).position(x: middle.x, y: middle.y - (gauge ? size*0.105 : 0))
             }
         }.accessibilityElement(children: .combine)
+            .accessibilityValue(slices.map { $0.name + " " + $0.amount.formatted() }.joined(separator: ", "))
     }
 }
 
@@ -56,7 +57,7 @@ extension PulseContent {
         report.groups.first { $0.id == session.selected } ?? report.increases.first ?? report.groups.max { abs($0.delta) < abs($1.delta) }
     }
     func tone(_ name: String) -> Color {
-        PS.series(report.groups.firstIndex { $0.name == name } ?? 0)
+        Color.category(name)
     }
     var mix: [PulseSlice] {
         let positive = report.groups.filter { $0.amount > 0 }
@@ -103,8 +104,8 @@ extension PulseContent {
                 Text(current.value(metric).map(value) ?? "—").pulseMetric()
                 PulseNote("\(current.label) 1–\(current.days)")
                 if let prior, let v = current.value(metric) {
-                    Text(signedMoney(v-prior,cur) + " vs. prior 3 months").font(PS.small)
-                        .foregroundStyle((v > prior) == (metric == 1) ? PS.loss : PS.gain)
+                    Text(signedMoney(v-prior,cur) + " vs. 3-month average").font(PS.small)
+                        .foregroundStyle(v == prior ? PS.secondary : (v > prior) == (metric == 1) ? PS.loss : PS.gain)
                 }
             }
             HStack {
@@ -143,7 +144,7 @@ extension PulseContent {
             Spacer(minLength: 0)
             Divider()
             HStack {
-                PulseNote("Available postings in \(cur). Gaps have no recorded income or spending.")
+                PulseNote("Months without recorded income or spending appear as gaps.")
                 Spacer()
                 Button("See entries") { rows(current.flow.postings,current.label) }.disabled(current.flow.postings.isEmpty)
                     .buttonStyle(.pressable).foregroundStyle(PS.accent)
@@ -151,21 +152,27 @@ extension PulseContent {
         }.pulseCard()
     }
     var gauge: some View {
-        let budget = report.budget, used = report.used, left = budget-used
+        let budget = report.budget, used = report.used
         let hasBudget = budget > 0
         let income = report.now.flow.netIncome, spend = report.now.flow.netSpending
         let base = hasBudget ? budget : income
         let spent = hasBudget ? used : spend
-        let parts = [PulseSlice(name: "Spent", amount: max(0,spent), color: PS.iris),
+        let over = spent > base
+        let parts = [PulseSlice(name: "Spent", amount: max(0,spent), color: over ? PS.loss : PS.iris),
                      PulseSlice(name: "Remaining", amount: max(0,base-max(0,spent)), color: PS.sea)]
         return VStack(alignment: .leading, spacing: Space.x3) {
             PulseHeading(hasBudget ? "Monthly budget" : "Share of income") { show(.budgets) }
             if base > 0 && (hasBudget || report.now.observed) {
-                PulseRing(slices: parts, gauge: true, center: amountValue(spent/base).formatted(.percent.precision(.fractionLength(0))),caption: "spent")
-                    .frame(height: 182)
-                PulseLegend(hasBudget ? "Budgeted spending" : "Net spending",PS.iris,value(spent))
+                if spent < 0 {
+                    Text(value(-spent)).pulseMetric(PS.large).foregroundStyle(PS.gain)
+                    PulseNote("Refunds exceeded purchases by this amount.")
+                } else {
+                    PulseRing(slices: parts, gauge: true, center: amountValue(spent/base).formatted(.percent.precision(.fractionLength(0))), caption: "spent")
+                        .frame(height: 182)
+                }
+                PulseLegend(hasBudget ? "Budgeted spending" : "Net spending",over ? PS.loss : PS.iris,value(spent))
                 PulseLegend(hasBudget ? "Monthly limits" : "Net income",PS.slate,value(base))
-                PulseLegend(base >= spent ? "Remaining" : "Over",PS.sea,value(abs(hasBudget ? left : income - spend)))
+                PulseLegend(over ? "Over" : "Remaining",over ? PS.loss : PS.sea,value(abs(base - spent)))
                 Spacer()
                 Divider()
                 PulseNote(hasBudget ? "Includes only categories with limits." : "Set monthly limits in Budgets to track your plan.")
@@ -183,7 +190,7 @@ extension PulseContent {
         return VStack(alignment: .leading, spacing: Space.x3) {
             PulseHeading("Spending mix") { show(.spend) }
             if let first = items.first {
-                PulseNote("\(first.name) takes \(amountValue(first.amount/report.now.flow.spent).formatted(.percent.precision(.fractionLength(0)))) of positive category totals.")
+                PulseNote("\(first.name) takes \(amountValue(first.amount/report.now.flow.spent).formatted(.percent.precision(.fractionLength(0)))) of spending before excess refunds.")
                 GeometryReader { geo in
                     let frames = Self.frames(items, in: CGRect(origin: .zero,size: geo.size))
                     ForEach(items.indices,id: \.self) { i in

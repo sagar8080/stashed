@@ -22,7 +22,8 @@ extension PulseContent {
     func amounts(_ period: PulsePeriod, rent: Bool = false) -> [Decimal] {
         var result = [Decimal](repeating: 0,count: period.days)
         for row in purchases(period,rent:rent) {
-            result[Calendar.current.component(.day,from:row.date)-1] -= row.amount
+            let index = dayOf(row) - 1
+            if result.indices.contains(index) { result[index] -= row.amount }
         }
         return result
     }
@@ -119,10 +120,11 @@ extension PulseContent {
             HStack {
                 VStack(alignment:.leading) {
                     PulseNote("\(period.label) \(session.day)")
-                    Text(value(selected.reduce(0) { $0-$1.amount })).pulseMetric(PS.amount)
+                    Text(period.observed ? value(selected.reduce(0) { $0-$1.amount }) : "—").pulseMetric(PS.amount)
                 }
                 Spacer()
-                if selected.isEmpty { PulseNote("No recorded purchases") }
+                if !period.observed { PulseNote("No activity available") }
+                else if selected.isEmpty { PulseNote("No recorded purchases") }
                 else {
                     Button {
                         rows(selected,"Purchases on \(period.label) \(session.day)")
@@ -157,7 +159,7 @@ extension PulseContent {
     var dailyTrial: some View {
         @Bindable var ui = session
         let days = max(0,(report.forecast?.days.count ?? 1)-1)
-        let limit = max(100,amountValue(abs(report.now.flow.netIncome))/15)
+        let limit = max(100,ui.extra,amountValue(abs(report.now.flow.netIncome))/15)
         return VStack(alignment:.leading,spacing:Space.x4) {
             PulseHeading("Test a daily change") { show(.today) }
             PulseNote("Extra spending each day from tomorrow, on top of the forecast.")

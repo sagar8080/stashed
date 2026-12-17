@@ -110,7 +110,7 @@ final class PlanningUITests: XCTestCase {
         }
 
         func screen(_ title: String, line: UInt = #line) {
-            let segment = app.radioButtons[title].firstMatch
+            let segment = app.buttons[title].firstMatch
             XCTAssertTrue(segment.waitForExistence(timeout: 8), "Missing the \(title) screen", line: line)
             segment.click()
         }
@@ -152,7 +152,7 @@ final class PlanningUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed)
         close.click()
         XCTAssertTrue(close.waitForNonExistence(timeout: 8))
-        let insights = app.radioButtons["Insights"].firstMatch
+        let insights = app.buttons["Patterns"].firstMatch
         let restored = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"), object: insights)
         XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 8), .completed)
         insights.click()

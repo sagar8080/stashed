@@ -61,7 +61,6 @@ struct OverviewView: View {
                                 Button("Check bank activity") { state.add(.plaid) }
                             }.font(.role(.caption)).padding(.bottom, Space.x3)
                         }
-                        LedgerHealthView(state: state).padding(.bottom, Space.x4)
                         if state.personalReady, state.plaid?.banks.contains(where: {
                             $0.connected && $0.lastSync != nil && $0.needsCategoryRefresh
                         }) == true {
@@ -75,6 +74,7 @@ struct OverviewView: View {
                             }.font(.role(.body)).padding(.bottom, Space.x3)
                         }
                         masthead(period, flow: flow, report: report).id(OverviewSection.top)
+                        LedgerHealthView(state: state).padding(.vertical, Space.x3)
                         if let financial = report.financial[selectedMonth] {
                             StatementCoverageView(report: financial, names: report.accountNames, coverage: state.plaidCoverage,
                                                   inspect: { openLedger($0, proxy: proxy) },
@@ -97,7 +97,7 @@ struct OverviewView: View {
                                 state.selectionDate = state.reference
                                 state.destination = .netWorth
                             })
-                            .padding(.top, Space.x5).id(OverviewSection.balance)
+                            .reportSurface().padding(.top, Space.x5).id(OverviewSection.balance)
                         }
                         let partial = report.priorToDate.flatMap { $0.month == selectedMonth ? $0 : nil }
                         let prior = partial?.flow ?? calendar.date(byAdding: .month, value: -1, to: selectedMonth).flatMap { report.cashFlows[$0] }
@@ -156,7 +156,7 @@ struct OverviewView: View {
                         OverviewLedgerView(state: state, rows: rows, accounts: report.accountNames,
                                            label: ledgerLabel, expanded: $ledgerExpanded, filtered: scope != .month, allTime: allTime,
                                            showFullMonth: { scope = .month })
-                        .padding(.top, Space.x3).id(OverviewSection.ledger)
+                        .reportSurface().padding(.top, Space.x3).id(OverviewSection.ledger)
                     } else {
                         ProgressView("Preparing overview").frame(maxWidth: .infinity).padding(Space.x12)
                     }

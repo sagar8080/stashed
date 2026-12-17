@@ -11,7 +11,7 @@ struct StatementDraftReview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.x3) {
             HStack {
-                Text("Statements to review").font(.role(.title))
+                Text("Statements to review").font(PS.amount)
                 Spacer()
                 Button("Close") {
                     if hasChanges { confirmClose = true } else { state.showingStatementReview = false }
@@ -36,7 +36,7 @@ struct StatementDraftReview: View {
             }
         }
         .padding(Space.x5).frame(width: 690, height: min(670, (NSScreen.main?.visibleFrame.height ?? 800) - 80))
-        .background(Color.canvas).foregroundStyle(Color.text)
+        .background(PS.panel).foregroundStyle(PS.ink)
         .interactiveDismissDisabled(state.isBusy || hasChanges)
     }
 
@@ -148,7 +148,7 @@ private struct StatementDraftEditor: View {
                     Button("Save row edits") { Task { await state.saveCorrections(draft) } }
                         .disabled(draft.rows.isEmpty).accessibilityIdentifier("review-save-edits")
                 }
-                Button("Post to ledger") {
+                Button("Add transactions") {
                     guard let account else { return }
                     Task { await state.resolveStatement(draft, account: account) }
                 }.buttonStyle(.borderedProminent)

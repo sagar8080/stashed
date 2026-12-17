@@ -12,7 +12,7 @@ final class OverviewUITests: XCTestCase {
         app.activate()
         let window = app.windows.firstMatch
         app.navigateToArea("1")
-        let overview = window.radioButtons["Overview"].firstMatch
+        let overview = window.buttons["Overview"].firstMatch
         XCTAssertTrue(overview.waitForExistence(timeout: 10))
         overview.click()
         let income = window.descendants(matching: .any).matching(identifier: "overview-income").firstMatch
@@ -34,7 +34,7 @@ final class OverviewUITests: XCTestCase {
         app.activate()
         let window = app.windows.firstMatch
         app.navigateToArea("1")
-        let overview = window.radioButtons["Overview"].firstMatch
+        let overview = window.buttons["Overview"].firstMatch
         XCTAssertTrue(overview.waitForExistence(timeout: 10))
         overview.click()
         let movement = window.radioButtons["Money movement"].firstMatch
@@ -60,7 +60,7 @@ final class OverviewUITests: XCTestCase {
         defer { app.terminate() }
         let window = app.windows.firstMatch
         app.navigateToArea("1")
-        let overview = window.radioButtons["Overview"].firstMatch
+        let overview = window.buttons["Overview"].firstMatch
         XCTAssertTrue(overview.waitForExistence(timeout: 10))
         overview.click()
         let income = window.descendants(matching: .any).matching(identifier: "overview-income").firstMatch
@@ -83,7 +83,7 @@ final class OverviewUITests: XCTestCase {
         let expected = NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "19 entries", "19 entries")
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: expected, object: count)],
                                       timeout: 8), .completed)
-        let monthly = window.buttons["All Time (switch to monthly)"].firstMatch
+        let monthly = window.buttons["Month"].firstMatch
         XCTAssertTrue(monthly.waitForExistence(timeout: 5))
         monthly.click()
         let oneMonth = NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "2 entries", "2 entries")
@@ -158,7 +158,7 @@ final class OverviewUITests: XCTestCase {
         }
 
         func screen(_ title: String, line: UInt = #line) {
-            let segment = window.radioButtons[title].firstMatch
+            let segment = title == "Monthly" ? window.radioButtons[title].firstMatch : window.buttons[title].firstMatch
             XCTAssertTrue(segment.waitForExistence(timeout: 6), "Missing the \(title) screen", line: line)
             segment.click()
         }
@@ -270,14 +270,14 @@ final class PulseUITests: XCTestCase {
         let window = app.windows.firstMatch
         XCTAssertTrue(window.staticTexts["Financial pulse"].waitForExistence(timeout: 12))
         window.buttons["pulse-charts"].firstMatch.click()
-        for (lens, heading) in [("Drivers", "What moved spending?"), ("Timing", "Individual purchases"),
-                                ("Scenarios", "Monthly investment"), ("Momentum", "Monthly budget")] {
+        for (lens, heading) in [("Changes", "What moved spending?"), ("Calendar", "Individual purchases"),
+                                ("What if", "Monthly investment"), ("Trends", "Monthly budget")] {
             let tab = window.buttons[lens].firstMatch
             XCTAssertTrue(tab.waitForExistence(timeout: 8))
             tab.click()
             XCTAssertTrue(window.staticTexts[heading].firstMatch.waitForExistence(timeout: 8), lens)
         }
-        window.buttons["Hide numbers"].firstMatch.click()
+        window.buttons["Hide workspace"].firstMatch.click()
         XCTAssertTrue(window.buttons["Show workspace"].waitForExistence(timeout: 5))
         XCTAssertFalse(window.staticTexts["Monthly budget"].exists)
         window.buttons["Show workspace"].click()

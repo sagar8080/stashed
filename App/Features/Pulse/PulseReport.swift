@@ -91,9 +91,14 @@ struct PulseReport: Sendable {
         return groups.filter { $0.maxCut > 0 }.sorted { $0.maxCut > $1.maxCut }
     }
     func rolling(_ index: Int, metric: Int) -> Decimal? {
+        Self.rolling(periods, index: index, metric: metric)
+    }
+
+    static func rolling(_ periods: [PulsePeriod], index: Int, metric: Int) -> Decimal? {
         guard index >= 2, periods.indices.contains(index) else { return nil }
-        let values = periods[(index - 2)...index].compactMap { $0.days == periods[index].days ? $0.value(metric) : nil }
-        return values.count == 3 ? values.reduce(0,+) / 3 : nil
+        let window = periods[(index - 2)...index]
+        guard window.allSatisfy({ $0.days == periods[index].days && $0.observed }) else { return nil }
+        return window.compactMap { $0.value(metric) }.reduce(0, +) / 3
     }
 
     static func periods(_ analytics: LedgerAnalytics, end: Date) -> [PulsePeriod] {
@@ -109,6 +114,23 @@ struct PulseReport: Sendable {
         }
     }
 
+    /// Use the same account scope as History and Net Worth. Hidden postings still move
+    /// the bank balance, but an excluded account must never invalidate other estimates.
+    static func history(_ analytics: LedgerAnalytics, original: LedgerSnapshot,
+                        through end: Date, bankStart: [String: Date]) -> [HistoryMonth] {
+        let ids = Set(analytics.snapshot.accounts.filter {
+            $0.currency.uppercased() == analytics.currency.uppercased()
+        }.map(\.id))
+        var source = original
+        source.accounts = original.accounts.filter { ids.contains($0.id) }
+        let journey = BalanceJourney(snapshot: source, currency: analytics.currency, through: end,
+                                     connectedSince: bankStart, calendar: analytics.calendar)
+        let ledger = analytics.history(through: end, journey: journey)
+        let start = ledger.observedMonths.first ?? end
+        let count = (analytics.calendar.dateComponents([.month], from: start, to: end).month ?? 0) + 1
+        return ledger.months(ending: end, count: max(1, count))
+    }
+
     init(query q: PulseQuery, analytics: LedgerAnalytics, original: LedgerSnapshot) throws {
         query = q
         let periods = Self.periods(analytics, end: q.end)
@@ -117,11 +139,7 @@ struct PulseReport: Sendable {
         accounts = analytics.reportedAccounts(asOf: q.end)
         transfers = TransferBreakdown(flow: periods[5].flow, accounts: Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0.name) }))
         try Task.checkCancellation()
-        let journey = BalanceJourney(snapshot: original, currency: q.currency, through: q.end, connectedSince: q.bankStart, calendar: analytics.calendar)
-        let ledger = analytics.history(through: q.end, journey: journey)
-        let start = ledger.observedMonths.min() ?? q.end
-        let count = (analytics.calendar.dateComponents([.month], from: start, to: q.end).month ?? 0) + 1
-        history = ledger.months(ending: q.end, count: max(1, count))
+        history = Self.history(analytics, original: original, through: q.end, bankStart: q.bankStart)
         try Task.checkCancellation()
         let limits = analytics.outerBudgets(q.budgets)
         budget = limits.reduce(0) { $0 + $1.limit }
@@ -145,6 +163,19 @@ enum PulseProjection {
         }
         return amount
     }
+    // Build the curve in one pass, using the same deposit timing and precision as value().
+    static func annualValues(monthly: Decimal, years: Int, rate: Int) -> [Decimal] {
+        guard years > 0 else { return [0] }
+        let factor = Decimal(1) + Decimal(rate) / 1200
+        var balance = Decimal.zero
+        var path = [balance]
+        for _ in 0..<years {
+            for _ in 0..<12 { balance = balance * factor + monthly }
+            path.append(balance)
+        }
+        return path
+    }
+
     static func months(_ goal: SavingsPlan, extra: Decimal) -> Int? {
         let needed = goal.target - goal.saved, deposit = goal.monthly + extra
         if needed <= 0 { return 0 }

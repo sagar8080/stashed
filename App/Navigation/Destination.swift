@@ -8,6 +8,7 @@ enum Destination: String, CaseIterable, Identifiable {
     var navigationTitle: String {
         switch self {
         case .charts: "Insights"
+        case .insights: "Patterns"
         case .workbook: "Ask Stashed"
         default: rawValue
         }
@@ -52,19 +53,19 @@ enum Destination: String, CaseIterable, Identifiable {
         case .opportunities: "A monthly plan you can adjust"
         case .today: "What is safe to spend, what is due and what to check"
         case .overview: "Your financial snapshot"
-        case .review: "What Stashed isn’t sure about, for you to decide"
+        case .review: "Confirm payments, transfers and categories"
         case .accounts: "Balances across your connected and imported accounts"
-        case .transactions: "Explore and categorize your ledger"
-        case .recurring: "Expected payments from your transaction history"
+        case .transactions: "Find a payment or change its category"
+        case .recurring: "Plan for upcoming bills and subscriptions"
         case .budgets: "Monthly limits and spending by category"
-        case .netWorth: "Your assets and liabilities over time"
-        case .history: "Income, spending and balances across your imported records"
-        case .workbook: "Questions about your ledger, kept with their answers and the working behind them"
+        case .netWorth: "What you own and what you owe"
+        case .history: "See how your money changed over time"
+        case .workbook: "Ask about your money and explore the numbers"
         case .savings: "Track progress toward your savings goals"
         case .cards: "Manage your cards and their reward rates"
         case .shopping: "Compare card rewards on a planned purchase"
-        case .insights: "Patterns in your financial activity"
-        case .categories: "The groups and categories your transactions are sorted into"
+        case .insights: "Spot changes in bills and spending"
+        case .categories: "Organize how you track your spending"
         }
     }
 }
