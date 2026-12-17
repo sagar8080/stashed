@@ -62,7 +62,7 @@ OAUTH_LITERAL = re.compile(rb"""(?ix)
 WIDE_OAUTH_MARKER = re.compile(rb"(?i)e\0y\0j|r\0t\0[-_]|t\0o\0k\0e\0n|b\0e\0a\0r\0e\0r|s\0e\0c\0r\0e\0t")
 WIDE_ASCII = re.compile(rb"[\t\r\n -~](?:\0[\t\r\n -~]){22,}")
 PRIVATE = re.compile(r"(^|/)(keyring\.json[^/]*|\.env[^/]*|brag-output[^/]*|[^/]*\.(?:db|sqlite\d*|stashed\w*|stashed-extract|keychain\w*|pem|key|p8|p12|cer|mobileprovision|provisionprofile|xcresult|xcarchive|app|log|ofx|qfx|qif|csv|tsv|xlsx?|ips|crash|xcactivitylog|pdf|zip|dmg|mov|mp4|jpg|jpeg|heic|png))($|[-/.])", re.I)
-# Existing synthetic test inputs and design studies stay in private source only.
+# Reviewed synthetic fixtures and design studies are excluded from the app bundle.
 FIXTURES = {
     "Packages/FinanceStorage/Tests/FinanceStorageTests/Fixtures/ledger-v1.sqlite",
     "UITests/Fixtures/docling-checking.pdf", "UITests/Fixtures/docling-checking.stashed-extract",
@@ -294,6 +294,8 @@ def inspect_app(app, *, stapled=False):
         else:
             require(name in allowed and name not in LINKS and path.is_file(), "unexpected bundle file")
             data = path.read_bytes()
+            if name == "Contents/Resources/LICENSE.txt":
+                require(data == (ROOT / "LICENSE").read_bytes(), "license mismatch")
             for prefix, folder in RESOURCES.items():
                 if name.startswith(prefix):
                     require(data == (folder / path.name).read_bytes(), "resource mismatch")

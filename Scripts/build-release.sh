@@ -1,6 +1,5 @@
 #!/bin/bash
-# Default to an unsigned rehearsal. sign-local.py and the protected release job
-# supply an explicit Developer ID identity. Only the release job distributes.
+# CI rehearses unsigned builds. Only the maintainer Mac uses Developer ID.
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
@@ -39,6 +38,7 @@ trap 'rm -rf -- "$stage"' EXIT
 trap 'exit 130' HUP INT TERM
 app="$stage/Stashed.app"
 ditto --norsrc --noextattr --noacl "$derived/Build/Products/Release/Stashed.app" "$app"
+install -m 644 LICENSE "$app/Contents/Resources/LICENSE.txt"
 framework="$app/Contents/Frameworks/SQLCipher.framework"
 binary="$framework/Versions/A/SQLCipher"
 # The vendor supplies a universal library with object paths in its symbol table.

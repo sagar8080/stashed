@@ -85,13 +85,18 @@ class PrivacyTests(unittest.TestCase):
         for name in gate["MANIFEST"].read_text().splitlines():
             file = self.app / name
             file.parent.mkdir(parents=True, exist_ok=True)
-            content = b"placeholder"
+            content = (gate["ROOT"] / "LICENSE").read_bytes() if name == "Contents/Resources/LICENSE.txt" else b"placeholder"
             for prefix, folder in gate["RESOURCES"].items():
                 if name.startswith(prefix):
                     content = (folder / file.name).read_bytes()
             file.write_bytes(content)
         for name, dest in gate["LINKS"].items():
             (self.app / name).symlink_to(dest)
+
+    def test_release_license_matches_source(self):
+        (self.app / "Contents/Resources/LICENSE.txt").write_bytes(b"changed")
+        with self.assertRaisesRegex(gate["Rejected"], "license mismatch"):
+            inspect(self.app)
 
     def test_expected_layout(self):
         inspect(self.app)

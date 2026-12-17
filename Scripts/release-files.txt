@@ -23,6 +23,7 @@ Contents/Resources/FinanceStorage_FinanceStorage.bundle/Contents/Resources/Notic
 Contents/Resources/FinanceStorage_FinanceStorage.bundle/Contents/Resources/Notices/SQLCipher.txt
 Contents/Resources/GRDB_GRDB.bundle/Contents/Info.plist
 Contents/Resources/GRDB_GRDB.bundle/Contents/Resources/PrivacyInfo.xcprivacy
+Contents/Resources/LICENSE.txt
 Contents/XPCServices/StashedBankHelper.xpc/Contents/Info.plist
 Contents/XPCServices/StashedBankHelper.xpc/Contents/MacOS/StashedBankHelper
 Contents/XPCServices/StashedModelHelper.xpc/Contents/Info.plist
