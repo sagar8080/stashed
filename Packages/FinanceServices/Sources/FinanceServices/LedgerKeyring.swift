@@ -78,7 +78,7 @@ public enum KeyringError: LocalizedError, Equatable, Sendable {
         case .unsafeFile: "The ledger key file must be a regular file owned by this user."
         case .invalidBackup: "This isn’t a readable Stashed backup."
         case .randomUnavailable: "Stashed couldn’t generate a secure key."
-        case .authenticationRequired: "Authenticate with Touch ID or your Mac password to continue."
+        case .authenticationRequired: "Use Touch ID to unlock your personal workspace."
         }
     }
 }

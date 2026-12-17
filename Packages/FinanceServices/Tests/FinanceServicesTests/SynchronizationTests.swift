@@ -77,3 +77,50 @@ private actor SuspendedProvider: FinancialDataProvider {
     #expect(!absent.isComplete)
     #expect(SyncPlan(lastSync: absent.ranges[1].end, now: now).isComplete)
 }
+
+private struct FixedProvider: FinancialDataProvider {
+    let id = "fixed"
+    let ledger: LedgerSnapshot
+    func fetchSnapshot(from: Date, to: Date) async throws -> LedgerSnapshot { ledger }
+    func fetchAccounts() async throws -> [FinancialAccount] { ledger.accounts }
+    func fetchTransactions(accountID: String, from: Date, to: Date) async throws -> [LedgerTransaction] { ledger.transactions }
+    func fetchBalances() async throws -> [AccountBalance] { ledger.balances }
+}
+
+@Test func syncLeavesOutWhatAStatementAlreadyPutInTheSameAccount() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = try LedgerStore(url: folder.appendingPathComponent("test.sqlite"), key: Data(repeating: 78, count: 32))
+    let day = Date(timeIntervalSinceReferenceDate: 800_000_000)
+    let account = FinancialAccount(id: "bank", name: "Checking", institution: "Harbor", kind: .checking, currency: "USD", balance: 10, asOf: day)
+    func row(_ id: String, _ merchant: String) -> LedgerTransaction {
+        LedgerTransaction(id: id, accountID: "bank", date: day, merchant: merchant, amount: -5, category: "Coffee")
+    }
+    // The bank reported one coffee; a statement then added the day's second one.
+    try store.merge(LedgerSnapshot(accounts: [account], transactions: [row("x1", "JUNIPER CAFE #32")]))
+    try store.merge(LedgerSnapshot(accounts: [account], transactions: [row("csv-tx:s2", "Juniper Cafe")]))
+    // The bank now reports both, and a third purchase nothing has seen.
+    let reported = LedgerSnapshot(accounts: [account], transactions: [row("x1", "JUNIPER CAFE #32"), row("x2", "JUNIPER CAFE #32"),
+        LedgerTransaction(id: "x3", accountID: "bank", date: day, merchant: "CITY TRANSIT", amount: -3, category: "Public Transit")])
+    let ledger = try await LedgerSynchronizer().sync(provider: FixedProvider(ledger: reported), store: store,
+                                                     from: day.addingTimeInterval(-86_400), to: day.addingTimeInterval(86_400))
+    #expect(Set(ledger.transactions.map(\.id)) == ["x1", "csv-tx:s2", "x3"])
+}
+
+@Test func providerCoverageRequiresAnExplicitInterval() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let store = try LedgerStore(url: folder.appendingPathComponent("test.sqlite"), key: Data(repeating: 13, count: 32))
+    defer { store.close() }
+    let day = Date(timeIntervalSinceReferenceDate: 800_000_000)
+    var snapshot = LedgerSnapshot(accounts: [.init(id: "a", name: "Bank", institution: "Example", kind: .checking,
+                                                     currency: "USD", balance: 1, asOf: day)])
+    let sync = LedgerSynchronizer()
+    let from = day.addingTimeInterval(-86400 * 20)
+    _ = try await sync.sync(provider: FixedProvider(ledger: snapshot), store: store, from: from, to: day)
+    #expect(try store.overlay().evidence.intervals.isEmpty)
+    let declared = StatementInterval(accountID: "a", firstDay: day.addingTimeInterval(-86400), lastDay: day)
+    snapshot.statementIntervals = [declared]
+    _ = try await sync.sync(provider: FixedProvider(ledger: snapshot), store: store, from: from, to: day)
+    #expect(try store.overlay().evidence.intervals == [declared])
+}

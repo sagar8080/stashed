@@ -22,7 +22,7 @@ public enum KeychainVault {
     public static func hasAccessURL() throws -> Bool {
         var lookup = query(simpleFINAccount)
         lookup[kSecMatchLimit as String] = kSecMatchLimitOne
-        let status = SecItemCopyMatching(lookup as CFDictionary, nil)
+        let status = SilentKeychain.read(lookup, nil)
         if status == errSecItemNotFound { return false }
         try check(status)
         return true
@@ -37,17 +37,17 @@ public enum KeychainVault {
     public static func setAccessURL(_ value: String?) throws {
         let lookup = query(simpleFINAccount)
         guard let value else {
-            let status = SecItemDelete(lookup as CFDictionary)
+            let status = SilentKeychain.delete(lookup)
             if status != errSecItemNotFound { try check(status) }
             return
         }
         let bytes = Data(value.utf8)
-        let change = [kSecValueData as String: bytes] as CFDictionary
-        let status = SecItemUpdate(lookup as CFDictionary, change)
+        let change = [kSecValueData as String: bytes]
+        let status = SilentKeychain.update(lookup, change)
         if status == errSecItemNotFound {
             let insertStatus = insert(bytes, account: simpleFINAccount)
             if insertStatus == errSecDuplicateItem {
-                try check(SecItemUpdate(lookup as CFDictionary, change))
+                try check(SilentKeychain.update(lookup, change))
             } else {
                 try check(insertStatus)
             }
@@ -56,19 +56,45 @@ public enum KeychainVault {
         }
     }
 
+    /// A developer's private service password. This is never a Plaid
+    /// developer secret or Item token. Bind it to both workspace and origin.
+    public static func bridgePassword(profile: UUID, origin: URL) throws -> String? {
+        guard let data = try read(bridgeAccount(profile, origin)) else { return nil }
+        guard let value = String(data: data, encoding: .utf8) else { throw VaultError.invalidItem }
+        return value
+    }
+
+    public static func setBridgePassword(_ password: String?, profile: UUID, origin: URL) throws {
+        let account = bridgeAccount(profile, origin)
+        if let password { try store(Data(password.utf8), account: account) }
+        else { try deleteItem(account) }
+    }
+
+    private static func bridgeAccount(_ profile: UUID, _ origin: URL) -> String {
+        "plaid-bridge.v1." + profile.uuidString + "." + origin.absoluteString
+    }
+
+    /// Old API keys can only be removed. New connections use their own
+    /// credential lifecycle and cannot import or read a legacy secret.
+    public enum ModelService: String, Sendable { case openAI, anthropic }
+
+    public static func deleteModelKey(_ provider: ModelService, reference: UUID) throws {
+        try deleteItem("model.v1." + provider.rawValue + "." + reference.uuidString)
+    }
+
     static func item(_ account: String) throws -> Data? { try read(account) }
 
     static func store(_ data: Data, account: String) throws {
         let status = insert(data, account: account)
         if status == errSecDuplicateItem {
-            try check(SecItemUpdate(query(account) as CFDictionary, [kSecValueData as String: data] as CFDictionary))
+            try check(SilentKeychain.update(query(account), [kSecValueData as String: data]))
         } else {
             try check(status)
         }
     }
 
     static func deleteItem(_ account: String) throws {
-        let status = SecItemDelete(query(account) as CFDictionary)
+        let status = SilentKeychain.delete(query(account))
         if status != errSecItemNotFound { try check(status) }
     }
 
@@ -86,7 +112,7 @@ public enum KeychainVault {
         lookup[kSecReturnData as String] = true
         lookup[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
-        let status = SecItemCopyMatching(lookup as CFDictionary, &result)
+        let status = SilentKeychain.read(lookup, &result)
         if status == errSecItemNotFound { return nil }
         try check(status)
         guard let data = result as? Data else { throw VaultError.invalidItem }
@@ -101,7 +127,7 @@ public enum KeychainVault {
         #if !os(macOS)
         item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         #endif
-        return SecItemAdd(item as CFDictionary, nil)
+        return SilentKeychain.add(item)
     }
 
     private static func check(_ status: OSStatus) throws {

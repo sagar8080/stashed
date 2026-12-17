@@ -71,10 +71,25 @@ public struct LedgerVault: Sendable {
         return try exists(location.ledger) ? .legacy : .empty
     }
 
+    #if DEBUG
+    /// The standard device protector and owner authentication are still required.
+    /// No new vault, legacy migration, enrollment, or writes to the original.
+    public func checkingCopy(authentication: OwnerAuthentication) throws -> LedgerStore {
+        guard let ring = try KeyringFile.read(location.keyring), let wrap = ring.device else {
+            throw KeyringError.recoveryRequired
+        }
+        var info = stat()
+        guard lstat(location.ledger.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
+              info.st_uid == geteuid(), info.st_nlink == 1, info.st_size > 0 else { throw KeyringError.unsafeFile }
+        let key = try device.reveal(wrap, ledgerID: ring.ledgerID, authentication: authentication)
+        return try LedgerStore(checkingCopyOf: location.ledger, key: key)
+    }
+    #endif
+
     // MARK: Opening
 
-    /// Opens the ledger with the owner's authentication. A missing ledger is created,
-    /// and a ledger from an earlier release gets its keyring.
+    /// Create a ledger only for a new vault. An existing keyring with a missing
+    /// database is a recovery condition, never a request for an empty ledger.
     public func open(authentication: OwnerAuthentication) throws -> Opening {
         try open(authentication: authentication, retry: true)
     }
@@ -82,6 +97,7 @@ public struct LedgerVault: Sendable {
     private func open(authentication: OwnerAuthentication, retry: Bool) throws -> Opening {
         try prepareFolder()
         if let keyring = try KeyringFile.read(location.keyring) {
+            try requireLedger()
             guard let wrap = keyring.device else { throw KeyringError.recoveryRequired }
             let key = try device.reveal(wrap, ledgerID: keyring.ledgerID, authentication: authentication)
             return Opening(store: try LedgerStore(url: location.ledger, key: key), newRecoveryKey: nil,
@@ -128,6 +144,7 @@ public struct LedgerVault: Sendable {
         try prepareFolder()
         guard var keyring = try KeyringFile.read(location.keyring) else { throw KeyringError.missingLedgerKey }
         let key = try KeyWrap.openRecovery(keyring, recovery: recoveryKey)
+        try requireLedger()
         let store = try LedgerStore(url: location.ledger, key: key)
         let previous = keyring.device
         let wrap = try device.protect(key, ledgerID: keyring.ledgerID)
@@ -167,6 +184,7 @@ public struct LedgerVault: Sendable {
         let recovery = try RecoveryKey.generate()
         keyring.recovery = try KeyWrap.sealRecovery(key, recovery: recovery, ledgerID: keyring.ledgerID)
         keyring.recoveryConfirmed = false
+        try Task.checkCancellation()
         try KeyringFile.replace(keyring, at: location.keyring)
         return recovery
     }
@@ -215,41 +233,121 @@ public struct LedgerVault: Sendable {
         defer { try? files.removeItem(at: staged) }
         let source = backup.appendingPathComponent(Self.backupLedger)
         var info = stat()
-        guard lstat(source.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { throw KeyringError.invalidBackup }
+        guard lstat(source.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG, info.st_size > 0 else {
+            throw KeyringError.invalidBackup
+        }
         try files.copyItem(at: source, to: staged)
         try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staged.path)
-        do { _ = try LedgerStore(url: staged, key: key) } catch { throw KeyringError.invalidBackup }
-
-        let wrap = try device.protect(key, ledgerID: keyring.ledgerID)
         do {
-            try setAsideCurrentLedger(now: now)
-            guard rename(staged.path, location.ledger.path) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-            keyring.device = wrap
-            keyring.recoveryConfirmed = true
-            keyring.exportedAt = nil
-            try KeyringFile.replace(keyring, at: location.keyring)
-        } catch {
-            device.discard(wrap, ledgerID: keyring.ledgerID)
-            throw error
-        }
-        return Opening(store: try LedgerStore(url: location.ledger, key: key), newRecoveryKey: nil,
-                       recoveryConfirmed: true, protection: wrap.protection)
-    }
+            // Inspect before moving even one live file. A zero-byte database would
+            // otherwise be initialized as a valid, empty encrypted ledger.
+            guard try staged.resourceValues(forKeys: [.fileSizeKey]).fileSize == Int(info.st_size) else {
+                throw KeyringError.invalidBackup
+            }
+            let candidate = try LedgerStore(url: staged, key: key)
+            defer { candidate.close() }
+            try candidate.verifyIntegrity()
+            _ = try candidate.snapshot()
+            _ = try candidate.overlay()
+        } catch { throw KeyringError.invalidBackup }
 
-    private func setAsideCurrentLedger(now: Date) throws {
-        let files = FileManager.default
-        let current = [location.ledger.path, location.ledger.path + "-journal", location.ledger.path + "-wal",
-                       location.ledger.path + "-shm", location.keyring.path].filter { files.fileExists(atPath: $0) }
-        guard !current.isEmpty else { return }
-        let stamp = now.formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false).timeSeparator(.omitted))
-        let folder = location.folder.appendingPathComponent("Replaced \(stamp)-\(UUID().uuidString.prefix(4))", isDirectory: true)
-        try files.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        for path in current {
-            let name = (path as NSString).lastPathComponent
-            guard rename(path, folder.appendingPathComponent(name).path) == 0 else {
-                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        return try exclusively {
+            let wrap = try device.protect(key, ledgerID: keyring.ledgerID)
+            do {
+                keyring.device = wrap
+                keyring.recoveryConfirmed = true
+                keyring.exportedAt = nil
+                return try install(staged, keyring: keyring, now: now) {
+                    Opening(store: try LedgerStore(url: location.ledger, key: key), newRecoveryKey: nil,
+                            recoveryConfirmed: true, protection: wrap.protection)
+                }
+            } catch {
+                device.discard(wrap, ledgerID: keyring.ledgerID)
+                throw error
             }
         }
+    }
+
+    private var pending: URL { location.folder.appendingPathComponent(".restore-pending", isDirectory: true) }
+    private var previous: URL { pending.appendingPathComponent("previous", isDirectory: true) }
+    private static let members = ["ledger.sqlite", "ledger.sqlite-journal", "ledger.sqlite-wal", "ledger.sqlite-shm", "keyring.json"]
+
+    private func move(_ source: URL, _ target: URL) throws {
+        guard rename(source.path, target.path) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+    }
+
+    /// The final rename of "previous" is the commit point. Until then every
+    /// move can be reversed, even on the next launch after a process exit.
+    private func install(_ staged: URL, keyring: LedgerKeyring, now: Date, open: () throws -> Opening) throws -> Opening {
+        let files = FileManager.default
+        guard try !exists(pending) else { throw KeyringError.unsafeFile }
+        try files.createDirectory(at: previous, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        do {
+            var hasOriginal = false
+            for name in Self.members {
+                let url = location.folder.appendingPathComponent(name)
+                if try exists(url) {
+                    try move(url, previous.appendingPathComponent(name))
+                    hasOriginal = true
+                } else {
+                    // A missing member is distinct from one we have already put back.
+                    try Data().write(to: pending.appendingPathComponent("absent-" + name), options: .withoutOverwriting)
+                }
+            }
+            try move(staged, location.ledger)
+            try KeyringFile.replace(keyring, at: location.keyring)
+            let result = try open()
+            let stamp = now.formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false).timeSeparator(.omitted))
+            if hasOriginal {
+                try move(previous, location.folder.appendingPathComponent("Replaced \(stamp)-\(UUID().uuidString)"))
+            } else {
+                guard rmdir(previous.path) == 0 else { throw KeyringError.unsafeFile }
+            }
+            try? files.removeItem(at: pending)
+            return result
+        } catch {
+            try rollbackInterruptedRestore()
+            throw error
+        }
+    }
+
+    private func rollbackInterruptedRestore() throws {
+        guard try exists(pending) else { return }
+        for folder in [pending, previous] where try exists(folder) {
+            var info = stat()
+            guard lstat(folder.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR, info.st_uid == geteuid(),
+                  info.st_mode & 0o077 == 0 else { throw KeyringError.unsafeFile }
+        }
+        if try exists(previous) {
+            for name in Self.members {
+                let old = previous.appendingPathComponent(name)
+                let target = location.folder.appendingPathComponent(name)
+                if try exists(old) {
+                    try move(old, target)
+                } else if try exists(pending.appendingPathComponent("absent-" + name)), try exists(target) {
+                    guard unlink(target.path) == 0 else { throw KeyringError.unsafeFile }
+                }
+            }
+            guard rmdir(previous.path) == 0 else { throw KeyringError.unsafeFile }
+        }
+        try FileManager.default.removeItem(at: pending)
+    }
+
+    private func requireLedger() throws {
+        var info = stat()
+        guard lstat(location.ledger.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG, info.st_size > 0 else {
+            throw LedgerStoreError.corruptLedger
+        }
+    }
+
+    private func exclusively<T>(_ action: () throws -> T) throws -> T {
+        let descriptor = Darwin.open(location.folder.path, O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard descriptor >= 0 else { throw KeyringError.unsafeFile }
+        defer { close(descriptor) }
+        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else { throw POSIXError(.EBUSY) }
+        return try action()
     }
 
     private static func readBackupKeyring(_ backup: URL) throws -> LedgerKeyring {
@@ -260,6 +358,22 @@ public struct LedgerVault: Sendable {
               let data = try? Data(contentsOf: url, options: .uncached),
               let keyring = try? JSONDecoder().decode(LedgerKeyring.self, from: data) else { throw KeyringError.invalidBackup }
         return try keyring.validated()
+    }
+
+    // MARK: Erasing
+
+    /// Deletes the ledger, its keyring and this Mac's key for it, so the next opening starts a new, empty ledger.
+    /// The caller closes the store first. Backups made earlier are separate files and stay usable with their recovery key.
+    public func erase() throws {
+        try prepareFolder()
+        let keyring = try? KeyringFile.read(location.keyring)
+        for name in ["ledger.sqlite", "ledger.sqlite-wal", "ledger.sqlite-shm", "ledger.sqlite-journal", "keyring.json"] {
+            let url = location.folder.appendingPathComponent(name)
+            if try exists(url) { try FileManager.default.removeItem(at: url) }
+        }
+        // Only once the files are gone: a failed delete must leave a ledger that can still be opened.
+        if let keyring, let wrap = keyring.device { device.discard(wrap, ledgerID: keyring.ledgerID) }
+        try? legacy.delete()
     }
 
     // MARK: Files
@@ -276,6 +390,7 @@ public struct LedgerVault: Sendable {
         guard fstat(directory, &info) == 0, info.st_uid == geteuid(), fchmod(directory, 0o700) == 0 else {
             throw KeyringError.unsafeFile
         }
+        try exclusively { try rollbackInterruptedRestore() }
     }
 
     private func exists(_ url: URL) throws -> Bool {

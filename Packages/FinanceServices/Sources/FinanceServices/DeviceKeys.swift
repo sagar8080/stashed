@@ -4,7 +4,7 @@ import LocalAuthentication
 import Security
 
 /// An `LAContext` the owner has already authenticated, passed to background key work.
-/// The context is used by one unlock at a time and is invalidated by its creator afterward.
+/// The app disables interaction after unlock and invalidates the context on lock.
 public struct OwnerAuthentication: @unchecked Sendable {
     public let context: LAContext
     public init(_ context: LAContext) { self.context = context }

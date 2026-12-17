@@ -218,3 +218,108 @@ private let sample = LedgerSnapshot(accounts: [account], transactions: [
                              ephemeralPublicKey: wrap.ephemeralPublicKey, sealed: wrap.sealed)
     #expect(throws: KeyringError.recoveryRequired) { try enclave.reveal(crossed, ledgerID: ledgerID, authentication: owner) }
 }
+
+@Test func erasingRemovesTheLedgerAndItsKeysAndTheNextOpeningStartsEmpty() throws {
+    let folder = Folder(); defer { folder.remove() }
+    let legacy = LegacyItem(Data(repeating: 9, count: 32))
+    let vault = LedgerVault(location: .init(folder: folder.url), device: SoftwareDevice(), legacy: legacy.source)
+    let first = try vault.open(authentication: owner)
+    let recovery = try #require(first.newRecoveryKey)
+    try first.store.merge(sample)
+    let backup = folder.url.appendingPathComponent("kept." + LedgerVault.backupExtension)
+    try vault.exportBackup(from: first.store, to: backup)
+    first.store.close()
+
+    try vault.erase()
+    #expect(try vault.status() == .empty)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.url.path).filter { $0.hasPrefix("ledger") || $0.hasPrefix("keyring") }.isEmpty)
+    #expect(legacy.value.withLock { $0 } == nil)
+    #expect(FileManager.default.fileExists(atPath: backup.path))
+
+    let second = try vault.open(authentication: owner)
+    #expect(second.newRecoveryKey != nil && second.newRecoveryKey != recovery)
+    #expect(try second.store.snapshot() == LedgerSnapshot())
+    try vault.erase()
+    try vault.erase()
+}
+
+#if DEBUG
+@Test func checkingCopyIsIsolatedAndRequiresDeviceAuthorization() throws {
+    let folder = Folder(); defer { folder.remove() }
+    let device = SoftwareDevice()
+    let vault = LedgerVault(location: .init(folder: folder.url), device: device, legacy: .none)
+    let original = try vault.open(authentication: owner).store
+    try original.merge(sample)
+    let before = try Data(contentsOf: vault.location.ledger)
+    let memory = try vault.checkingCopy(authentication: owner)
+    #expect(try memory.snapshot() == sample)
+    try memory.setOwnership(.external, accountID: account.id)
+    memory.close()
+    #expect(try original.overlay().evidence.ownership.isEmpty)
+    #expect(try Data(contentsOf: vault.location.ledger) == before)
+    device.denies.withLock { $0 = true }
+    #expect(throws: (any Error).self) { try vault.checkingCopy(authentication: owner) }
+}
+#endif
+
+@Test func existingKeyringCannotSilentlyCreateAnotherLedger() throws {
+    let folder = Folder(); defer { folder.remove() }
+    let vault = LedgerVault(location: .init(folder: folder.url), device: SoftwareDevice(), legacy: .none)
+    let first = try vault.open(authentication: owner)
+    let recovery = try #require(first.newRecoveryKey)
+    first.store.close()
+    try vault.confirmRecoveryKey()
+    try FileManager.default.removeItem(at: vault.location.ledger)
+    #expect(throws: (any Error).self) { try vault.open(authentication: owner) }
+    #expect(!FileManager.default.fileExists(atPath: vault.location.ledger.path))
+    try Data().write(to: vault.location.ledger)
+    #expect(throws: (any Error).self) { try vault.open(recoveryKey: recovery) }
+    #expect(try Data(contentsOf: vault.location.ledger).isEmpty)
+}
+
+@Test func truncatedBackupCannotReplaceCurrentWorkspace() throws {
+    let folder = Folder(), exports = Folder()
+    defer { folder.remove(); exports.remove() }
+    let vault = LedgerVault(location: .init(folder: folder.url), device: SoftwareDevice(), legacy: .none)
+    let first = try vault.open(authentication: owner)
+    let recovery = try #require(first.newRecoveryKey)
+    try first.store.merge(sample)
+    try FileManager.default.createDirectory(at: exports.url, withIntermediateDirectories: true)
+    let backup = exports.url.appendingPathComponent("test.stashedbackup")
+    try vault.exportBackup(from: first.store, to: backup)
+    first.store.close()
+    try Data().write(to: backup.appendingPathComponent("ledger.sqlite"))
+    #expect(throws: KeyringError.invalidBackup) { try vault.restore(backup: backup, recoveryKey: recovery) }
+    #expect(try vault.open(authentication: owner).store.snapshot() == sample)
+}
+
+@Test func reopeningRecoversEveryPrecommitRestoreBoundary() throws {
+    let files = FileManager.default
+    for point in 0...5 {
+        let folder = Folder()
+        defer { folder.remove() }
+        let vault = LedgerVault(location: .init(folder: folder.url), device: SoftwareDevice(), legacy: .none)
+        do {
+            let original = try vault.open(authentication: owner)
+            try original.store.merge(sample)
+            original.store.close()
+        }
+        let previous = folder.url.appendingPathComponent(".restore-pending/previous")
+        try files.createDirectory(at: previous, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let database = previous.appendingPathComponent("ledger.sqlite")
+        let ring = previous.appendingPathComponent("keyring.json")
+        if point >= 1 { try files.moveItem(at: vault.location.ledger, to: database) }
+        if point >= 2 { try files.moveItem(at: vault.location.keyring, to: ring) }
+        if point >= 3 { try Data("incomplete replacement".utf8).write(to: vault.location.ledger) }
+        if point >= 4 { try Data("incomplete replacement".utf8).write(to: vault.location.keyring) }
+        // Process exit in the middle of rollback must also be recoverable.
+        if point == 5 {
+            try files.removeItem(at: vault.location.ledger)
+            try files.moveItem(at: database, to: vault.location.ledger)
+        }
+        let restored = try vault.open(authentication: owner)
+        #expect(try restored.store.snapshot() == sample)
+        #expect(!files.fileExists(atPath: previous.deletingLastPathComponent().path))
+        restored.store.close()
+    }
+}
