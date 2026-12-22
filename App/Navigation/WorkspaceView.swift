@@ -32,7 +32,8 @@ struct WorkspaceView: View {
                             }
                         }
                     }
-                    .accessibilityLabel("Screen").accessibilityIdentifier("area-screens")
+                    // A group, so each tab keeps its own name for VoiceOver.
+                    .accessibilityElement(children: .contain).accessibilityLabel("Screens").accessibilityIdentifier("area-screens")
                     .frame(maxWidth: Metrics.contentWidth, alignment: .leading)
                     .padding(.horizontal, Metrics.screenInset).padding(.top, Space.x3)
                     .frame(maxWidth: .infinity)
