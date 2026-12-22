@@ -19,6 +19,8 @@ public struct MonthlyRecap: Equatable, Sendable {
         public let merchant: String
         public let amount: Decimal
         public let purchases: Int
+        /// The category most of it was filed under.
+        public let category: String
     }
 
     public let month: DateInterval
@@ -34,6 +36,12 @@ public struct MonthlyRecap: Equatable, Sendable {
     public let categories: [CategoryLine]
     /// The category that moved most against the month before, by at least 25.
     public let largestChange: CategoryLine?
+    /// What every category outside the five came to, so the list adds up with `refundsBeyondSpending` taken off.
+    public let otherCategories: Decimal
+    /// Refunds in categories that got back more than was spent there. Total spending is already net of them.
+    public let refundsBeyondSpending: Decimal
+    /// The categories that moved most against the month before, largest move first. Empty without a month before.
+    public let changes: [CategoryLine]
     /// The three merchants most was spent at.
     public let merchants: [MerchantLine]
     public let largestPurchase: LedgerTransaction?
@@ -45,7 +53,7 @@ public struct MonthlyRecap: Equatable, Sendable {
 
     public static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.month == rhs.month && lhs.currency == rhs.currency && lhs.income == rhs.income && lhs.spent == rhs.spent &&
-            lhs.previousSpent == rhs.previousSpent && lhs.categories == rhs.categories && lhs.merchants == rhs.merchants &&
+            lhs.previousSpent == rhs.previousSpent && lhs.categories == rhs.categories && lhs.changes == rhs.changes && lhs.merchants == rhs.merchants &&
             lhs.largestPurchase == rhs.largestPurchase && lhs.fees == rhs.fees && lhs.lines == rhs.lines
     }
 
@@ -69,9 +77,15 @@ public struct MonthlyRecap: Equatable, Sendable {
             abs(top.change) >= 25 ? CategoryLine(category: top.category, amount: top.after, previous: top.before) : nil
         } : nil
 
+        let changes = hasEarlier ? change.categories.filter { abs($0.change) >= 1 }
+            .sorted { (abs($1.change), $0.id) < (abs($0.change), $1.id) }.prefix(6)
+            .map { CategoryLine(category: $0.category, amount: $0.after, previous: $0.before) } : []
+
         let purchases = flow.transactions.filter { $0.amount < 0 && !CashTotals.isIncome($0) }
         let merchants = Dictionary(grouping: purchases) { MerchantName.key($0.merchant) }.map { key, rows in
-            MerchantLine(merchantKey: key, merchant: MerchantName.display(rows[0].merchant), amount: rows.reduce(0) { $0 - $1.amount }, purchases: rows.count)
+            MerchantLine(merchantKey: key, merchant: MerchantName.display(rows[0].merchant), amount: rows.reduce(0) { $0 - $1.amount }, purchases: rows.count,
+                         category: Dictionary(grouping: rows, by: \.category).mapValues { $0.reduce(Decimal.zero) { $0 - $1.amount } }
+                             .max { ($0.value, $1.key) < ($1.value, $0.key) }?.key ?? rows[0].category)
         }.sorted { ($1.amount, $0.merchantKey) < ($0.amount, $1.merchantKey) }
         let largest = purchases.min { ($0.amount, $0.id) < ($1.amount, $1.id) }
         let fees = purchases.filter { row in
@@ -87,6 +101,7 @@ public struct MonthlyRecap: Equatable, Sendable {
 
         let recap = MonthlyRecap(month: month, currency: analytics.currency, income: summary.income, spent: summary.expenses,
                                  previousSpent: hasEarlier ? earlier.expenses : nil, categories: Array(lines.prefix(5)), largestChange: moved,
+                                 otherCategories: lines.dropFirst(5).reduce(0) { $0 + $1.amount }, refundsBeyondSpending: summary.excessRefunds, changes: changes,
                                  merchants: Array(merchants.prefix(3)), largestPurchase: largest, fees: fees, netWorth: netWorth, lines: [])
         return recap.withLines(calendar: calendar, previousStart: previousStart)
     }
@@ -127,6 +142,7 @@ public struct MonthlyRecap: Equatable, Sendable {
             lines.append("Net worth went from \(money(netWorth.start)) to \(money(netWorth.end)).")
         }
         return MonthlyRecap(month: month, currency: currency, income: income, spent: spent, previousSpent: previousSpent, categories: categories,
-                            largestChange: largestChange, merchants: merchants, largestPurchase: largestPurchase, fees: fees, netWorth: netWorth, lines: lines)
+                            largestChange: largestChange, otherCategories: otherCategories, refundsBeyondSpending: refundsBeyondSpending,
+                            changes: changes, merchants: merchants, largestPurchase: largestPurchase, fees: fees, netWorth: netWorth, lines: lines)
     }
 }

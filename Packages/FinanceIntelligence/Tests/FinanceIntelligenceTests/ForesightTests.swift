@@ -395,6 +395,10 @@ import FinanceCore
         #expect(recap.previousSpent == 1350 && recap.fees == 35)
         #expect(recap.merchants.map(\.merchant) == ["Landlord", "New Grill", "Market"])
         #expect(recap.largestChange?.category == "Dining")
+        #expect(recap.merchants.map(\.category) == ["Housing", "Dining", "Groceries"])
+        #expect(recap.changes.map(\.category) == ["Dining", "Fees", "Groceries"] && recap.changes.map(\.change) == [60, 35, -30])
+        // The list on the review's second card comes to the month's spending.
+        #expect(recap.categories.reduce(0) { $0 + $1.amount } + recap.otherCategories - recap.refundsBeyondSpending == recap.spent)
         #expect(recap.lines == [
             "In November, $3,000.00 came in and $1,415.00 went out, leaving $1,585.00. That is 53% of what came in.",
             "Spending was $65.00 more than in October ($1,350.00).",

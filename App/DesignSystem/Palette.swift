@@ -269,8 +269,39 @@ enum Palette {
         }
     }
 
-    /// The lead panel: deep petrol, lighter at the top left. Its content always uses the dark appearance's roles.
-    static let lead = (top: OKLCH(0.335, 0.062, 224), bottom: OKLCH(0.235, 0.045, 236))
+    /// The lead panel's paint, lighter at the top left. Each part of the app has its own, all equally deep, so its
+    /// content always uses the dark appearance's roles. Petrol is the one people meet first.
+    enum Lead: CaseIterable, Sendable {
+        /// Home, Activity and Spending.
+        case petrol
+        /// Plan: a field after dark.
+        case moss
+        /// Cards: the last of a sunset.
+        case plum
+        /// Accounts: a harbour at night.
+        case ink
+        /// Investments: a ridge in the evening.
+        case dusk
+
+        private var hue: Double {
+            switch self {
+            case .petrol: 224
+            case .moss: 168
+            case .plum: 345
+            case .ink: 258
+            case .dusk: 292
+            }
+        }
+        private var strength: Double {
+            switch self {
+            case .petrol: 0.062
+            case .moss: 0.050
+            case .plum, .ink, .dusk: 0.068
+            }
+        }
+        var top: OKLCH { OKLCH(0.335, strength, hue) }
+        var bottom: OKLCH { OKLCH(0.235, strength * 0.72, hue + 10) }
+    }
     /// Roles drawn on the lead panel, checked against its lighter end.
     static let leadPromises: [(role: ColorRole, minimum: Double)] = [
         (.text, 4.5), (.textSecondary, 4.5), (.accent, 4.5), (.gain, 4.5), (.loss, 3.0), (.caution, 4.5),

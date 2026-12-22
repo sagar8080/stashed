@@ -33,8 +33,7 @@ enum PulseStyle {
     /// Separators and gridlines on the lead panel, where a grey turns brown against the petrol.
     static let leadRule = bright.opacity(0.13)
     static let night = color(0x173538)
-    static let leadTop = fixed(Palette.lead.top), leadBottom = fixed(Palette.lead.bottom)
-    private static func fixed(_ value: OKLCH) -> Color { Color(.sRGB, red: value.sRGB.r, green: value.sRGB.g, blue: value.sRGB.b) }
+    static func fixed(_ value: OKLCH) -> Color { Color(.sRGB, red: value.sRGB.r, green: value.sRGB.g, blue: value.sRGB.b) }
     static let chart = [accent, sea, peach, color(0x566799, 0x98abda), color(0x954f65, 0xd697ac),
                         color(0x77793a, 0xbabd75), color(0xa07621, 0xe4bf73), slate]
     static func series(_ i: Int) -> Color { chart[i % chart.count] }
@@ -70,7 +69,7 @@ extension View {
         }
         .overlay(RoundedRectangle(cornerRadius: PS.radius, style: .continuous).strokeBorder(PS.ink.opacity(0.07)))
     }
-    /// The one panel a screen is about. Deep petrol in both appearances, so its content always takes the dark roles.
+    /// The one panel a screen is about. Its area's deep colour in both appearances, so its content always takes the dark roles.
     func leadSurface(inset: CGFloat = 28) -> some View { modifier(LeadSurface(inset: inset)) }
     func pulseTile(_ fill: Color = PS.soft) -> some View {
         padding(16).frame(maxWidth: .infinity, alignment: .leading)
@@ -125,17 +124,18 @@ struct QuietButton: ButtonStyle {
 }
 private struct LeadSurface: ViewModifier {
     let inset: CGFloat
+    @Environment(\.lead) private var lead
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: PS.radius, style: .continuous)
         content.foregroundStyle(PS.ink).tint(PS.accent)
             .padding(inset).frame(maxWidth: .infinity, alignment: .leading)
             .background {
-                LinearGradient(colors: [PS.leadTop, PS.leadBottom], startPoint: .topLeading, endPoint: .bottomTrailing)
+                LinearGradient(colors: [PS.fixed(lead.top), PS.fixed(lead.bottom)], startPoint: .topLeading, endPoint: .bottomTrailing)
                     .overlay(alignment: .bottom) {
                         ZStack {
                             Ridge(points: [(0, 0.62), (0.24, 0.30), (0.50, 0.58), (0.78, 0.10), (1, 0.34)]).fill(PS.bright.opacity(0.026))
                             Ridge(points: [(0, 0.50), (0.30, 0.78), (0.62, 0.46), (0.86, 0.66), (1, 0.52)]).fill(PS.bright.opacity(0.026))
-                            Ridge(points: [(0, 0.92), (0.22, 0.74), (0.52, 0.95), (0.80, 0.80), (1, 0.90)]).fill(PS.leadBottom.opacity(0.35))
+                            Ridge(points: [(0, 0.92), (0.22, 0.74), (0.52, 0.95), (0.80, 0.80), (1, 0.90)]).fill(PS.fixed(lead.bottom).opacity(0.35))
                         }.frame(height: 190)
                     }
                     .clipShape(shape).accessibilityHidden(true)
@@ -148,6 +148,8 @@ private struct LeadSurface: ViewModifier {
 extension EnvironmentValues {
     /// Whether the view is on the lead panel.
     @Entry var onLead = false
+    /// The paint of this area's lead panels.
+    @Entry var lead = Palette.Lead.petrol
 }
 extension Color {
     /// The soft fill under a line: its own colour, gone by the baseline.

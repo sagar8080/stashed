@@ -212,6 +212,9 @@ struct OverviewView: View {
         let net = linked(cards.net, flow: .all)
         return VStack(alignment: .leading, spacing: Space.x5) {
             ScreenHeader("Overview", subtitle: allTime ? "Everything recorded" : "One month at a time") {
+                if !allTime, !flow.transactions.isEmpty, let end = calendar.dateInterval(of: .month, for: selectedMonth)?.end, end <= state.reference {
+                    Button("Month in review") { state.monthReview = ReviewedMonth(date: selectedMonth) }.accessibilityIdentifier("overview-month-review")
+                }
                 PeriodControl(month: Binding(get: { state.selectionDate }, set: { state.selectionDate = $0 }), months: state.months, latest: state.reference,
                               allTime: Binding(get: { !state.overviewMonthly }, set: { state.overviewMonthly = !$0 }), identifier: "overview-month")
             }

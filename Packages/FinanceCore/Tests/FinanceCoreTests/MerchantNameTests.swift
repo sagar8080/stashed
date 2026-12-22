@@ -49,3 +49,13 @@ func bankCodesAreLeftOutOfReadableNames(raw: String, expected: String) {
     #expect(MerchantName.display("  ") == "")
     #expect(MerchantName.key("12345").isEmpty == false)
 }
+
+@Test func initialsComeFromTheFirstTwoWords() {
+    #expect(MerchantName.initials("Blue Bottle Coffee") == "BB")
+    #expect(MerchantName.initials("The Daily Grind") == "DG")
+    #expect(MerchantName.initials("Netflix") == "N")
+    #expect(MerchantName.initials("Trader Joe's") == "TJ")
+    #expect(MerchantName.initials("7-Eleven") == "7E")
+    #expect(MerchantName.initials("The") == "T")
+    #expect(MerchantName.initials(" * ") == nil && MerchantName.initials("") == nil)
+}

@@ -13,6 +13,14 @@ public enum MerchantName {
         return words.map(titleCase).joined(separator: " ")
     }
 
+    /// One or two letters for a merchant's mark: "Blue Bottle Coffee" is "BB", "Netflix" is "N". Nil when the name has none.
+    public static func initials(_ name: String) -> String? {
+        var words = name.split { !$0.isLetter && !$0.isNumber && $0 != "'" && $0 != "’" }
+        if words.count > 1, let first = words.first, ["the", "a", "an"].contains(first.lowercased()) { words.removeFirst() }
+        let letters = words.prefix(2).compactMap(\.first)
+        return letters.isEmpty ? nil : String(letters).uppercased()
+    }
+
     /// The name as given, without the codes banks wrap around it: "ACME CORP DES:PAYROLL ID:4471 INDN:JANE DOE CO ID:9001 PPD"
     /// becomes "Acme Corp Payroll". Anything without such codes, including a name someone typed, is returned as it is.
     public static func readable(_ raw: String) -> String {

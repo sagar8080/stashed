@@ -494,6 +494,8 @@ struct Divergence: Identifiable {
 /// The side, the sign and the words carry the direction as well as the colour.
 struct DivergingBars: View {
     let items: [Divergence]
+    /// What the changes are measured from: "usual", or a month's name.
+    var basis = "usual"
     var currency = "USD"
     var labelWidth: CGFloat = 150
     var action: ((Divergence) -> Void)?
@@ -503,8 +505,8 @@ struct DivergingBars: View {
         VStack(alignment: .leading, spacing: Space.x2) {
             HStack(spacing: 0) {
                 Color.clear.frame(width: labelWidth + Space.x3, height: 1)
-                Caption("Less than usual").frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, Space.x2)
-                Caption("More than usual").frame(maxWidth: .infinity, alignment: .leading).padding(.leading, Space.x2)
+                Caption("Less than " + basis).frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, Space.x2)
+                Caption("More than " + basis).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, Space.x2)
             }.accessibilityHidden(true)
             ForEach(items) { item in
                 Button { action?(item) } label: {
