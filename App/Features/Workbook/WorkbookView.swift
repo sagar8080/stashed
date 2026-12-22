@@ -714,7 +714,7 @@ private struct RenamePageSheet: View {
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Rename", action: save).keyboardShortcut(.defaultAction).disabled(trimmed.isEmpty)
+                Button("Rename", action: save).buttonStyle(PulseAction(primary: true)).keyboardShortcut(.defaultAction).disabled(trimmed.isEmpty)
             }
         }
         .padding(Space.x6).frame(width: 360)

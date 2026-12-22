@@ -101,7 +101,7 @@ struct ConnectorConsentSheet: View {
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Turn On") { state.setConnector(on: true); dismiss() }.keyboardShortcut(.defaultAction).accessibilityIdentifier("connector-turn-on")
+                Button("Turn On") { state.setConnector(on: true); dismiss() }.buttonStyle(PulseAction(primary: true)).keyboardShortcut(.defaultAction).accessibilityIdentifier("connector-turn-on")
             }
         }
         .padding(Space.x6).frame(width: 480)

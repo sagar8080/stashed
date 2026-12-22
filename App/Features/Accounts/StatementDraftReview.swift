@@ -278,7 +278,7 @@ private struct StatementRowEditor: View {
                     }
                     save(edited)
                     dismiss()
-                }.keyboardShortcut(.defaultAction).accessibilityIdentifier("review-apply")
+                }.buttonStyle(PulseAction(primary: true)).keyboardShortcut(.defaultAction).accessibilityIdentifier("review-apply")
                     .disabled((!isPrivate && merchant.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) || parsedMoney(amount, currency: currency) == nil)
             }
         }.padding(Space.x4).frame(width: 390)

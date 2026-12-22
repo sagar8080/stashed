@@ -312,7 +312,7 @@ struct NewCreditSheet: View {
                 Button("Add") {
                     let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
                     if state.updateCredits(of: card, { $0.own.append(CardCredit(name: title, amount: amount, resets: resets, names: [title])) }) { dismiss() }
-                }.keyboardShortcut(.defaultAction).disabled(amount == 0 || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).accessibilityIdentifier("credit-save")
+                }.buttonStyle(PulseAction(primary: true)).keyboardShortcut(.defaultAction).disabled(amount == 0 || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).accessibilityIdentifier("credit-save")
             }
         }.padding(Space.x6).frame(width: 440).background(PS.panel).tint(PS.accent)
     }
@@ -353,7 +353,7 @@ struct WelcomeBonusSheet: View {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Save") {
                     if state.updateCredits(of: card, { $0.bonus = WelcomeBonus(spend: spend, worth: worth, opened: opened, ends: ends) }) { dismiss() }
-                }.keyboardShortcut(.defaultAction).disabled(spend == 0 || worth == 0).accessibilityIdentifier("bonus-save")
+                }.buttonStyle(PulseAction(primary: true)).keyboardShortcut(.defaultAction).disabled(spend == 0 || worth == 0).accessibilityIdentifier("bonus-save")
             }
         }
         .padding(Space.x6).frame(width: 520).background(PS.panel).tint(PS.accent)

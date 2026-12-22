@@ -10,7 +10,7 @@ Accounts, balances, transactions, notes, tags, budgets, goals, cards, receipts a
 
 Files you export, the statements you import and backups are ordinary files. You decide where they go. A backup is encrypted. An exported spreadsheet is not.
 
-Turning on **Show figures in the widget**, where your copy offers it, puts the figures you see there in a file outside the encrypted database while Stashed is unlocked. It is off until you turn it on.
+Turning on **Show figures in the desktop widget** puts what you can safely spend and your next three bills in a file outside the encrypted database, so the widget can read them. Stashed takes the file away when it locks, hides or quits. If it can't, the widget removes it within half an hour. It is off until you turn it on.
 
 ## What can leave your Mac, and only if you turn it on
 

@@ -139,7 +139,7 @@ public enum MerchantName {
     ]
 
     /// Short all-capital names people read as letters.
-    private static let acronyms: Set<String> = ["CVS", "BP", "H&M", "AT&T", "IKEA", "USPS", "UPS", "DMV", "HBO", "KFC", "REI", "TJ", "TJX", "AMC", "IHOP", "ATM", "LLC", "USA", "US", "NYC"]
+    private static let acronyms: Set<String> = ["CVS", "BP", "H&M", "AT&T", "IKEA", "USPS", "UPS", "DMV", "HBO", "KFC", "REI", "TJ", "TJX", "AMC", "IHOP", "ATM", "TV", "LLC", "USA", "US", "NYC"]
 
     private static func isStoreNumber(_ word: String) -> Bool {
         word.range(of: #"^(#\d+|[A-Z]?-?\d{3,}|NO\.?\d+|STORE)$"#, options: [.regularExpression, .caseInsensitive]) != nil
@@ -161,7 +161,8 @@ public enum MerchantName {
     private static func titleCase(_ word: String) -> String {
         // Leave names that already have their own capitalization alone: "eBay", "iCloud".
         guard word == word.uppercased(), word.contains(where: \.isLetter) else { return word }
-        if acronyms.contains(word) { return word }
+        // "TV+" is "TV" with a mark after it.
+        if acronyms.contains(word.hasSuffix("+") ? String(word.dropLast()) : word) { return word }
         if let domain = domainName(word) { return domain.prefix(1).uppercased() + domain.dropFirst() }
         for separator in ["/", "-"] where word.contains(separator) {
             return word.components(separatedBy: separator).map(titleCase).joined(separator: separator)

@@ -289,7 +289,7 @@ struct AddPropertySheet: View {
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Add", action: save).keyboardShortcut(.defaultAction).disabled(!isComplete || saving).accessibilityIdentifier("property-save")
+                Button("Add", action: save).buttonStyle(PulseAction(primary: true)).keyboardShortcut(.defaultAction).disabled(!isComplete || saving).accessibilityIdentifier("property-save")
             }
         }.padding(Space.x6).frame(width: 560).background(PS.panel).tint(PS.accent)
     }

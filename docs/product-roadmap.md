@@ -3,6 +3,43 @@
 What Stashed needs before other people can use it, set against Monarch, Rocket Money, Copilot and others. Checked on December 21, 2026
 against their public pages and this repository. Sizes: S is days, M is one to two weeks, L is longer.
 
+## Where it stands
+
+_December 22, 2026._ Everything that can be built from this repository is built. What is left needs a decision, an account or a service.
+
+| Built | Where |
+| --- | --- |
+| First run | Connect, import or start by hand, then budgets, bills and a goal proposed from the records |
+| Ask Stashed proposes changes | A category, rule, budget or goal as a card with **Approve** and Undo |
+| Alerts | Five kinds, each with a limit that says how often it would have fired |
+| Card benefits | Credits for 17 cards, a checklist, and progress toward a welcome bonus |
+| Review deck and bulk edits | One card at a time by keyboard, and several transactions at once |
+| Rollover and one number | Under **Budgets**, worked out from the ledger each time |
+| Local connector | Read-only, off until turned on, and only on this Mac |
+| A month in review | From **Home** and **Overview** |
+| Forecasts with odds | Goals and retirement |
+| Tags, saved views, an arranged Home | **Transactions** and **Home** |
+| Subscriptions | Under **Plan**, with price history and a flag for a charge after cancelling |
+| Property | Under **Accounts**, entered by hand and counted in net worth |
+| Widget with figures | Safe to spend and the next three bills, only while unlocked |
+| Update check and problem report | **Check for Updates** and **Help, Report a Problem** |
+| Look and feel | Fewer panels, merchant initials, one control style, budget rings, a colour for each area, and moments |
+| Privacy policy and support page | [privacy.md](privacy.md) and [support.md](support.md) |
+
+| Left | What it needs |
+| --- | --- |
+| Hosted bank linking | A paid Plaid account, a server someone runs, and someone answerable for it. SimpleFIN, set up step by step, is the default until then |
+| iPhone companion and shared households | An iCloud container on the developer account, then encrypted sync |
+| Installing updates in the app | A signing key and a feed to publish. Today the app says a version exists and opens its page |
+| macOS 26 | About 24 compile errors in the assistant code, and a Claude package that requires macOS 27. Checked by compiling only |
+| Publishing the privacy and support pages | A place to host them |
+| VoiceOver by hand | A person using it. An automatic audit covers names, actions and structure on every screen |
+| Merchant logos | Rights to use them. Initials stand in |
+
+Release builds leave out the sample workspace on purpose, so the first run doesn't offer it.
+
+The sections below are the plan as it was written.
+
 ## 1. Blocks distribution
 
 | Gap | Why it matters | Size |

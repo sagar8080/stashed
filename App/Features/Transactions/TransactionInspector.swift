@@ -385,7 +385,7 @@ private struct HandEntryEditor: View {
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Save") { save(name) }.keyboardShortcut(.defaultAction).disabled(name.isEmpty || parsed == nil || saving)
+                Button("Save") { save(name) }.buttonStyle(PulseAction(primary: true)).keyboardShortcut(.defaultAction).disabled(name.isEmpty || parsed == nil || saving)
                     .accessibilityIdentifier("entry-save")
             }
         }.padding(Space.x6).frame(width: 400)

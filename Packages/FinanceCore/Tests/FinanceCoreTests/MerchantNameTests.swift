@@ -13,6 +13,7 @@ import Testing
     ("AMZN MKTP US*2K4L71Q90", "Amzn Mktp US"),
     ("CVS/PHARMACY #08123", "CVS/Pharmacy"),
     ("Whole Foods Market", "Whole Foods Market"),
+    ("APPLE TV+", "Apple TV+"),
     ("ACME CORP PAYROLL PPD ID: 1234567890", "Acme Corp Payroll"),
 ])
 func bankDescriptorsBecomeReadableNames(raw: String, expected: String) {

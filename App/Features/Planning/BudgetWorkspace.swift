@@ -480,7 +480,7 @@ private struct MoveLimits: View {
                     guard let result = preview else { return }
                     if state.updatePreferences({ $0.budgets = result }) { dismiss() }
                 }
-                .keyboardShortcut(.defaultAction).disabled(changes == nil).accessibilityIdentifier("budget-move-save")
+                .buttonStyle(PulseAction(primary: true)).keyboardShortcut(.defaultAction).disabled(changes == nil).accessibilityIdentifier("budget-move-save")
             }
         }
         .frame(width: 460).padding(Space.x6)

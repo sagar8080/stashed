@@ -204,7 +204,7 @@ struct CardEditor: View {
             Spacer()
             Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
             if !draft.isChoosing {
-                Button("Save", action: save).keyboardShortcut(.defaultAction).disabled(problem != nil).accessibilityIdentifier("card-save")
+                Button("Save", action: save).buttonStyle(PulseAction(primary: true)).keyboardShortcut(.defaultAction).disabled(problem != nil).accessibilityIdentifier("card-save")
             }
         }.padding(Space.x5)
     }

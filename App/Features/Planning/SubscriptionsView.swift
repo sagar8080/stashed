@@ -86,7 +86,7 @@ struct SubscriptionsView: View {
         let payment = item.payment
         return Button { opened = opened == item.id ? nil : item.id } label: {
             HStack(spacing: Space.x3) {
-                CategoryIcon(category: payment.category)
+                MerchantMark(name: payment.merchantName, category: payment.category)
                 VStack(alignment: .leading, spacing: Space.half) {
                     Text(payment.merchantName).font(.role(.bodyStrong))
                     HStack(spacing: Space.x2) {
@@ -137,7 +137,7 @@ struct SubscriptionsView: View {
                 ForEach(report.cancelled) { item in
                     let plan = item.subscription
                     HStack(spacing: Space.x3) {
-                        CategoryIcon(category: plan.category)
+                        MerchantMark(name: plan.merchantName, category: plan.category)
                         VStack(alignment: .leading, spacing: Space.half) {
                             Text(plan.merchantName).font(.role(.bodyStrong))
                             Caption("Cancelled \(day(plan.on)), was ~\(amount(plan.amount * plan.perYear)) a year")
@@ -172,7 +172,7 @@ struct SubscriptionsView: View {
                     ForEach(report.bills) { payment in
                         Rule()
                         HStack(spacing: Space.x3) {
-                            CategoryIcon(category: payment.category)
+                            MerchantMark(name: payment.merchantName, category: payment.category, size: 24, showsCategory: false)
                             Text(payment.merchantName)
                             Caption(payment.category)
                             Spacer(minLength: Space.x3)

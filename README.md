@@ -38,14 +38,15 @@ Unzip the signed and notarized app, move Stashed to Applications and open it. To
 
 | Question | Where to look |
 | --- | --- |
-| How am I doing? | **Home** shows what is safe to spend, what needs attention, what is due and how your net worth moved. |
+| How am I doing? | **Home** shows what is safe to spend, what needs attention, what is due and how your net worth moved. Open a finished month as a short review. |
 | Is this a trend? | **Insights → Trends** compares monthly bars with a rolling average. Check budget usage on the gauge and category shares in the treemap. |
 | What drove the change? | **Insights → Changes** pairs a waterfall with merchant comparisons and a bubble chart of purchase frequency and size. |
 | When do I spend most? | **Insights → Calendar** puts individual purchases on a scatter plot and daily totals on a calendar. Test a change against the balance forecast. |
 | Where did my paycheck go? | **Cash flow** traces income through a Sankey diagram. **Spending** takes you from a slice of the category donut to the underlying purchases. |
 | What if I saved more? | **Goals** compares timelines. **Investments** and **Insights → What if** show how contributions, time and hypothetical returns affect the outcome. |
 | What can I spend before payday? | Preview a purchase on **Home**. Under **Plan**, open **Recurring** to check upcoming bills or **Budgets** to adjust limits. |
-| Which card should I use? | **Cards** picks the best card for each category, estimates what you earned and missed, and weighs each annual fee. |
+| What could I stop paying for? | **Subscriptions**, under **Plan**, shows the yearly cost, each price rise and any charge after you cancelled. |
+| Which card should I use? | **Cards** picks the best card for each category, estimates what you earned and missed, and weighs each annual fee. Tick off its credits before they end. |
 
 **Ask Stashed** supports follow-up questions. Try “Why did my spending change last month?” and then “What if we exclude rent?” Check the calculation and account coverage before acting on the answer. [How Ask works](docs/guide.md#ask-a-question)
 
@@ -56,7 +57,7 @@ These features are in the source tree for the next build. The existing public do
 - **Investments** breaks down reported accounts into holdings and shows gains where cost is known. Compare transfer-adjusted returns against a price series from CSV or an opt-in Alpha Vantage lookup. Test repayment strategies and retirement plans with adjustable fees, income and taxes.
 - **Opportunities** estimates your cash runway, flags possible shortfalls and compares card rewards. **Insights** includes daily spending averages for 30, 90 and 365 days.
 - **Spending → Receipts and taxes** reads a receipt on this Mac. Check the suggested charge, edit item categories and split an exact match. Export annual totals by review group.
-- **Recurring** lets you add an expected date to Calendar or Reminders. The desktop widget and Shortcuts open screens without exposing balances.
+- **Recurring** lets you add an expected date to Calendar or Reminders. A second widget shows what is safe to spend while Stashed is unlocked, once you turn it on.
 - [Optional Plaid details](docs/plaid-security.md) can be enabled on an eligible new or existing connection after explicit free Trial confirmation. The default connection stays limited to Transactions.
 
 ## How the numbers work

@@ -2,13 +2,19 @@
 
 Download **Stashed.zip** below. This Developer ID–signed and Apple-notarized app requires **macOS 27 or later** and **Touch ID** to create a personal workspace.
 
-### What’s in 1.0.0
+### What’s new in 1.2.0
 
-- **Follow your money.** See balances and what is due on Home, compare spending in Insights and open the transactions behind a change. Estimated balances are labeled.
-- **Plan ahead.** Check upcoming bills, track goals and see how changing your monthly contribution affects a projection.
-- **Use the right card.** See the best card for each category, what you earned and missed, and whether each annual fee pays for itself.
-- **Ask in your own words.** Read the answer first, then explore its charts and calculations. Before a cloud request, review the question and choose whether to share it or answer on your Mac. You can stop a slow reply.
-- **Keep your workspace private.** Hide your workspace during screen sharing or press **⌘⇧L** to lock it.
+- **Ask for a change.** Ask Stashed can propose a category, a rule, a budget or a goal. Nothing changes until you approve it, and you can undo it.
+- **Know sooner.** Set limits for large charges, low balances, budgets, new recurring charges and price rises. Each limit shows how often it would have fired.
+- **Use what your cards give you.** Tick off credits before they end and follow a welcome bonus. Credits are listed for 17 cards, and you can add your own.
+- **See what you could stop paying for.** Subscriptions shows the yearly cost, every price and any charge after you cancelled.
+- **Count what you own.** Add a home or a car, with its loan, to your net worth.
+- **Budget your way.** Carry over what a month leaves, or use one number for everything that isn’t a bill.
+- **Get through Review faster.** Decide one item at a time from the keyboard, or change several transactions at once. Add your own tags and save the views you use.
+- **Look back.** Open any finished month as a short review.
+- **Keep an eye on it.** A widget can show what is safe to spend and your next three bills while Stashed is unlocked. It is off until you turn it on.
+- **Connect your own assistant.** Apps on this Mac can read rounded totals through a local connector. It is off until you turn it on, and it can’t change anything.
+- **Stay current.** Check for updates, or write a problem report you can read before you share it.
 
 ### Get started
 
