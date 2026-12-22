@@ -155,6 +155,15 @@ private actor CloudConversation: AssistantConversation {
             catch let failure as CloudMerchantError { throw failure }
             catch { throw ChatGPTAnswerError.audit }
             try Task.checkCancellation()
+            if action.action == .propose {
+                // The card says the rest, so the plan isn't asked for another message.
+                turn.results.append(report)
+                previous = Array((previous + [turn]).suffix(3))
+                priorLookup = nil
+                return report.hasPrefix("No change was proposed.") ?
+                    "I couldn’t turn that into a change. Name one merchant and a category, a category and a monthly limit, or a goal and an amount." :
+                    "Review this change. Nothing has changed yet."
+            }
             let ids = AssistantAction.ids(in: report)
             if action.action == .findMerchants {
                 // A search count is not an amount or a spending result.

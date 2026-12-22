@@ -28,6 +28,16 @@ struct LiveAssistantTests {
         }
     }
 
+    @Test func changesAreReadOnDevice() async throws {
+        try #require(SystemLanguageModel.default.isAvailable)
+        let reader = ProposalTests().reader, model = FoundationModelsProposalReader(model: SystemLanguageModel.default)
+        for line in ["Blue Bottle really belongs with my dining spending", "I should cap what goes on dining at 250", "Help me save up $900 so I can buy skis by June",
+                     "Shell counts as gas for me", "I’d like to move to a new flat", "Shell belongs with gas except in June"] {
+            let wording = try await model.read(line, categories: ProposalTests().book().limitNames)
+            print("LINE: \(line)\nWORDING: \(wording)\nREADING: \(try await reader.read(line, with: model))")
+        }
+    }
+
     @Test func toolsRunThroughARealSession() async throws {
         try #require(SystemLanguageModel.default.isAvailable, "Apple's on-device model is unavailable")
         let fixture = AssistantTests()

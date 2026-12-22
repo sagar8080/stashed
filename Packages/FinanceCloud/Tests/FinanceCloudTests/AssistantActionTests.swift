@@ -8,7 +8,7 @@ import Testing
     private func action(_ kind: String, _ extra: [String: Any] = [:]) throws -> AssistantAction {
         var object: [String: Any] = [
             "action": kind, "measure": "", "breakdown": "", "from": "", "to": "", "secondFrom": "", "secondTo": "",
-            "categories": [], "excludedCategories": [], "merchants": [], "accounts": [], "words": [], "limit": 0, "answer": ""
+            "categories": [], "excludedCategories": [], "merchants": [], "accounts": [], "words": [], "limit": 0, "amount": "", "answer": ""
         ]
         if ["totals", "compare", "largest"].contains(kind) {
             object["measure"] = "spending"

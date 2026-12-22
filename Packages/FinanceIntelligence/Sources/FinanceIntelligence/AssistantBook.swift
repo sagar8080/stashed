@@ -56,6 +56,8 @@ public struct AssistantReply: Sendable {
     /// What the tool worked out, with exact figures and real names, for the person to read.
     /// Never sent: the model gets `step.sent`.
     public let table: AssistantTable?
+    /// A change to show the person on a card, or the one thing to ask them first. Never sent.
+    public var proposal: ProposalReading?
 }
 
 /// A tool's result as the person reads it. It stays on the Mac.
@@ -156,6 +158,11 @@ public actor AssistantBook {
     private var categoryIDs: [String: Int] = [:]
     /// The latest question, folded, so a merchant search can only use words the person typed.
     private var question = ""
+    /// The question with its amounts as written, for checking a proposed change.
+    private var wording = ""
+    private var proposed = false
+    /// What a proposed change may name. Nil when this book can only answer.
+    private let proposals: ProposalBook?
 
     /// The longest range one request may cover.
     static let maximumMonths = 60
@@ -164,7 +171,8 @@ public actor AssistantBook {
 
     public init(snapshot: LedgerSnapshot, currency: String, accounts: [Account], categories: [String],
                 recurring: [RecurringPayment], today: Date, calendar: Calendar = .current,
-                hidden: [LedgerTransaction] = [], invalidSources: Set<TransactionKey> = []) {
+                hidden: [LedgerTransaction] = [], invalidSources: Set<TransactionKey> = [], proposals: ProposalBook? = nil) {
+        self.proposals = proposals
         self.currency = CurrencyPrecision.isValid(currency) ? currency.uppercased() : "unknown"
         self.today = today
         self.calendar = calendar
@@ -308,6 +316,8 @@ public actor AssistantBook {
     /// Remembers the question about to be sent, for the merchant search's check.
     public func setQuestion(_ text: String) {
         question = Self.fold(text)
+        wording = text
+        proposed = false
     }
 
     public func currentSlots() -> AssistantSlots { slots }
@@ -469,6 +479,48 @@ public actor AssistantBook {
         return reply("Merchants matching your question", lines.joined(separator: "\n"),
                      table: tableRows.isEmpty ? nil : AssistantTable(title: "Merchants matching your question",
                                                                      columns: ["Merchant", "Category", "Transactions", "First", "Latest"], rows: tableRows))
+    }
+
+    /// Prepares a change for the person to approve. It saves nothing, and its reply says only whether a
+    /// card is showing: no name, figure or reason from the ledger.
+    public func propose(merchant: String = "", category: String = "", amount: String = "", name: String = "") -> AssistantReply {
+        func refuse(_ why: String) -> AssistantReply { reply("A change", "No change was proposed. " + why) }
+        guard let proposals else { return refuse("This conversation can only answer questions.") }
+        guard !proposed else { return refuse("Only one change can be proposed for each request.") }
+        var key: String?
+        if !merchant.isEmpty {
+            guard let index = Self.index(merchant, prefix: "M"), let match = merchantIDs.first(where: { $0.value == index })?.key else {
+                return refuse("Use a merchant id such as M1 from find_merchants.")
+            }
+            key = match
+        }
+        var label: String?
+        if !category.isEmpty {
+            guard let match = resolveCategory(category), let known = categoryNames[match] else { return refuse("Use a category from the list.") }
+            label = known
+        }
+        var value: Decimal?
+        if !amount.isEmpty {
+            if let index = Self.index(amount, prefix: "F") {
+                guard index <= slots.facts.count, case .money(let exact) = slots.facts[index - 1].value, exact > 0 else { return refuse("That id isn't an amount.") }
+                value = exact
+            } else {
+                // The person's own figure, never one the model worked out.
+                let written = ProposalReader.amounts(in: wording, currency: currency), wanted = ProposalReader.amounts(in: amount, currency: currency)
+                guard !written.wrongCurrency, !wanted.wrongCurrency, wanted.values.count == 1, written.values.contains(wanted.values[0]) else {
+                    return refuse("Use an amount from the request or an id such as F1.")
+                }
+                value = wanted.values[0]
+            }
+        }
+        let reading = ProposalReader(proposals).propose(merchant: key, category: label, amount: value, name: name, question: wording)
+        guard reading != .none else { return refuse("The request doesn't ask for this change, or it doesn't fit the person's records.") }
+        proposed = true
+        var result: AssistantReply
+        if case .change = reading { result = reply("A change to approve", "Stashed is showing the person a card for this change. Nothing changes unless they approve it.") }
+        else { result = reply("A change to clear up", "Stashed is asking the person one question about this change. Nothing has changed.") }
+        result.proposal = reading
+        return result
     }
 
     public func largest(_ filter: AssistantFilter, limit: Int) -> AssistantReply {

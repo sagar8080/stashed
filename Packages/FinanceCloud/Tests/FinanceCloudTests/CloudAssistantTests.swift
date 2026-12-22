@@ -1,4 +1,5 @@
 import Foundation
+import FinanceCore
 import FinanceIntelligence
 import Synchronization
 import Testing
@@ -9,7 +10,7 @@ private typealias Fields = [String: Any]
 private func step(_ action: String, _ arguments: Fields = [:]) -> String {
     var fields: Fields = [
         "action": action, "measure": "", "breakdown": "", "from": "", "to": "", "secondFrom": "", "secondTo": "",
-        "categories": [], "excludedCategories": [], "merchants": [], "accounts": [], "words": [], "limit": 0, "answer": ""
+        "categories": [], "excludedCategories": [], "merchants": [], "accounts": [], "words": [], "limit": 0, "amount": "", "answer": ""
     ]
     if ["totals", "compare", "largest"].contains(action) {
         fields["measure"] = "spending"
@@ -26,6 +27,7 @@ private final class Script: Sendable {
     let tokenReads = Mutex(0)
     let requests = Mutex<[Data]>([])
     let logged = Mutex<[String]>([])
+    let proposed = Mutex<[ProposalReading]>([])
     let queue: Mutex<[String]>
 
     init(_ steps: [String]) {
@@ -33,14 +35,16 @@ private final class Script: Sendable {
         let calendar = Calendar(identifier: .gregorian)
         let today = calendar.date(from: DateComponents(year: 2026, month: 12, day: 15))!
         let date = calendar.date(from: DateComponents(year: 2026, month: 11, day: 12))!
-        book = AssistantBook(snapshot: .init(
+        let snapshot = LedgerSnapshot(
             accounts: [.init(id: "hiddenID", name: "Private checking", institution: "Local bank", kind: .checking,
                              currency: "USD", balance: Decimal(173242) / 100, asOf: today)],
             transactions: [
                 .init(id: "private1", accountID: "hiddenID", date: date, merchant: "EXAMPLE STORE", amount: Decimal(-1843) / 100, category: "Dining"),
                 .init(id: "private2", accountID: "hiddenID", date: today, merchant: "EXAMPLE STORE", amount: Decimal(-3467) / 100, category: "Dining")
-            ]), currency: "USD", accounts: [.init(id: "hiddenID", name: "Private checking", kind: "checking")],
-            categories: ["Dining", "Groceries", "Rent"], recurring: [], today: today, calendar: calendar)
+            ])
+        let changes = ProposalBook(presented: snapshot, raw: snapshot, overlay: LedgerOverlay(), budgets: [], goals: [], currency: "USD", today: today, calendar: calendar)
+        book = AssistantBook(snapshot: snapshot, currency: "USD", accounts: [.init(id: "hiddenID", name: "Private checking", kind: "checking")],
+            categories: ["Dining", "Groceries", "Rent"], recurring: [], today: today, calendar: calendar, proposals: changes)
     }
 
     func conversation(refuseLog: Bool = false) -> any AssistantConversation {
@@ -53,6 +57,7 @@ private final class Script: Sendable {
         let toolbox = AssistantToolbox(book: book) { [self] reply in
             if refuseLog { throw URLError(.cannotWriteToFile) }
             logged.withLock { $0.append(reply.step.sent) }
+            if let proposal = reply.proposal { proposed.withLock { $0.append(proposal) } }
         }
         return assistant.conversation(instructions: "PRIVATE_CALLER_INSTRUCTIONS", toolbox: toolbox)
     }
@@ -157,6 +162,43 @@ private func ask(_ conversation: any AssistantConversation, _ prompt: String) as
         let repeatPrompt = await recurring.book.opening(question: "Which recurring bills are there?")
         _ = try await ask(recurring.conversation(), repeatPrompt)
         #expect(recurring.logs.count == 1)
+    }
+
+    @Test func aChangeEndsTheTurnWithACardAndSendsNothingNew() async throws {
+        let limit = Script([step("totals", ["categories": ["Dining"]]), step("propose", ["categories": ["Dining"], "amount": "[F1]"])])
+        let ask1 = await limit.book.opening(question: "Set my Dining budget to what I spent in November")
+        let answer = try await ask(limit.conversation(), ask1)
+        #expect(answer == "Review this change. Nothing has changed yet.")
+        #expect(limit.proposed.withLock { $0 } == [.change(.budget(category: "Dining", limit: Decimal(1843) / 100))])
+        // Two requests: the lookup and the proposal. The card needs no third.
+        #expect(limit.count == 2 && limit.logs.count == 2 && !limit.logs[1].contains("Dining") && !limit.logs[1].contains("18"))
+        let move = Script([step("findMerchants", ["words": ["Example"]]), step("propose", ["merchants": ["M1"], "categories": ["Groceries"]])])
+        let ask2 = await move.book.opening(question: "Example should be Groceries")
+        _ = try await ask(move.conversation(), ask2)
+        guard case .change(.category(_, let name, "Groceries", false))? = move.proposed.withLock({ $0.first }) else { Issue.record("No card"); return }
+        #expect(name == "Example")
+        #expect(!move.requests.withLock { $0 }.contains { String(decoding: $0, as: UTF8.self).contains("EXAMPLE STORE") })
+    }
+
+    @Test func aChangeNobodyAskedForIsRefused() async throws {
+        // The question only asks; the amount isn't the person's; the merchant was never looked up.
+        for (question, arguments) in [
+            ("What did I spend on Dining? My limit is $400.", ["categories": ["Dining"], "amount": "$400"]),
+            ("Set my Dining budget to $400", ["categories": ["Dining"], "amount": "$900"]),
+        ] as [(String, Fields)] {
+            let script = Script([step("propose", arguments)])
+            let prompt = await script.book.opening(question: question)
+            #expect(try await ask(script.conversation(), prompt).hasPrefix("I couldn’t turn that into a change."))
+            #expect(script.proposed.withLock { $0.isEmpty })
+        }
+        for arguments in [["merchants": ["M1"], "categories": ["Dining"]], ["categories": ["Unseen"], "amount": "$400"], ["categories": ["Dining"], "amount": "F9"],
+                          ["categories": ["Dining"]], ["categories": ["Dining"], "amount": "$400", "from": "2026-11"], ["words": ["travel"], "categories": ["Dining"], "amount": "$400"]] as [Fields] {
+            let script = Script([step("propose", arguments)])
+            let prompt = await script.book.opening(question: "Set my Dining budget to $400")
+            await #expect(throws: ChatGPTAnswerError.self) { try await ask(script.conversation(), prompt) }
+            #expect(script.proposed.withLock { $0.isEmpty } && script.logs.isEmpty)
+        }
+        #expect(throws: CloudMerchantError.response) { try AssistantAction.decode(step("totals", ["amount": "$5"])) }
     }
 
     @Test func rejectsMalformedActionsBeforeLookingAnythingUp() async throws {

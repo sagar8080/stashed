@@ -5,7 +5,7 @@ import FinanceIntelligence
 /// tools. The Mac validates the complete action before any ledger lookup.
 struct AssistantAction: Decodable, Hashable, Sendable {
     enum Kind: String, Codable, CaseIterable {
-        case totals, compare, largest, recurring, findMerchants, answer, unavailable
+        case totals, compare, largest, recurring, findMerchants, propose, answer, unavailable
     }
 
     let action: Kind
@@ -21,6 +21,8 @@ struct AssistantAction: Decodable, Hashable, Sendable {
     let accounts: [String]
     let words: [String]
     let limit: Int
+    /// An amount for a proposed change: the person's own, or a fact's id.
+    let amount: String
     let answer: String
 
     // The provider returns one JSON object per request. Foundation Models'
@@ -38,9 +40,9 @@ struct AssistantAction: Decodable, Hashable, Sendable {
         You may request at most four lookups. If a restriction cannot be represented, the evidence is
         missing or the question asks for financial advice, choose unavailable.
 
-        Always include all fourteen fields, even for answer and unavailable. Begin with this template,
+        Always include all fifteen fields, even for answer and unavailable. Begin with this template,
         replace action and fill only fields used by that action. Keep every other value as shown.
-        {"action":"unavailable","measure":"","breakdown":"","from":"","to":"","secondFrom":"","secondTo":"","categories":[],"excludedCategories":[],"merchants":[],"accounts":[],"words":[],"limit":0,"answer":""}
+        {"action":"unavailable","measure":"","breakdown":"","from":"","to":"","secondFrom":"","secondTo":"","categories":[],"excludedCategories":[],"merchants":[],"accounts":[],"words":[],"limit":0,"amount":"","answer":""}
 
         For totals, compare and largest set measure to spending or income and use inclusive calendar months
         yyyy-MM for from and to. A single month uses the same value twice. Last month is the previous calendar
@@ -57,6 +59,13 @@ struct AssistantAction: Decodable, Hashable, Sendable {
         the month before last with last month, by category.
         largest: set limit to one through ten as an integer. Keep breakdown empty.
         recurring: list detected recurring charges, including "Which charges repeat every month?". No arguments.
+        propose: only when current.question itself asks to change something. Stashed shows the person a card and
+        changes nothing until they approve it. One change, in one of three forms. To file a merchant under a
+        category: one merchant ID from findMerchants in merchants and one label in categories. To set a monthly
+        limit: one label in categories and the amount. To save up for something: its name in words, copied
+        verbatim from current.question, and the amount. Write amount as current.question does, such as $400, or as
+        a bare money ID such as F3 from current.results when it had to be looked up. Never work an amount out.
+        Keep every other field as in the template.
 
         For answer change only action and answer in the template. Write one to four short neutral sentences
         in plain prose. Reference each figure with its exact [F...] ID from current.results, using a money
@@ -77,7 +86,7 @@ struct AssistantAction: Decodable, Hashable, Sendable {
             "breakdown": ["type": "string", "enum": [""] + AssistantBreakdown.allCases.map(\.rawValue)] as [String: Any],
             "from": text, "to": text, "secondFrom": text, "secondTo": text,
             "categories": list, "excludedCategories": list, "merchants": list, "accounts": list, "words": list,
-            "limit": ["type": "integer"], "answer": text
+            "limit": ["type": "integer"], "amount": text, "answer": text
         ]
     }
 
@@ -112,7 +121,8 @@ struct AssistantAction: Decodable, Hashable, Sendable {
         return Self(action: action, measure: trim(measure), breakdown: grouping, from: trim(from), to: trim(to),
                     secondFrom: trim(secondFrom), secondTo: trim(secondTo), categories: categories.map(label),
                     excludedCategories: excludedCategories.map(label), merchants: merchants.map(label),
-                    accounts: accounts.map(label), words: words.map(trim), limit: limit, answer: prose)
+                    accounts: accounts.map(label), words: words.map(trim), limit: limit,
+                    amount: trim(amount).replacing(/^\[(F[1-9][0-9]{0,8})\]$/) { String($0.output.1) }, answer: prose)
     }
 
     private var validShape: Bool {
@@ -123,13 +133,19 @@ struct AssistantAction: Decodable, Hashable, Sendable {
         }
         guard (action == .answer) == !answer.isEmpty, answer.count <= 1500,
               answer.rangeOfCharacter(from: .controlCharacters) == nil,
-              (action == .findMerchants) == !words.isEmpty, words.count <= 4,
+              action == .propose || (action == .findMerchants) == !words.isEmpty, words.count <= 4,
+              action == .propose || amount.isEmpty, amount.count <= 24, amount.rangeOfCharacter(from: .controlCharacters) == nil,
               action == .largest ? (1...10).contains(limit) : limit == 0 else { return false }
         if action != .compare && (!secondFrom.isEmpty || !secondTo.isEmpty) { return false }
         switch action {
         case .answer, .unavailable, .recurring, .findMerchants:
             return from.isEmpty && to.isEmpty && measure.isEmpty && breakdown.isEmpty &&
                 categories.isEmpty && excludedCategories.isEmpty && merchants.isEmpty && accounts.isEmpty
+        case .propose:
+            guard from.isEmpty, to.isEmpty, measure.isEmpty, breakdown.isEmpty, excludedCategories.isEmpty, accounts.isEmpty else { return false }
+            // One merchant and a category, one category and an amount, or a name and an amount.
+            if !merchants.isEmpty { return merchants.count == 1 && categories.count == 1 && words.isEmpty && amount.isEmpty }
+            return !amount.isEmpty && (categories.count == 1 ? words.isEmpty : categories.isEmpty && words.count == 1)
         case .largest, .compare, .totals:
             guard AssistantMeasure(rawValue: measure) != nil, !from.isEmpty, !to.isEmpty else { return false }
             if action == .largest { return breakdown.isEmpty }
@@ -156,6 +172,12 @@ struct AssistantAction: Decodable, Hashable, Sendable {
         let exclusions = question.range(of: CategoryMentions.exclusionPattern, options: .regularExpression)
         let names = opening.split(separator: "\n").first { $0.hasPrefix("Categories: ") }
         let allowed = Set(names.map { String($0.dropFirst("Categories: ".count)).components(separatedBy: "; ") } ?? [])
+        if action == .propose {
+            // The book checks the amount, the name and that the question asks for a change at all.
+            guard categories.allSatisfy(allowed.contains), Set(merchants).isSubset(of: resolvedMerchants ?? []),
+                  !amount.hasPrefix("F") || visible.contains(amount) else { throw CloudMerchantError.response }
+            return try await toolbox.propose(merchant: merchants.first ?? "", category: categories.first ?? "", amount: amount, name: words.first ?? "")
+        }
         let period = try Self.period(question: question, opening: opening)
         if action == .recurring {
             // This tool returns the current schedule. It cannot honor a filter,
