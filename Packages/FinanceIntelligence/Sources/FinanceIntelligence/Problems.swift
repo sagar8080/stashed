@@ -225,7 +225,7 @@ public enum ProblemFinder {
 
     // MARK: Fees and interest
 
-    static let feeCategories: Set<String> = ["fees", "fee", "bank fees", "fees & charges", "service charges", "interest", "interest charge", "finance charge"]
+    static let feeCategories: Set<String> = ["fees", "fee", "bank fees", "fees & charges", "service charges", "interest", "interest charge", "interest charges", "finance charge"]
     static let feePattern = #"\b(FEE|FEES|INTEREST CHARGED?|FINANCE CHARGE|OVERDRAFT|NSF|LATE CHARGE|SERVICE CHARGE)\b"#
 
     /// Fees and interest charged each month, one finding per month and currency.
