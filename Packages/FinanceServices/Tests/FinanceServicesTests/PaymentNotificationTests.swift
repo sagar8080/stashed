@@ -42,3 +42,13 @@ import UserNotifications
     try await clear.value
     #expect(scheduled.isEmpty)
 }
+
+@MainActor @Test func forecastReminderCombinesDaysAndCarriesNoLedgerData() throws {
+    let calendar = Calendar(identifier: .gregorian)
+    func day(_ n: Int) -> Date { calendar.date(from: DateComponents(year:2025,month:3,day:n))! }
+    let requests = PaymentNotifications.reminders(on:[day(8)],now:day(6),calendar:calendar,bufferDates:[day(9),day(9),day(10)])
+    #expect(requests.count == 2)
+    #expect(requests.first?.content.body == "Open Stashed to review your forecast and payments.")
+    #expect(requests.last?.content.body == "Open Stashed to review your forecast.")
+    #expect(requests.allSatisfy { $0.content.userInfo.isEmpty && $0.content.attachments.isEmpty })
+}

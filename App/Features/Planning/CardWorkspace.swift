@@ -50,6 +50,12 @@ struct CardWorkspace: View {
                             Text("Program terms").font(.role(.bodyStrong))
                             PlanningDatum(label: "Base cashback", value: card.baseRate.formatted() + "%")
                             PlanningDatum(label: card.category, value: card.bonusRate.formatted() + "%")
+                            if let cap = card.terms?.monthlySpendCap {
+                                PlanningDatum(label: "Monthly bonus limit", value: planningAmount(cap, state.currency))
+                            }
+                            if let first = card.terms?.from, let last = card.terms?.through {
+                                PlanningDatum(label: "Offer dates", value: first.formatted(date: .abbreviated, time: .omitted) + " – " + last.formatted(date: .abbreviated, time: .omitted))
+                            }
                             PlanningDatum(label: "Annual fee", value: planningAmount(card.annualFee, state.currency))
                             PlanAction(text: "Edit program", icon: "pencil", id: "card-edit") { edit(card) }
                         }.frame(minWidth: 210, idealWidth: 265, maxWidth: 310)

@@ -1,8 +1,36 @@
 import Foundation
 
-/// What Stashed reads from a receipt's text. Receipt text is untrusted: only a total, a day and
-/// a short merchant name are taken from it, each checked here.
+/// What Stashed reads from a receipt's text. Receipt text is untrusted: item lines require exact reconciliation to a printed total.
 public struct Receipt: Codable, Equatable, Sendable {
+    public struct Item: Codable, Equatable, Sendable {
+        public let name: String
+        public let amount: Decimal
+        public var category: String?
+        public init(name: String, amount: Decimal, category: String? = nil) {
+            self.name = name
+            self.amount = amount
+            self.category = category
+        }
+    }
+    public func reviewed(_ lines: [Item], currency: String) -> Receipt? {
+        guard let total, total > 0, (1...200).contains(lines.count),
+              lines.allSatisfy({ line in
+                  !line.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && line.name.count <= 80 &&
+                  line.amount > 0 && line.amount <= total && CurrencyPrecision.isExact(line.amount, currency: currency) &&
+                  !(line.category ?? "").isEmpty && (line.category ?? "").count <= 80
+              }), lines.reduce(Decimal.zero, { $0 + $1.amount }) == total else { return nil }
+        var result = self
+        result.items = lines
+        return result
+    }
+
+    public func split(for charge: Decimal, currency: String) -> [SplitLine]? {
+        guard let items, reviewed(items, currency: currency) != nil, total == -charge else { return nil }
+        let lines = items.map { SplitLine(category: $0.category ?? "", amount: -$0.amount) }
+        return SplitLine.isValid(lines, total: charge, currency: currency) ? lines : nil
+    }
+
+    public var items: [Item]?
     public var merchant: String?
     public var total: Decimal?
     public var date: Date?
@@ -19,7 +47,27 @@ public enum ReceiptParser {
     /// first number can only be a day.
     public static func parse(lines: [String], calendar: Calendar = .current) -> Receipt {
         let lines = lines.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-        return Receipt(merchant: merchant(lines), total: total(lines), date: lines.lazy.compactMap { date(in: $0, calendar: calendar) }.first)
+        var receipt = Receipt(merchant: merchant(lines), total: total(lines), date: lines.lazy.compactMap { date(in: $0, calendar: calendar) }.first)
+        if let total = receipt.total, total > 0 {
+            var items = [Receipt.Item]()
+            for line in lines.prefix(200) where line.utf8.count <= 160 {
+                let upper = line.uppercased()
+                if upper.range(of: #"^(GRAND TOTAL|TOTAL|AMOUNT DUE|AMOUNT PAID)\b"#, options: .regularExpression) != nil {
+                    if amounts(in: line).last == total, !items.isEmpty, items.reduce(Decimal.zero, { $0 + $1.amount }) == total {
+                        receipt.items = items
+                    }
+                    break
+                }
+                guard upper.range(of: #"SUB[ -]?TOTAL|CASH|CARD|CREDIT|DEBIT|CHANGE|TENDER|VISA|AUTH|BALANCE|ACCOUNT|[0-9]{4}|[@*]"#, options: .regularExpression) == nil,
+                      let price = line.range(of: #"\s+[$€£]?[0-9]{1,3}\.[0-9]{2}$"#, options: .regularExpression),
+                      let amount = amounts(in: String(line[price])).first, amount > 0 else { continue }
+                let name = String(line[..<price.lowerBound])
+                guard name.count <= 60, name.contains(where: \.isLetter),
+                      name.allSatisfy({ $0.isLetter || $0.isNumber || " &'-".contains($0) }), !name.hasSuffix("-") else { continue }
+                items.append(.init(name: name, amount: amount))
+            }
+        }
+        return receipt
     }
 
     static let amountPattern = #"(?<![\d.,])(\d{1,3}(,\d{3})+|\d+)\.\d{2}(?!\d)"#
@@ -123,7 +171,7 @@ public enum ReceiptMatcher {
         let words = Set(MerchantName.key(receipt.merchant ?? "").split(separator: " ").map(String.init).filter { $0.count >= 3 })
         let found: [ReceiptMatch] = snapshot.transactions.compactMap { row in
             let paid = -row.amount
-            guard row.splitParentID == nil, window.contains(row.date), paid >= total, paid <= total * 13 / 10 else { return nil }
+            guard !row.isPending, row.date <= asOf, row.contributesToEarningsOrSpending, !CashTotals.isIncome(row), row.splitParentID == nil, window.contains(row.date), paid >= total, paid <= total * 13 / 10 else { return nil }
             let shared = words.intersection(MerchantName.key(row.merchant).split(separator: " ").map(String.init)).count
             return ReceiptMatch(row: row, exact: paid == total, sharedWords: shared)
         }

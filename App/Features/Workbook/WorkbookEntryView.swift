@@ -50,7 +50,7 @@ struct WorkbookEntryView: View {
                 .labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize().accessibilityLabel("Answer actions")
                 .disabled(isBusy)
             }
-            Label("Stashed",systemImage:"sparkles").font(PS.strong).foregroundStyle(PS.accent)
+            Label("Stashed",systemImage:Destination.workbook.symbol).font(PS.strong).foregroundStyle(PS.accent)
             if case .search = entry.answer { Caption(meta).fixedSize(horizontal: false, vertical: true) }
             switch entry.answer {
             case .search where isPrivateSearch:

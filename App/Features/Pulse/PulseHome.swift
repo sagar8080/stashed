@@ -9,6 +9,25 @@ extension PulseContent {
         } trailing: {
             vista.frame(minHeight:382)
         }
+        if let first = report.signals.shortfalls.first {
+            HStack {
+                Label(first.0 + " could fall below its buffer on " + first.1.formatted(date: .abbreviated, time: .omitted), systemImage: "calendar.badge.exclamationmark")
+                Spacer()
+                Button("Review forecast") { show(.charts, 2) }.buttonStyle(PulseAction())
+            }.pulseTile()
+        } else if let problem = state.possibleProblems.first(where: { $0.kind == .trialEnded || $0.kind == .renewalDue || $0.kind == .refundOverdue || $0.kind == .unusualCharge }) {
+            HStack {
+                Label(problem.title, systemImage: "bell")
+                Spacer()
+                Button("Review") { show(.review) }.buttonStyle(PulseAction())
+            }.pulseTile()
+        } else if let change = report.signals.comparison, let before = change.before.saved, let now = change.now.saved, now < before {
+            HStack {
+                Text("You saved " + value(before - now) + " less than in the previous 90 days.").font(PS.strong)
+                Spacer()
+                Button("Explore changes") { show(.charts, 0) }.buttonStyle(PulseAction())
+            }.pulseTile()
+        }
         let layout = mainWidth > 940 ? AnyLayout(HStackLayout(spacing:PS.gap)) : AnyLayout(VStackLayout(spacing:PS.gap))
         layout {
             miniSpend.frame(minHeight:280)
@@ -56,9 +75,9 @@ extension PulseContent {
                         if let amount = history[i].displayBalance {
                             let series = runs[i]
                             LineMark(x:.value("Month",history[i].date),y:.value("Balance",amountValue(amount)),series:.value("Run",series))
-                                .foregroundStyle(PS.iris).lineStyle(StrokeStyle(lineWidth:3))
+                                .foregroundStyle(PS.accent).lineStyle(StrokeStyle(lineWidth:3))
                             PointMark(x:.value("Month",history[i].date),y:.value("Balance",amountValue(amount)))
-                                .foregroundStyle(history[i].isEstimated ? PS.slate : PS.iris).symbolSize(i==history.count-1 ? 65 : 20)
+                                .foregroundStyle(history[i].isEstimated ? PS.slate : PS.accent).symbolSize(i==history.count-1 ? 65 : 20)
                         }
                     }
                 }.chartYScale(domain:.automatic(includesZero:false)).frame(height:155)
@@ -74,7 +93,7 @@ extension PulseContent {
                 Spacer()
             }
             HStack {
-                PulseLegend(cur+" balance",PS.iris)
+                PulseLegend(cur+" balance",PS.accent)
                 if history.contains(where:\.isEstimated) { PulseLegend("Estimated",PS.slate) }
                 Spacer()
                 Button("See what changed") { state.selectionDate=state.reference; show(.netWorth) }.buttonStyle(.pressable).foregroundStyle(PS.accent)
@@ -88,7 +107,7 @@ extension PulseContent {
         let text = slide == 0 ? (plan ? "See what could change if you repeat these spending cuts." : "Set a savings target and see how soon you could get there.") : slide == 1 ? "Compare what monthly deposits could become under different returns." : "Trace changes from categories to individual purchases."
         return VStack(alignment:.leading,spacing:Space.x3) {
             HStack {
-                Label("Worth a look",systemImage:"sparkles").font(PS.strong)
+                Label("Worth a look",systemImage:"bookmark").font(PS.strong)
                 Spacer()
                 ForEach([-1,1],id:\.self) { step in
                     Button { session.slide=(slide+step+3)%3 } label: {
@@ -129,12 +148,12 @@ extension PulseContent {
                         ForEach(running.indices,id:\.self) { i in
                             LineMark(x:.value("Day",i), y:.value("Spending",amountValue(running[i])),series:.value("Month",p.label))
                                 .lineStyle(StrokeStyle(lineWidth:2.5,dash:p.id == report.now.id ? []:[5,4]))
-                                .foregroundStyle(p.id == report.now.id ? PS.iris : PS.slate)
+                                .foregroundStyle(p.id == report.now.id ? PS.accent : PS.slate)
                         }
                     }
                 }
             }.chartYAxis(.hidden).frame(height:96)
-            HStack { PulseLegend(report.now.label,PS.iris); PulseLegend(report.prior.label,PS.slate) }
+            HStack { PulseLegend(report.now.label,PS.accent); PulseLegend(report.prior.label,PS.slate) }
         }.pulseCard()
     }
     var miniFlow: some View {
@@ -142,15 +161,15 @@ extension PulseContent {
             PulseHeading("Cash flow") { show(.flow) }
             Text(report.now.observed ? signedMoney(report.now.flow.netSavings,cur) : "—").pulseMetric()
             PulseNote("Income less spending, month to date")
-            Chart(report.periods) { p in
+            Chart(report.calendarPeriods.suffix(6)) { p in
                 if p.observed {
                     BarMark(x:.value("Period",p.label), y:.value("Income",amountValue(p.flow.netIncome)))
                         .position(by:.value("Measure","Income")).foregroundStyle(PS.sea).cornerRadius(4)
                     BarMark(x:.value("Period",p.label),y:.value("Spending",amountValue(p.flow.netSpending)))
                         .position(by:.value("Measure","Spending")).foregroundStyle(PS.peach).cornerRadius(4)
                 }
-            }.chartXScale(domain:report.periods.map(\.label)).chartYAxis(.hidden).frame(height:96)
-            HStack { PulseLegend("Income",PS.sea); PulseLegend("Spending",PS.peach); PulseNote("Days 1–\(report.now.days)") }
+            }.chartXScale(domain:report.calendarPeriods.suffix(6).map(\.label)).chartYAxis(.hidden).frame(height:96)
+            HStack { PulseLegend("Income",PS.sea); PulseLegend("Spending",PS.peach); PulseNote("\(report.now.label) to date") }
         }.pulseCard()
     }
     private var miniAccounts: some View {

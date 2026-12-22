@@ -21,7 +21,7 @@ LINKS = {FRAMEWORK + name: dest for name, dest in {
     "Versions/Current": "A"}.items()}
 SIGNATURES = {p + "_CodeSignature/CodeResources" for p in (
     "Contents/", "Contents/PlugIns/SafariWebExtension.appex/Contents/",
-    BANK_CONTENTS, "Contents/XPCServices/StashedModelHelper.xpc/Contents/", FRAMEWORK + "Versions/A/")}
+    "Contents/PlugIns/StashedWidget.appex/Contents/", BANK_CONTENTS, "Contents/XPCServices/StashedModelHelper.xpc/Contents/", FRAMEWORK + "Versions/A/")}
 RESOURCES = {
     "Contents/Resources/Docling/": ROOT / "Tools/Docling",
     "Contents/PlugIns/SafariWebExtension.appex/Contents/Resources/": ROOT / "Extensions/SafariWebExtension/Resources",
@@ -97,6 +97,7 @@ PLAID = re.compile(rb"""(?ix)
 """)
 
 BANK_ENDPOINTS = {
+    b"/investments/holdings/get", b"/investments/transactions/get", b"/liabilities/get",
     b"/link/token/create", b"/link/token/get", b"/item/public_token/exchange",
     b"/item/get", b"/transactions/refresh", b"/accounts/get", b"/institutions/get_by_id", b"/transactions/sync", b"/item/remove",
 }
@@ -190,17 +191,26 @@ def check_plaid_client(data, *, loopback=False):
             "direct Plaid client")
 
 
-def check_bank_helper(data, *, swift=False):
+def check_bank_helper(data, *, swift=False, engine=False):
     # Swift can inline short strings in machine instructions. Check the complete
     # endpoint set and Link request in source, plus forbidden markers in the build.
     content = data.replace(b"\0", b"")
-    require(not UNSUPPORTED_API.search(content.lower()), "unsupported bank endpoint")
+    # Match complete literals before flattening NULs. Mach-O aligns adjacent C strings
+    # with zero padding, so flattening first can join two unrelated endpoint names.
+    checked = re.sub(rb'/(?:investments/(?:holdings|transactions)|liabilities)/get(?=["\x00]|$)', b"", data)
+    checked = checked.replace(b"\0", b"")
+    require(not UNSUPPORTED_API.search(checked.lower()), "unsupported bank endpoint")
+    if engine:
+        for allowed in (b'parameters["additional_consented_products"] = ["investments", "liabilities"].filter { status.missing.contains($0) }',
+                        b'parameters["products"] = nil', b'parameters["optional_products"] = ["investments", "liabilities"]'):
+            require(content.count(allowed) <= 1, "unexpected bank consent request")
+            content = content.replace(allowed, b"")
     require(not re.search(rb'(?i)["\x27](?:[a-z_]+_)?products["\x27]', ONLY_TRANSACTIONS.sub(b"", content)),
             "unsupported bank product")
     require(not re.search(rb'(?i)(?:^|[^a-z0-9])(?:[0-9a-f]{24}|[0-9a-f]{30}|[0-9a-f]{32})(?:$|[^a-z0-9])',
                           content), "embedded bank credential")
     if swift:
-        paths = re.findall(rb'"(/(?:link|item|accounts|institutions|transactions)/[^"]*)"', content)
+        paths = re.findall(rb'"(/(?:link|item|accounts|institutions|transactions|investments|liabilities)/[^"]*)"', content)
         require(set(paths) <= BANK_ENDPOINTS, "unsupported bank endpoint")
 
 
@@ -211,6 +221,11 @@ def check_bank_contract():
     require(endpoints == BANK_ENDPOINTS, "bank helper endpoint set")
     require(set(re.findall(rb'"(https?://[^"]+)"', api)) ==
             {b"https://sandbox.plaid.com", b"https://production.plaid.com"}, "bank helper origins")
+    require(engine.count(b'parameters["optional_products"] = ["investments", "liabilities"]') == 1 and
+            b'details: request.interaction == "trialDetails"' in engine, "optional bank consent")
+    require(engine.count(b'parameters["additional_consented_products"] = ["investments", "liabilities"].filter { status.missing.contains($0) }') == 1 and
+            engine.count(b'parameters["products"] = nil') == 1 and b'case .upgrade, .confirmUpgrade:' in engine,
+            "existing bank consent")
     require(len(ONLY_TRANSACTIONS.findall(engine)) == 1, "bank helper product set")
 
 
@@ -234,7 +249,7 @@ def source_content(name, data):
     check_model_keys(data)
     check_plaid(data)
     if re.fullmatch(r"BankHelper/[^/]+\.swift", name):
-        check_bank_helper(data, swift=True)
+        check_bank_helper(data, swift=True, engine=name == "BankHelper/BankEngine.swift")
     elif name not in DIRECT_TOOLS:
         check_plaid_client(data, loopback=name in CALLBACK_FILES)
     # Detect a renamed export or a credential container even if its extension was changed.

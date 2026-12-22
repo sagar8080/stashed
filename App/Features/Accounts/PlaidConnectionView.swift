@@ -8,6 +8,8 @@ struct PlaidConnectionView: View {
     @Bindable var state: AppState
     @Environment(\.openURL) private var openURL
     @State private var environment = PlaidEnvironment.sandbox
+    @State private var details = false
+    @State private var upgrading: PlaidDirectory.Bank?
     @State private var clientID = ""
     @State private var forgetting: PlaidDirectory.Bank?
     @State private var password = ""
@@ -44,6 +46,18 @@ struct PlaidConnectionView: View {
             } message: { _ in
                 Text("Check your Plaid Dashboard first. Forgetting removes the local reference only. It cannot revoke remote access or restore a Trial slot.")
             }
+        .confirmationDialog("Add investments and loan details?", isPresented: Binding(
+            get: { upgrading != nil }, set: { if !$0 { upgrading = nil } }
+        ), presenting: upgrading) { bank in
+            Button("I confirm free Trial access. Enable available details") {
+                Task {
+                    if let url = await state.changeDetails(bank.id, action: .begin) { openURL(url) }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Enable read-only investment and loan details supported by this connection. If Plaid needs more permission, a browser will open. Paid plans may be charged per product. macOS may ask once for Keychain access.")
+        }
         .confirmationDialog("Remove this bank link?", isPresented: Binding(
             get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { bank in
                 Button("Remove link", role: .destructive) { Task { await state.disconnectPlaid(bank.id) } }
@@ -115,6 +129,7 @@ struct PlaidConnectionView: View {
                 bankRow(bank)
             }
             if directory.banks.allSatisfy(\.connected) {
+                if directory.server == nil { optionalDetails }
                 Button("Link another institution", systemImage: "plus") { start() }
                     .buttonStyle(.borderedProminent)
             }
@@ -149,7 +164,25 @@ struct PlaidConnectionView: View {
                 }
                 Button(bank.connected ? "Disconnect…" : "Cancel link…") { removing = bank }
             }
-            if bank.connected { BankActivityView(state: state, bank: bank) }
+            if bank.connected {
+                BankActivityView(state: state, bank: bank)
+                if let issue = bank.detailIssue { Text(issue).foregroundStyle(Color.attention) }
+                else if bank.trialDetails == true { Text("Updates enabled for supported details").foregroundStyle(Color.textSecondary) }
+                if state.plaid?.server == nil {
+                    if let expiry = bank.pendingDetails, expiry > .now {
+                        HStack {
+                            Button("I’ve finished in Plaid. Enable Trial details") {
+                                Task { _ = await state.changeDetails(bank.id, action: .finish) }
+                            }
+                            Button("Cancel update") { Task { _ = await state.changeDetails(bank.id, action: .cancel) } }
+                        }
+                    } else {
+                        Button(bank.trialDetails == true ? "Review investment and loan access…" : "Add investment and loan details…") {
+                            upgrading = bank
+                        }
+                    }
+                }
+            }
             if let problem = state.plaidRecovery[bank.id] {
                 Text(problem.localizedDescription).foregroundStyle(Color.attention)
                 HStack {
@@ -227,10 +260,19 @@ struct PlaidConnectionView: View {
         .privacySensitive()
     }
 
+    private var optionalDetails: some View {
+        VStack(alignment: .leading, spacing: Space.x1) {
+            Toggle("I’ve confirmed free Trial access. Include investments and liabilities.", isOn: $details)
+            Text("For this new connection only. Reads supported holdings, trades and loan terms on manual sync. Upgrading Plaid to a paid plan can start subscription charges.")
+                .font(PS.small).foregroundStyle(PS.secondary)
+        }
+    }
+
     private var setup: some View {
         VStack(alignment: .leading, spacing: Space.x3) {
             credentials
             if environment == .production {
+                optionalDetails
                 Text("The bank helper encrypts your keys on this Mac. Your first sync runs after approval. Periodic refresh is off by default.")
                     .font(.role(.caption)).foregroundStyle(Color.textSecondary)
             } else {
@@ -258,13 +300,15 @@ struct PlaidConnectionView: View {
 
     private func start() {
         let mode = environment
+        let include = details && mode == .production && state.plaid?.server == nil
+        details = false
         let session = state.session
         let reuse = mode == .production && state.plaid != nil
         let identifier = reuse ? "" : clientID, key = reuse ? "" : password
         clear()
         state.errorMessage = nil
         Task {
-            guard let url = await state.startPlaid(clientID: identifier, secret: key, environment: mode),
+            guard let url = await state.startPlaid(clientID: identifier, secret: key, environment: mode, trialDetails: include),
                   session == state.session, state.personalReady else { return }
             openURL(url, completion: state.plaidBrowserCompletion(for: mode))
         }

@@ -13,6 +13,7 @@ case "$suite" in
 esac
 python3 Scripts/privacy-check.py
 python3 Scripts/test-privacy.py
+python3 Scripts/test-r2.py
 if [[ "$suite" == all || "$suite" == app || "$suite" == packages || "$suite" == cloud ]]; then
     echo 'Checking design, packages, app and workspace lifecycle'
     args=("$suite")

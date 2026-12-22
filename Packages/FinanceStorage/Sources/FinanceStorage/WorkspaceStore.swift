@@ -109,6 +109,13 @@ enum WorkspaceTables {
                            accountID: row["accountID"], annualFee: try LedgerStore.decode(row["annualFee"]),
                            currency: row["currency"])
         }
+        if let data = try Data.fetchOne(db, sql: "SELECT data FROM setting WHERE name = 'card.bonuses.v1'") {
+            let terms = try JSONDecoder().decode([String:BonusTerms].self, from: data)
+            for index in result.cards.indices {
+                let key = result.cards[index].id.uuidString
+                result.cards[index].terms = terms[key]
+            }
+        }
         if let seconds = try Double?.fetchOne(db, sql: "SELECT lastSync FROM syncState WHERE source = ?", arguments: [syncSource]) {
             result.lastSync = seconds.map(Date.init(timeIntervalSinceReferenceDate:))
         }
@@ -154,6 +161,16 @@ enum WorkspaceTables {
                 """, arguments: [item.id.uuidString, item.name, try LedgerStore.encode(item.baseRate), item.category,
                                  try LedgerStore.encode(item.bonusRate), item.accountID, try LedgerStore.encode(item.annualFee),
                                  item.currency, position, now])
+        }
+
+        if old.cards != new.cards {
+            let terms = Dictionary(uniqueKeysWithValues: new.cards.compactMap { card in card.terms.map { (card.id.uuidString, $0) } })
+            if terms.isEmpty {
+                try db.execute(sql: "DELETE FROM setting WHERE name = 'card.bonuses.v1'")
+            } else {
+                try db.execute(sql: "INSERT INTO setting (name, data) VALUES ('card.bonuses.v1', ?) ON CONFLICT(name) DO UPDATE SET data = excluded.data",
+                               arguments: [try JSONEncoder().encode(terms)])
+            }
         }
 
         if old.lastSync != new.lastSync {

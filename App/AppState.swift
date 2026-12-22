@@ -10,7 +10,7 @@ import FinanceIntelligence
 extension CardPreference {
     var rule: RewardCard {
         RewardCard(id: id.uuidString, name: name, baseRate: baseRate / 100,
-                   categoryRates: [category: bonusRate / 100], annualFee: annualFee)
+                   categoryRates: [category: bonusRate / 100], annualFee: annualFee, terms: terms)
     }
 }
 
@@ -976,7 +976,17 @@ final class AppState {
 
     func refreshReminders() async {
         guard defaults.bool(forKey: "paymentReminders"), !isSample else { return }
-        do { try await PaymentNotifications.refresh(snapshot, now: .now, excluding: reviewDecisions.notBills) }
+        let generation = session
+        let revision = ledgerRevision
+        var bufferDates: [Date] = []
+        if defaults.bool(forKey: "forecastReminders") {
+            let context = ForecastContext(analytics: analytics, bills: activeBills, through: throughToday, records: records)
+            bufferDates = (try? await Self.background { context.cashForecasts.compactMap(\.shortfallDate) }) ?? []
+        }
+        guard !Task.isCancelled, generation == session, revision == ledgerRevision, personalReady,
+              defaults.bool(forKey: "paymentReminders") else { return }
+        do { try await PaymentNotifications.refresh(snapshot, now: .now, excluding: reviewDecisions.notBills,
+                                                    bufferDates: defaults.bool(forKey: "forecastReminders") ? bufferDates : []) }
         catch { if !Task.isCancelled && !isLocked { errorMessage = "The ledger was saved. Payment reminders could not be scheduled." } }
     }
 }

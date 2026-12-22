@@ -54,6 +54,7 @@ if [[ ${1:-} == sign ]]; then
     }
     sign_component "$framework"
     sign_component --entitlements Config/SafariWebExtension.entitlements "$app/Contents/PlugIns/SafariWebExtension.appex"
+    sign_component --entitlements Config/StashedWidget.entitlements "$app/Contents/PlugIns/StashedWidget.appex"
     sign_component --entitlements BankHelper/BankHelper.entitlements "$app/Contents/XPCServices/StashedBankHelper.xpc"
     sign_component --entitlements Config/ModelHelper.entitlements "$app/Contents/XPCServices/StashedModelHelper.xpc"
     sign_component --entitlements Config/Stashed.entitlements "$app"

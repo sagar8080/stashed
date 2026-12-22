@@ -103,7 +103,7 @@ public struct SubscriptionDetectionRule: FinancialInsightRule {
     public init() {}
 
     public func evaluate(context: FinancialContext) async throws -> [FinancialInsight] {
-        let subscriptions = context.recurring.filter { $0.category.lowercased() == "subscriptions" && $0.frequency == .monthly }
+        let subscriptions = context.recurring.filter { BillIncreaseRule.reviewable($0) && $0.category.lowercased() == "subscriptions" && $0.frequency == .monthly }
         guard !subscriptions.isEmpty else { return [] }
         let total = subscriptions.reduce(0) { $0 + $1.amount }
         return [FinancialInsight(id: id, title: "Monthly subscriptions",
@@ -132,11 +132,18 @@ public struct BillIncreaseRule: FinancialInsightRule {
     // These descriptors identify the billing platform. Two charges may be for different services.
     private static let sharedBilling: Set<String> = ["apple.com", "itunes.com", "apple", "apple services", "apl", "apl itunes"]
 
+    public static func reviewable(_ payment: RecurringPayment) -> Bool {
+        payment.merchant != LedgerOverlay.privateLabel && !sharedBilling.contains(payment.merchantKey)
+    }
+
+    public static func increased(_ payment: RecurringPayment) -> Bool {
+        let change = payment.amount - payment.previousAmount
+        return reviewable(payment) && change >= 1 && change >= payment.previousAmount / 20
+    }
+
     public func evaluate(context: FinancialContext) async throws -> [FinancialInsight] {
         context.recurring.compactMap { payment in
-            guard payment.merchant != LedgerOverlay.privateLabel, !Self.sharedBilling.contains(payment.merchantKey) else { return nil }
-            let change = payment.amount - payment.previousAmount
-            guard change >= 1, change >= payment.previousAmount / 20 else { return nil }
+            guard Self.increased(payment) else { return nil }
             return FinancialInsight(id: id + "." + payment.id, title: "\(payment.merchantName) charged more",
                                     detail: "The last charge was \(context.money(payment.amount)), up from \(context.money(payment.previousAmount)).", evidence: context.supportingRows(for: [payment]))
         }
@@ -169,7 +176,7 @@ public struct SavingsOpportunityRule: FinancialInsightRule {
     public init() {}
 
     public func evaluate(context: FinancialContext) async throws -> [FinancialInsight] {
-        let subscriptions = context.recurring.filter { $0.category.lowercased() == "subscriptions" && $0.frequency == .monthly }
+        let subscriptions = context.recurring.filter { BillIncreaseRule.reviewable($0) && $0.category.lowercased() == "subscriptions" && $0.frequency == .monthly }
         guard let largest = subscriptions.max(by: { $0.amount < $1.amount }) else { return [] }
         return [FinancialInsight(id: id + "." + largest.id, title: "Review \(largest.merchantName)",
                                  detail: "At the latest monthly rate, this subscription would cost \(context.money(largest.amount * 12)) over a year.", evidence: context.supportingRows(for: [largest]))]

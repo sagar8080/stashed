@@ -77,7 +77,7 @@ extension PulseContent {
         } trailing: {
             gauge.frame(minHeight: 457)
         }
-        chartTrio { spendingMap } second: { heatStrip } third: { growthPreview }
+        LazyVStack { chartTrio { spendingMap } second: { heatStrip } third: { growthPreview } }
     }
     func chartTrio<A: View,B: View,C: View>(@ViewBuilder first: () -> A, @ViewBuilder second: () -> B, @ViewBuilder third: () -> C) -> some View {
         let layout = mainWidth > 940 ? AnyLayout(HStackLayout(spacing: PS.gap)) : AnyLayout(VStackLayout(spacing: PS.gap))
@@ -89,11 +89,16 @@ extension PulseContent {
     }
     var combo: some View {
         @Bindable var ui = session
-        let metric = ui.metric, index = ui.period, current = report.periods[index]
+        let periods = report.trends(sameDays: ui.sameDays)
+        let metric = ui.metric, index = ui.period, current = periods[index]
+        let entries = current.entries(metric)
         let name = ["Income","Spending","Left over"][metric]
-        let color = metric == 1 ? PS.iris : PS.sea
-        let previous = report.rolling(index - 1, metric: metric)
-        let prior = index > 0 && current.days == report.periods[index-1].days ? previous : nil
+        let color = metric == 1 ? PS.accent : PS.sea
+        let averages = periods.indices.map {
+            PulseReport.rolling(periods, index: $0, metric: metric, calendarMonths: !ui.sameDays)
+        }
+        let prior = index > 0 && current.comparable(to: periods[index-1], calendarMonths: !ui.sameDays)
+            ? averages[index-1] : nil
         return VStack(alignment: .leading, spacing: Space.x3) {
             HStack {
                 Text(name + " over time").font(PS.heading)
@@ -102,41 +107,61 @@ extension PulseContent {
             }
             HStack {
                 Text(current.value(metric).map(value) ?? "—").pulseMetric()
-                PulseNote("\(current.label) 1–\(current.days)")
+                PulseNote(current.rangeLabel)
                 if let prior, let v = current.value(metric) {
                     Text(signedMoney(v-prior,cur) + " vs. 3-month average").font(PS.small)
                         .foregroundStyle(v == prior ? PS.secondary : (v > prior) == (metric == 1) ? PS.loss : PS.gain)
                 }
             }
             HStack {
-                PulseLegend("Days 1–\(report.now.days), where available",color)
-                PulseLegend("3-month rolling average",PS.peach)
+                Picker("Comparison period", selection: $ui.sameDays) {
+                    Text("Calendar months").tag(false)
+                    Text("Same days").tag(true)
+                }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 Spacer()
-                if let rolling = report.rolling(index, metric: metric) { Text(value(rolling)).font(PS.strong) }
+                PulseLegend(ui.sameDays ? "Through day \(report.now.days)" : "\(report.now.label) to date", color)
+                if averages.contains(where: { $0 != nil }) {
+                    PulseLegend("3-month average", PS.peach)
+                }
             }
             Chart {
-                ForEach(report.periods.indices,id: \.self) { i in
-                    let point = report.periods[i]
+                ForEach(periods.indices,id: \.self) { i in
+                    let point = periods[i]
                     if let amount = point.value(metric) {
-                        BarMark(x: .value("Month",i), y: .value(name,amountValue(amount)), width: .fixed(48))
-                            .foregroundStyle(color.opacity(i == index ? 1 : 0.36)).cornerRadius(7)
+                        // Numeric month indices form a continuous scale. Give every bar
+                        // explicit edges on that scale, including when the line is absent.
+                        let x = Double(i)
+                        let y = amountValue(amount)
+                        if amount == 0 {
+                            RuleMark(xStart: .value("Start", x - 0.29), xEnd: .value("End", x + 0.29),
+                                     y: .value(name, 0.0))
+                                .lineStyle(StrokeStyle(lineWidth: 2)).foregroundStyle(color)
+                                .accessibilityLabel(point.rangeLabel).accessibilityValue(value(amount))
+                        } else {
+                            RectangleMark(xStart: .value("Start", x - 0.29), xEnd: .value("End", x + 0.29),
+                                          yStart: .value("Lower", min(0, y)), yEnd: .value("Upper", max(0, y)))
+                                .foregroundStyle(color.opacity(i == index ? 1 : 0.50)).cornerRadius(4)
+                                .accessibilityLabel(point.rangeLabel).accessibilityValue(value(amount))
+                        }
                     }
-                    if let roll = report.rolling(i,metric: metric) {
-                        LineMark(x: .value("Month",i), y: .value("Rolling",amountValue(roll)))
+                    if let roll = averages[i] {
+                        let segment = averages.prefix(i).filter { $0 == nil }.count
+                        LineMark(x: .value("Month", Double(i)), y: .value("Rolling",amountValue(roll)), series: .value("Run", segment))
                             .foregroundStyle(PS.peach).lineStyle(StrokeStyle(lineWidth: 3)).symbol(.circle)
                     }
                 }
-            }.chartXScale(domain: -0.5...5.5)
-                .chartXAxis { AxisMarks(values: Array(0..<6)) { tick in
-                    if let i = tick.as(Int.self), report.periods.indices.contains(i) {
-                        AxisValueLabel { Text(report.periods[i].label) }
+            }.chartXScale(domain: -0.5...(Double(periods.count) - 0.5))
+                .chartXAxis { AxisMarks(values: periods.indices.map { Double($0) }) { tick in
+                    if let x = tick.as(Double.self), periods.indices.contains(Int(x)) {
+                        AxisValueLabel { Text(periods[Int(x)].label) }
                     }
                 } }
                 .chartOverlay { proxy in
                     GeometryReader { box in
                         Rectangle().fill(.clear).contentShape(Rectangle()).onTapGesture { p in
-                            if let frame = proxy.plotFrame, let i: Double = proxy.value(atX: p.x - box[frame].minX) {
-                                ui.period = max(0,min(5,Int(i.rounded())))
+                            if let frame = proxy.plotFrame, box[frame].contains(p),
+                               let i: Double = proxy.value(atX: p.x - box[frame].minX) {
+                                ui.period = max(0, min(periods.count - 1, Int(i.rounded())))
                             }
                         }
                     }
@@ -144,25 +169,35 @@ extension PulseContent {
             Spacer(minLength: 0)
             Divider()
             HStack {
-                PulseNote("Months without recorded income or spending appear as gaps.")
+                PulseNote(!current.observed ? "No income or spending recorded for these dates." :
+                          current.covered ? "Select a month to explore it." : "Some days may be missing from your records.")
                 Spacer()
-                Button("See entries") { rows(current.flow.postings,current.label) }.disabled(current.flow.postings.isEmpty)
+                Button("See entries (\(entries.count))") { rows(entries, name + ", " + current.rangeLabel) }
+                    .disabled(entries.isEmpty)
                     .buttonStyle(.pressable).foregroundStyle(PS.accent)
             }
         }.pulseCard()
     }
     var gauge: some View {
         let budget = report.budget, used = report.used
-        let hasBudget = budget > 0
-        let income = report.now.flow.netIncome, spend = report.now.flow.netSpending
+        let periods = report.trends(sameDays: session.sameDays)
+        let current = periods[session.period]
+        let hasBudget = budget > 0 && session.period == periods.count - 1 && session.metric == 1
+        let income = current.flow.netIncome, spend = current.flow.netSpending
+        let deposits = current.entries(0)
         let base = hasBudget ? budget : income
         let spent = hasBudget ? used : spend
         let over = spent > base
-        let parts = [PulseSlice(name: "Spent", amount: max(0,spent), color: over ? PS.loss : PS.iris),
+        let parts = [PulseSlice(name: "Spent", amount: max(0,spent), color: over ? PS.loss : PS.accent),
                      PulseSlice(name: "Remaining", amount: max(0,base-max(0,spent)), color: PS.sea)]
         return VStack(alignment: .leading, spacing: Space.x3) {
-            PulseHeading(hasBudget ? "Monthly budget" : "Share of income") { show(.budgets) }
-            if base > 0 && (hasBudget || report.now.observed) {
+            if hasBudget {
+                PulseHeading("Monthly budget") { show(.budgets) }
+            } else {
+                PulseHeading("Share of income")
+            }
+            PulseNote(current.rangeLabel)
+            if base > 0 {
                 if spent < 0 {
                     Text(value(-spent)).pulseMetric(PS.large).foregroundStyle(PS.gain)
                     PulseNote("Refunds exceeded purchases by this amount.")
@@ -170,18 +205,26 @@ extension PulseContent {
                     PulseRing(slices: parts, gauge: true, center: amountValue(spent/base).formatted(.percent.precision(.fractionLength(0))), caption: "spent")
                         .frame(height: 182)
                 }
-                PulseLegend(hasBudget ? "Budgeted spending" : "Net spending",over ? PS.loss : PS.iris,value(spent))
+                PulseLegend(hasBudget ? "Budgeted spending" : "Net spending",over ? PS.loss : PS.accent,value(spent))
                 PulseLegend(hasBudget ? "Monthly limits" : "Net income",PS.slate,value(base))
                 PulseLegend(over ? "Over" : "Remaining",over ? PS.loss : PS.sea,value(abs(base - spent)))
+            } else if current.observed {
                 Spacer()
-                Divider()
-                PulseNote(hasBudget ? "Includes only categories with limits." : "Set monthly limits in Budgets to track your plan.")
+                Text(value(income)).pulseMetric(PS.large)
+                PulseNote(income < 0 ? "Income reversals exceeded deposits." : "No net income for these dates.")
+                PulseLegend("Net spending", PS.accent, value(spend))
             } else {
                 Spacer()
-                Image(systemName: "gauge.with.dots.needle.33percent").font(PS.large).foregroundStyle(PS.iris)
-                PulseNote("Create a spending limit to see how much of your monthly budget remains.")
-                Spacer()
-                Button("Set a budget") { show(.budgets) }.buttonStyle(PulseAction(primary: true))
+                PulseNote("No income or spending recorded for these dates.")
+            }
+            Spacer()
+            if hasBudget {
+                Divider()
+                PulseNote("Includes only categories with limits.")
+            } else if !deposits.isEmpty {
+                Divider()
+                Button("See income entries (\(deposits.count))") { rows(deposits, "Income, " + current.rangeLabel) }
+                    .buttonStyle(.pressable).foregroundStyle(PS.accent)
             }
         }.pulseCard()
     }

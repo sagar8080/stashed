@@ -5,7 +5,7 @@ import ImageIO
 import Vision
 
 /// Reads a photographed or scanned receipt on the Mac with the system's text recognizer.
-/// Nothing leaves the Mac, and only a total, a day and a merchant name are kept from the text.
+/// Nothing leaves the Mac, and only structured receipt fields are returned.
 public enum ReceiptReader {
     static let imageBytes = 32 * 1024 * 1024
     static let longestSide = 3000

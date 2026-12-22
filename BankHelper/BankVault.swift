@@ -7,7 +7,7 @@ import Synchronization
 /// The production vault belongs to the bank service's sandbox. The key is
 /// random per profile and never supplied by the main application.
 protocol BankKeys: Sendable {
-    func get(_ profile: UUID, manualSync: Bool) throws -> SymmetricKey?
+    func get(_ profile: UUID, allowInteraction: Bool) throws -> SymmetricKey?
     func create(_ profile: UUID) throws -> SymmetricKey
     func delete(_ profile: UUID) throws
 }
@@ -39,14 +39,14 @@ struct BankKeychain: BankKeys {
     }
 
     // The helper is a separate process. Serialize even unrelated XPC clients
-    // while suppressing login-keychain UI. Only an explicit sync may read interactively.
+    // while suppressing login-keychain UI. Only manual sync or a user-confirmed bank details update may prompt.
     private static let gate = NSLock()
-    static func perform(_ query: [String: Any], manualSync: Bool = false, _ operation: (CFDictionary) -> OSStatus) throws -> OSStatus {
+    static func perform(_ query: [String: Any], allowInteraction: Bool = false, _ operation: (CFDictionary) -> OSStatus) throws -> OSStatus {
         gate.lock()
         defer { gate.unlock() }
         // Let macOS handle the login Keychain password if required. Never
         // override an existing OS restriction or request a password ourselves.
-        if manualSync { return operation(query as CFDictionary) }
+        if allowInteraction { return operation(query as CFDictionary) }
         var previous = DarwinBoolean(false)
         guard SecKeychainGetUserInteractionAllowed(&previous) == errSecSuccess,
               SecKeychainSetUserInteractionAllowed(false) == errSecSuccess else {
@@ -61,12 +61,12 @@ struct BankKeychain: BankKeys {
         return operation(request as CFDictionary)
     }
 
-    func get(_ profile: UUID, manualSync: Bool = false) throws -> SymmetricKey? {
+    func get(_ profile: UUID, allowInteraction: Bool = false) throws -> SymmetricKey? {
         var query = query(profile)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
-        let status = try Self.perform(query, manualSync: manualSync) { SecItemCopyMatching($0, &result) }
+        let status = try Self.perform(query, allowInteraction: allowInteraction) { SecItemCopyMatching($0, &result) }
         if status == errSecItemNotFound { return nil }
         try Self.check(status)
         guard var data = result as? Data else { throw BankFailure("KEYCHAIN_INVALID") }
@@ -107,10 +107,10 @@ final class BankVault: BankStore {
         private let vault: BankVault
         private let access: Mutex<ReadKey?>
 
-        private let manualSync: Mutex<Bool>
+        private let allowInteraction: Mutex<Bool>
 
-        init(_ vault: BankVault, reusing previous: ReadKey?, manualSync: Bool = false) {
-            self.manualSync = Mutex(manualSync)
+        init(_ vault: BankVault, reusing previous: ReadKey?, allowInteraction: Bool = false) {
+            self.allowInteraction = Mutex(allowInteraction)
             self.vault = vault
             access = Mutex(previous?.profile == vault.profile ? previous : nil)
         }
@@ -123,14 +123,75 @@ final class BankVault: BankStore {
         }
 
         func load() throws -> BankState? {
-            let manual = manualSync.withLock { value in defer { value = false }; return value }
-            guard let (state, verified) = try vault.open(reusing: takeKey(), manualSync: manual) else { return nil }
+            let manual = allowInteraction.withLock { value in defer { value = false }; return value }
+            guard let (state, verified) = try vault.open(reusing: takeKey(), allowInteraction: manual) else { return nil }
             try Task.checkCancellation()
             access.withLock { $0 = verified }
             return state
         }
 
         func save(_ state: BankState?) throws { throw BankFailure("BAD_REQUEST") }
+    }
+
+    // Only an explicit update can issue this authorization. It is distinct
+    // from the session read key and can only continue that same Link flow.
+    struct PendingUpdate: Sendable {
+        fileprivate let handle: String
+        fileprivate let expires: Date
+        fileprivate let verified: ReadKey
+
+        func matches(_ key: ReadKey?) -> Bool {
+            guard let key, expires > Date() else { return false }
+            return verified.profile == key.profile && verified.fileID == key.fileID && verified.digest == key.digest
+        }
+    }
+
+    final class DetailUpdate: BankStore {
+        private let vault: BankVault
+        private let handle: String
+        private let begin: Bool
+        private let previous: PendingUpdate?
+        private let loaded = Mutex(false)
+        private let verified = Mutex<ReadKey?>(nil)
+        private let pending = Mutex<PendingUpdate?>(nil)
+
+        init(_ vault: BankVault, handle: String, begin: Bool, previous: PendingUpdate?) {
+            self.vault = vault
+            self.handle = handle
+            self.begin = begin
+            self.previous = previous
+        }
+
+        func load() throws -> BankState? {
+            guard loaded.withLock({ value in defer { value = true }; return !value }) else {
+                throw BankFailure("BAD_REQUEST")
+            }
+            let reuse = !begin && previous?.handle == handle && (previous?.expires ?? .distantPast) > Date()
+            guard let (state, key) = try vault.open(reusing: reuse ? previous?.verified : nil,
+                                                    allowInteraction: begin) else { return nil }
+            verified.withLock { $0 = key }
+            // A poll before the browser handoff may return without saving.
+            if !begin, let update = state.upgrades?[handle], update.expires > Date() {
+                pending.withLock { $0 = PendingUpdate(handle: handle, expires: update.expires, verified: key) }
+            }
+            return state
+        }
+
+        func save(_ state: BankState?) throws {
+            guard let state, let key = verified.withLock({ $0 }) else { throw BankFailure("BAD_REQUEST") }
+            let before = try vault.sealedFile()
+            guard before.id == key.fileID, SHA256.hash(data: before.bytes) == key.digest else {
+                throw BankFailure("VAULT")
+            }
+            let saved = try vault.write(state, using: key.key)
+            verified.withLock { $0 = saved }
+            pending.withLock {
+                $0 = state.upgrades?[handle].map { PendingUpdate(handle: handle, expires: $0.expires, verified: saved) }
+            }
+        }
+
+        var continuation: PendingUpdate? { pending.withLock { $0 } }
+        var readKey: ReadKey? { verified.withLock { $0 } }
     }
 
     private let requestKey = Mutex<SymmetricKey?>(nil)
@@ -179,7 +240,7 @@ final class BankVault: BankStore {
         return (sealed, id)
     }
 
-    private func open(reusing previous: ReadKey?, manualSync: Bool = false) throws -> (BankState, ReadKey)? {
+    private func open(reusing previous: ReadKey?, allowInteraction: Bool = false) throws -> (BankState, ReadKey)? {
         do {
             guard FileManager.default.fileExists(atPath: file.path) else { return nil }
             let sealed = try sealedFile()
@@ -188,7 +249,7 @@ final class BankVault: BankStore {
             if let previous, previous.profile == profile, previous.fileID == sealed.id, previous.digest == digest {
                 key = previous.key
             } else {
-                guard let current = try keys.get(profile, manualSync: manualSync) else { throw BankFailure("KEYCHAIN_MISSING") }
+                guard let current = try keys.get(profile, allowInteraction: allowInteraction) else { throw BankFailure("KEYCHAIN_MISSING") }
                 // A concurrent change must invalidate this read.
                 guard try sealedFile() == sealed else { throw BankFailure("VAULT") }
                 key = current
@@ -214,21 +275,31 @@ final class BankVault: BankStore {
             let key: SymmetricKey
             if let authenticated = requestKey.withLock({ $0 }) {
                 key = authenticated
-            } else if let existing = try keys.get(profile, manualSync: false) {
+            } else if let existing = try keys.get(profile, allowInteraction: false) {
                 key = existing
             } else {
                 guard !FileManager.default.fileExists(atPath: file.path) else { throw BankFailure("KEYCHAIN_MISSING") }
                 let created = try keys.create(profile)
                 // A successful add alone does not prove that the helper can
                 // reopen the item. Verify before saving state or returning Link.
-                guard let verified = try keys.get(profile, manualSync: false), verified == created else { throw BankFailure("KEYCHAIN_INVALID") }
+                guard let verified = try keys.get(profile, allowInteraction: false), verified == created else { throw BankFailure("KEYCHAIN_INVALID") }
                 key = verified
             }
+            _ = try write(state, using: key)
+        } catch let error as BankFailure { throw error }
+        catch { throw BankFailure("VAULT") }
+    }
+
+    private func write(_ state: BankState, using key: SymmetricKey) throws -> ReadKey {
+        do {
             var bytes = try JSONEncoder().encode(state)
             defer { bytes.resetBytes(in: 0..<bytes.count) }
             guard let sealed = try AES.GCM.seal(bytes, using: key, authenticating: scope).combined,
                   sealed.count <= 4_194_304 else { throw BankFailure("VAULT") }
             try sealed.write(to: file, options: .atomic)
+            let saved = try sealedFile()
+            guard saved.bytes == sealed else { throw BankFailure("VAULT") }
+            return ReadKey(profile: profile, fileID: saved.id, digest: SHA256.hash(data: sealed), key: key)
         } catch let error as BankFailure { throw error }
         catch { throw BankFailure("VAULT") }
     }

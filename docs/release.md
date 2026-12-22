@@ -2,6 +2,16 @@
 
 Stashed ships a signed, notarized Apple silicon app through [GitHub Releases](https://github.com/sagar8080/stashed/releases). GitHub hosts source checks, a full unsigned Release build and publication. A maintainer Mac handles signing and notarization. Apple credentials stay in its login Keychain.
 
+## Public downloads on Cloudflare R2
+
+Use this independent path when GitHub Actions is unavailable. It creates no GitHub tag, release, workflow or announcement. Leave the current release available while testing the next Mac build.
+
+1. Create an **empty, dedicated** R2 bucket and [connect a custom hostname](https://developers.cloudflare.com/r2/buckets/public-buckets/). Everything in that bucket will be public. Disable the development URL. Never use a bucket for backups, workspaces, statements or videos.
+2. Configure a [bucket-scoped Object Read & Write token](https://developers.cloudflare.com/r2/api/tokens/) in the maintainer’s shared AWS credentials file under the dedicated profile named `stashed-r2`. Use AWS CLI v2 with conditional PutObject support. Keep the secret out of the checkout, shell history and app.
+3. From clean local main, run the checks, sign and notarize using the steps below. Keep the resulting version and build together. The publisher verifies the exact source revision, SHA-256, expected version, build number, signed components, staple, bundle allowlist and Gatekeeper.
+4. Use `python3 Scripts/publish-r2.py VERSION BUILD ACCOUNT_ID BUCKET DOWNLOAD_HOST` to verify the archive locally. This default mode never uploads. Supply just a host such as `downloads.example.org`.
+5. Only after release approval, repeat with `--publish`. This runs local CI and a redacted history scan. The publisher uploads only the checksum and app ZIP under `vVERSION/BUILD/`. [Conditional writes](https://developers.cloudflare.com/r2/api/s3/api/) protect existing objects. Both downloads must match the original bytes over HTTPS. If verification fails, investigate before sharing any link. For a correction, use a new build number.
+
 ## Personal installation
 
 Use a **Developer ID Application** certificate with its private key in the login Keychain. Run the following from the repository root on a trusted checkout.
@@ -13,7 +23,7 @@ Scripts/sign-local.py build
 
 Configuration records only the team and certificate fingerprint in the owner-only, Git-ignored `Config/LocalSigning.json`. With multiple identities, select the intended one locally with `configure --fingerprint` followed by its 40-character fingerprint. The private key remains in Keychain. Review certificate renewals before removing the pin and configuring a replacement.
 
-For each update run only `Scripts/sign-local.py build`. It uses the Release privacy checks, signs SQLCipher, the Safari extension, both XPC helpers and Stashed with the pinned identity, and verifies the signed bundle. It requests a secure timestamp. Notarization and distribution remain separate. The final line prints the inspected app path, also recorded in `build/PersonalDerived/validated-app.txt` by default. Use that staged copy for installation. The raw Xcode product is unsigned.
+For each update run only `Scripts/sign-local.py build`. It uses the Release privacy checks, signs SQLCipher, the Safari extension, the widget, both XPC helpers and Stashed with the pinned identity, and verifies the signed bundle. It requests a secure timestamp. Notarization and distribution remain separate. The final line prints the inspected app path, also recorded in `build/PersonalDerived/validated-app.txt` by default. Use that staged copy for installation. The raw Xcode product is unsigned.
 
 Quit Stashed normally, replace the app in Applications with the staged copy and run `Scripts/sign-local.py verify` to check the installation. Keep the original workspace, Keychain items and bank vault. The first switch from ad hoc signing may require new macOS approval. A manual bank sync can request access. Background sync remains silent. Debug runs from Xcode use ad hoc signing and should stay separate from the personal installation.
 
@@ -25,7 +35,8 @@ Quit Stashed normally, replace the app in Applications with the staged copy and 
 - Keep Plaid credentials out of source, build settings, CI and release artifacts. Every developer supplies their own keys at runtime. Only the sandboxed bank helper may call Plaid’s API. Verify both XPC services, their signatures and their separate entitlements. CI uses synthetic bank responses and a disposable transport fixture. Complete the [deployment review](plaid-security.md#verification-before-release) before live distribution.
 - Inspect the staged changes and history locally for private material. Run `python3 Scripts/privacy-check.py` and `python3 Scripts/test-privacy.py`. The source check examines files in the working tree, including tracked files and non-ignored additions. It cannot review the history, interpret screenshots, or identify all financial records.
 - Keep statements, backups, screenshots, recordings and credentials out of the repository. Never send a working directory, source archive, test result, log, DerivedData folder or symbol bundle to a release service.
-- Run `Scripts/check.sh --ui` on a disposable development account. Tests and their local results contain fictional records. Inspect the locked first launch, recovery flow, import review, all-time and monthly totals, keyboard controls, and dark appearance.
+- Run `Scripts/check.sh --ui` on a disposable development account. The navigation probe measures main-thread responsiveness and renders every destination in a compact window. It also renders the rolling series, net worth movement, cash buffer, holdings and benchmark panels with fictional prices and balances. The workspace checks exercise consent cancellation and two repeated synchronizations through a simulated bank. Tests and their local results contain fictional records. Inspect the locked first launch, recovery flow, import review, all-time and monthly totals, keyboard controls, and dark appearance.
+- Test external integrations separately from the offline suite. On an eligible free Trial link, verify that updating access preserves its transaction history and that two syncs leave a single set of holdings, loan terms and investment activity. Compare at least one price, cost basis and amount with the institution. For market prices, verify an opt-in lookup and matching CSV closes for a public US ticker. Keep identifiers, balances, credentials and screenshots out of test results.
 - Run `Scripts/build-release.sh`. The final line of `build/ReleaseDerived/validated-app.txt` identifies the inspected staging copy. A successful run replaces the previous staged copy unless that app is running. A failed check removes its temporary stage. Treat the rehearsal as unsigned. The build product in DerivedData is an intermediate file and can include build paths.
 
 ## Public CI
@@ -44,7 +55,7 @@ For example, to build version 1.0.0 with build number 3, run the following comma
 Scripts/distribute.sh 1.0.0 3
 ```
 
-This builds and signs the app, checks all five signed components and submits the validated ZIP to Apple. After acceptance, the script staples the ticket and checks the expanded copy against the file manifest, source license, Developer ID and Gatekeeper. The output directory under `build/distribution` contains the ZIP, checksum and local source revision. Temporary compiler and notary files are removed on exit.
+This builds and signs the app, checks all six signed components and submits the validated ZIP to Apple. After acceptance, the script staples the ticket and checks the expanded copy against the file manifest, source license, Developer ID and Gatekeeper. The output directory under `build/distribution` contains the ZIP, checksum and local source revision. Temporary compiler and notary files are removed on exit.
 
 Review the app in an isolated workspace. Check locked launch, recovery, upgrades and imports with invented records. When ready to publish, issue the matching command.
 

@@ -1,6 +1,7 @@
 import AppKit
 import FinanceCore
 import FinanceIntelligence
+import FinanceIntegrations
 import FinanceServices
 import SwiftUI
 @testable import Stashed
@@ -18,7 +19,147 @@ import SwiftUI
         app.run()
     }
 
+    /// A nonempty chart frame can still contain only axes. Count wide, filled
+    /// columns in the rendered card. No screen capture, files or personal records.
+    @MainActor private static func checkTrendBars(_ state: AppState) throws {
+        let query = PulseQuery(state)
+        let calendar = Calendar.current
+        let anchor = calendar.dateInterval(of: .month, for: query.end)!.start
+        let account = FinancialAccount(id: "synthetic", name: "Test", institution: "Test", kind: .checking,
+                                       currency: query.currency, balance: 100, asOf: query.end)
+        var ledger = LedgerSnapshot(accounts: [account], transactions: [])
+        for offset in -11...0 {
+            let date = calendar.date(byAdding: .month, value: offset, to: anchor)!
+            for (category, amount) in [("Paycheck", 8000), ("Dining", offset.isMultiple(of: 2) ? -4000 : -12000)] {
+                ledger.transactions.append(LedgerTransaction(id: "\(category)-\(-offset)", accountID: account.id,
+                    date: date, merchant: "Test", amount: Decimal(amount), category: category))
+            }
+        }
+        let analytics = LedgerAnalytics(snapshot: ledger, currency: query.currency, calendar: calendar)
+        let report = try PulseReport(query: query, analytics: analytics, original: ledger)
+        func verify(_ report: PulseReport, metric: Int, dark: Bool, sameDays: Bool, expected: Int) throws {
+            let session = PulseSession()
+            session.metric = metric
+            session.sameDays = sameDays
+            session.period = dark ? 10 : 11
+            let width: CGFloat = dark ? 838 : 580
+            let page = PulseContent(state: state, session: session, report: report, mainWidth: width)
+            let renderer = ImageRenderer(content: page.combo.frame(width: width, height: 490)
+                .environment(\.colorScheme, dark ? .dark : .light))
+            renderer.scale = 1
+            guard let image = renderer.cgImage else { throw CancellationError() }
+            let bitmap = NSBitmapImageRep(cgImage: image)
+            var count = 0, run = 0
+            // Only count sustained vertical fill in the plot. Labels, the
+            // comparison control, thin zero marks and the average line are excluded.
+            for x in 0..<image.width {
+                var filled = 0
+                for y in stride(from: 160, to: image.height - 105, by: 3) {
+                    guard let c = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                    if c.greenComponent - c.redComponent > 0.04 { filled += 1 }
+                }
+                run = filled >= 14 ? run + 1 : 0
+                if run == 8 { count += 1 }
+            }
+            guard count == expected else {
+                print("Expected \(expected) visible trend bars, found \(count) for metric \(metric), dark \(dark), same days \(sameDays)")
+                throw CancellationError()
+            }
+        }
+        for metric in 0...2 {
+            for dark in [true, false] {
+                for sameDays in [false, true] {
+                    try verify(report, metric: metric, dark: dark, sameDays: sameDays, expected: 12)
+                }
+            }
+        }
+        // Exercise a chart with the rolling line, a missing month and a
+        // spending-only month. Neither should turn into a positive income bar.
+        ledger.transactions.removeAll { $0.id.hasSuffix("-6") || $0.id == "Paycheck-3" }
+        ledger.statementIntervals = [.init(accountID: account.id,
+            firstDay: calendar.date(byAdding: .month, value: -12, to: anchor)!, lastDay: query.end)]
+        let sparse = try PulseReport(query: query,
+            analytics: LedgerAnalytics(snapshot: ledger, currency: query.currency, calendar: calendar), original: ledger)
+        let months = sparse.trends(sameDays: false)
+        guard months[5].value(0) == nil, months[8].value(0) == 0,
+              PulseReport.rolling(months, index: 4, metric: 0, calendarMonths: true) == 8000 else {
+            print("Missing month, recorded zero or rolling average did not match the test ledger")
+            throw CancellationError()
+        }
+        try verify(sparse, metric: 0, dark: true, sameDays: false, expected: 10)
+        print("Pixel check passed for all 12 bars across income, spending and signed cash flow in both appearances and date modes")
+        print("Sparse income chart preserved the gap and recorded zero with a rolling average")
+    }
+
+    @MainActor private static func checkPlanningScreens(state: AppState, now: Date, window: NSWindow) async throws {
+        let calendar = Calendar.current
+        var (ledger, overlay) = preparationFixture(ending: now)
+        let date = calendar.date(byAdding:.month,value:-1,to:now)!
+        ledger.statementIntervals = ledger.accounts.map {
+            StatementInterval(accountID:$0.id,firstDay:calendar.date(byAdding:.year,value:-2,to:now)!,lastDay:now)
+        }
+        let account = FinancialAccount(id:"broker",name:"Test fund",institution:"Fixture",kind:.investment,currency:"USD",balance:1100,asOf:now)
+        for owner in ledger.accounts where !ledger.balances.contains(where: {
+            $0.accountID == owner.id && calendar.isDate($0.date, equalTo: date, toGranularity: .month)
+        }) {
+            ledger.balances.append(AccountBalance(accountID:owner.id,date:date,amount:owner.balance))
+        }
+        ledger.accounts.append(account)
+        ledger.balances.append(AccountBalance(accountID:account.id,date:date,amount:1000))
+        let ready = try await state.preparedLedger(ledger,overlay:overlay)
+        state.present(ledger,overlay:overlay,preparation:ready)
+        state.records.positions = [Position(id:"example",accountID:account.id,symbol:"TEST",currency:"USD",units:10,price:110,basis:1000,date:now)!]
+        state.records.markets[account.id] = try MarketHistory.csv(Data("date,symbol,currency,close\n2024-01-10,TEST,USD,10\n2024-01-11,TEST,USD,12".utf8),currency:"USD")
+        let query = PulseQuery(state), analytics = state.analytics
+        let data = ledger
+        let report = try await AppState.background { try PulseReport(query:query,analytics:analytics,original:data) }
+        guard report.performance[account.id]?.first?.earnings == 100,
+              report.signals.windows.map(\.id) == [30,90,365],
+              report.signals.steps.count >= 2 else {
+            print("Synthetic coverage", report.accounts.count, analytics.snapshot.balances.count,
+                  report.performance.count, report.signals.steps.count, report.signals.windows.map(\.id), report.query.currency)
+            print("Missing investment, rolling or net worth series")
+            throw CancellationError()
+        }
+        try checkTrendBars(state)
+        let page = PulseContent(state:state,session:PulseSession(),report:report,mainWidth:670)
+        let selected = PulseSession()
+        selected.metric = 0
+        selected.period = 1
+        let income = PulseContent(state: state, session: selected, report: report, mainWidth: 670)
+        let matched = PulseSession()
+        matched.metric = 0
+        matched.sameDays = true
+        let comparison = PulseContent(state: state, session: matched, report: report, mainWidth: 670)
+        let panels: [AnyView] = [AnyView(income.combo), AnyView(income.gauge),
+                                 AnyView(comparison.combo), AnyView(comparison.gauge),
+                                 AnyView(page.horizons),AnyView(page.worthBridge),AnyView(page.safety),
+                                 AnyView(WealthStudio(state:state,report:report) { EmptyView() }),
+                                 AnyView(PerformancePanel(state:state,report:report,account:account,positions:state.records.positions))]
+        for (i,panel) in panels.enumerated() {
+            let host = NSHostingView(rootView: panel.frame(width:670))
+            window.contentView = host
+            try await Task.sleep(for:.milliseconds(120))
+            let size = host.fittingSize
+            guard size.width == 670, size.height.isFinite, size.height > 75 else {
+                print("Planning panel layout failed at \(i)")
+                throw CancellationError()
+            }
+        }
+        print("Income charts and gauges rendered in both modes, along with the planning panels")
+    }
+
     @MainActor private static func run() async throws {
+        let screens = ScreenDirectory.results(for: "")
+        guard screens.count == Destination.allCases.count, Set(screens) == Set(Destination.allCases),
+              WorkspaceSidebar.pinned.prefix(2).elementsEqual([.pulse, .overview]),
+              ScreenDirectory.results(for: " overVIEW ") == [.overview],
+              ScreenDirectory.results(for: "cash flow") == [.flow],
+              ScreenDirectory.results(for: "no-such-page").isEmpty else {
+            print("Sidebar destinations or search failed")
+            throw CancellationError()
+        }
+        print("Pinned Overview and search for all \(screens.count) screens passed")
         let suite = "com.stashed.probe." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defaults.setVolatileDomain(["personalWorkspace": false, "autoSync": false, "paymentReminders": false],
@@ -28,6 +169,11 @@ import SwiftUI
         defer { try? FileManager.default.removeItem(at: folder) }
         let vault = LedgerVault(location: .init(folder: folder), device: TestingKeyProtector(), legacy: .none)
         let state = AppState(defaults: defaults, vault: vault, models: ModelLibrary(directory: nil))
+        if CommandLine.arguments.contains("--trends") {
+            // The regular app checks need no workspace, window or UI automation.
+            try checkTrendBars(state)
+            return
+        }
         state.openSample()
         state.isSample = false
         let now = state.reference
@@ -53,6 +199,10 @@ import SwiftUI
         window.alphaValue = 0.01
         window.orderBack(nil)
         defer { window.orderOut(nil) }
+        if CommandLine.arguments.contains("--planning") {
+            try await checkPlanningScreens(state: state, now: now, window: window)
+            return
+        }
         // Time actual SwiftUI construction and layout with a fresh workbook identity.
         // These are layout costs, not network latency or physical display timings.
         let book = AssistantBook(snapshot: state.snapshot, currency: state.currency, accounts: state.snapshot.accounts.map {
@@ -129,6 +279,7 @@ import SwiftUI
             }
         }
         print("Compact layouts passed for \(Destination.allCases.count) destinations")
+        try await checkPlanningScreens(state: state, now: now, window: window)
         print("Main actor heartbeat p95 \(delays.sorted()[delays.count * 95 / 100]) ms")
         print("Median \(gaps.sorted()[gaps.count / 2]) ms, maximum \(gaps.max() ?? 0) ms")
     }

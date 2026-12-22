@@ -13,6 +13,8 @@ Contents/PlugIns/SafariWebExtension.appex/Contents/Resources/manifest.json
 Contents/PlugIns/SafariWebExtension.appex/Contents/Resources/popup.css
 Contents/PlugIns/SafariWebExtension.appex/Contents/Resources/popup.html
 Contents/PlugIns/SafariWebExtension.appex/Contents/Resources/popup.js
+Contents/PlugIns/StashedWidget.appex/Contents/Info.plist
+Contents/PlugIns/StashedWidget.appex/Contents/MacOS/StashedWidget
 Contents/Resources/AppIcon.icns
 Contents/Resources/Assets.car
 Contents/Resources/Docling/Convert Statements.command
@@ -24,6 +26,8 @@ Contents/Resources/FinanceStorage_FinanceStorage.bundle/Contents/Resources/Notic
 Contents/Resources/GRDB_GRDB.bundle/Contents/Info.plist
 Contents/Resources/GRDB_GRDB.bundle/Contents/Resources/PrivacyInfo.xcprivacy
 Contents/Resources/LICENSE.txt
+Contents/Resources/Metadata.appintents/extract.actionsdata
+Contents/Resources/Metadata.appintents/version.json
 Contents/XPCServices/StashedBankHelper.xpc/Contents/Info.plist
 Contents/XPCServices/StashedBankHelper.xpc/Contents/MacOS/StashedBankHelper
 Contents/XPCServices/StashedModelHelper.xpc/Contents/Info.plist

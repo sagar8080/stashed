@@ -11,7 +11,7 @@ for raw in sys.stdin:
     line = raw.rstrip()
     if line.startswith("==> swift test ") and line.split()[-1] in packages:
         print("Testing", line.split()[-1], flush=True)
-    elif line in {"==> Vision inference tests run on the release Mac", "==> design check", "==> workspace lock checks", "All checks passed."}:
+    elif line in {"==> Vision inference tests run on the release Mac", "==> design check", "==> workspace lock checks", "==> Insights chart rendering", "All checks passed."}:
         print(line, flush=True)
     elif line.startswith("==> xcodebuild test"):
         print("Testing Stashed in Xcode", flush=True)

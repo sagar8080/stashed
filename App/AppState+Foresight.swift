@@ -10,6 +10,15 @@ import FoundationModels
 /// Saved inside the encrypted ledger; in memory for the sample; dropped on lock.
 struct PlanningRecords: Codable, Equatable, Sendable {
     /// Rates and minimum payments for cards and loans, one per account.
+    var markets: [String:MarketHistory] = [:]
+    var saleBasis: [String:Decimal] = [:]
+    var detailsAsOf: [String:Date] = [:]
+    var incompleteDetails = Set<String>()
+    var investmentActivity: [String: [InvestmentEvent]] = [:]
+    var linkedDebt: Set<String> = []
+    var positions: [Position] = []
+    var scenarios: [String: RetirementScenario] = [:]
+    var taxTags: [String: String] = [:]
     var debts: [DebtTerms] = []
     var refunds: [ExpectedRefund] = []
     /// What was read from a receipt, by the row key of the transaction it belongs to. The image isn't kept.
@@ -34,6 +43,15 @@ struct PlanningRecords: Codable, Equatable, Sendable {
     // Records saved before a field existed still load.
     init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        markets = try values.decodeIfPresent([String:MarketHistory].self, forKey: .markets) ?? [:]
+        saleBasis = try values.decodeIfPresent([String:Decimal].self, forKey: .saleBasis) ?? [:]
+        detailsAsOf = try values.decodeIfPresent([String:Date].self, forKey: .detailsAsOf) ?? [:]
+        incompleteDetails = try values.decodeIfPresent(Set<String>.self, forKey: .incompleteDetails) ?? []
+        investmentActivity = try values.decodeIfPresent([String: [InvestmentEvent]].self, forKey: .investmentActivity) ?? [:]
+        linkedDebt = try values.decodeIfPresent(Set<String>.self, forKey: .linkedDebt) ?? []
+        positions = try values.decodeIfPresent([Position].self, forKey: .positions) ?? []
+        scenarios = try values.decodeIfPresent([String: RetirementScenario].self, forKey: .scenarios) ?? [:]
+        taxTags = try values.decodeIfPresent([String: String].self, forKey: .taxTags) ?? [:]
         debts = try values.decodeIfPresent([DebtTerms].self, forKey: .debts) ?? []
         refunds = try values.decodeIfPresent([ExpectedRefund].self, forKey: .refunds) ?? []
         receipts = try values.decodeIfPresent([String: Receipt].self, forKey: .receipts) ?? [:]
@@ -46,7 +64,7 @@ struct PlanningRecords: Codable, Equatable, Sendable {
 
     static func load(from store: LedgerStore) throws -> PlanningRecords {
         guard let data = try store.setting(setting) else { return PlanningRecords() }
-        return (try? JSONDecoder().decode(Self.self, from: data)) ?? PlanningRecords()
+        return try JSONDecoder().decode(Self.self, from: data)
     }
 }
 
@@ -206,7 +224,9 @@ extension AppState {
     @discardableResult
     func setCushion(_ amount: Decimal, for accountID: String) -> Bool {
         guard currencyAccountIDs.contains(accountID), amount >= 0, CurrencyPrecision.rounded(amount, currency: currency) == amount else { return false }
-        return updateRecords { $0.cushions[accountID] = amount }
+        let saved = updateRecords { $0.cushions[accountID] = amount }
+        if saved { Task { await refreshReminders() } }
+        return saved
     }
 
     func setSetAsideAccount(_ accountID: String?) { updateRecords { $0.setAsideAccountID = accountID } }
@@ -281,12 +301,18 @@ extension AppState {
               (0...100).contains(terms.apr), terms.minimumPayment >= 0, (terms.creditLimit ?? 1) > 0,
               terms.dueDay.map((1...31).contains) ?? true else { return false }
         return updateRecords { records in
+            records.linkedDebt.remove(terms.accountID)
             records.debts.removeAll { $0.accountID == terms.accountID }
             records.debts.append(terms)
         }
     }
 
-    func removeDebtTerms(accountID: String) { updateRecords { $0.debts.removeAll { $0.accountID == accountID } } }
+    func removeDebtTerms(accountID: String) {
+        updateRecords { records in
+            records.linkedDebt.remove(accountID)
+            records.debts.removeAll { $0.accountID == accountID }
+        }
+    }
 
     /// Minimums only, highest rate first and smallest balance first, at one monthly payment.
     func payoffPlans(monthlyPayment: Decimal) -> [PayoffPlan] {
@@ -468,6 +494,7 @@ extension AppState {
         let matches = ReceiptMatcher.matches(for: receipt, in: snapshot, asOf: throughToday)
         if let name = receipt.merchant, overlay.privateMerchants.contains(MerchantName.key(name)) {
             receipt.merchant = nil
+            receipt.items = nil
         }
         return (receipt, matches)
     }

@@ -1,12 +1,6 @@
 import FinanceCore
 import SwiftUI
 
-/// What the sidebar can select: an area, or one account, which opens its transactions.
-enum SidebarItem: Hashable {
-    case area(Area)
-    case account(String)
-}
-
 /// The sidebar's balance sheet, as desktop finance apps lay it out: accounts grouped by type,
 /// each group's subtotal in its header and each account's latest balance beside its name.
 /// Only accounts in the display currency are listed, so every subtotal adds up.
@@ -39,63 +33,39 @@ struct AccountGroup: Identifiable {
     }
 }
 
-/// One section per account type. Whole balances omit trailing zeros here. The Accounts
-/// screen has the exact amounts. Debt shows its minus sign and stays neutral: owing on a card
-/// is a state, not a loss.
+/// Loaded only while the user has opened the disclosure. The amount has
+/// priority over the name, with a second line for wide currency formats.
 struct SidebarAccountSections: View {
     let groups: [AccountGroup]
-    let currency: String
+    let open: (String) -> Void
 
     var body: some View {
         ForEach(groups) { group in
-            Section {
-                ForEach(group.accounts) { account in
-                    HStack(spacing: Space.x2) {
-                        // No icon: the section names the type, and the name needs the room.
-                        Text(account.name).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: Space.x2)
-                        Text(money(account.balance, account.currency))
-                            .font(.role(.amount)).foregroundStyle(.textSecondary)
-                    }
-                    .tag(SidebarItem.account(account.id))
-                    .help([account.institution, "Balance as of " + account.asOf.formatted(date: .abbreviated, time: .omitted)]
-                        .filter { !$0.isEmpty }.joined(separator: ", "))
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("sidebar-account-" + account.id)
-                }
-            } header: {
-                HStack {
-                    Text(group.kind.rawValue)
-                    Spacer(minLength: Space.x2)
-                    Text(money(group.total, currency)).monospacedDigit()
-                }
-                .font(.role(.caption)).foregroundStyle(Color.textSecondary)
-                .accessibilityElement(children: .combine)
+            Text(group.kind.rawValue).font(.role(.caption)).foregroundStyle(.textSecondary)
+                .padding(.top, Space.x2).padding(.horizontal, Space.x2)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(group.accounts) { account in
+                let balance = money(account.balance, account.currency, cents: true)
+                Button { open(account.id) } label: {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: Space.x2) {
+                            Text(account.name).fixedSize()
+                            Spacer(minLength: 0)
+                            Text(balance).monospacedDigit().fixedSize()
+                        }
+                        VStack(alignment: .leading, spacing: Space.half) {
+                            Text(account.name).lineLimit(1)
+                            Text(balance).monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
+                                .foregroundStyle(.textSecondary)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }.font(PS.small).padding(.horizontal, Space.x2).padding(.vertical, Space.x1)
+                        .frame(minHeight: 28)
+                }.buttonStyle(.row)
+                .help([account.name, account.institution, balance, account.asOf.formatted(date: .abbreviated, time: .omitted)]
+                    .filter { !$0.isEmpty }.joined(separator: ", "))
+                .accessibilityLabel(account.name).accessibilityValue(balance)
+                .accessibilityIdentifier("sidebar-account-" + account.id)
             }
         }
-    }
-}
-
-/// Net worth at the foot of the sidebar, under the accounts it adds up. Opens Net Worth.
-struct SidebarNetWorth: View {
-    let total: Decimal?
-    let currency: String
-    /// Set when accounts in other currencies exist: the total covers this currency only, and says so.
-    var partial = false
-    let open: () -> Void
-
-    var body: some View {
-        Button(action: open) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(partial ? "Net worth, " + currency + " only" : "Net worth").foregroundStyle(.textSecondary)
-                Spacer(minLength: Space.x2)
-                Text(total.map { money($0, currency) } ?? "—").font(.role(.amountStrong)).foregroundStyle(.text)
-            }
-            .font(.role(.body))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.row)
-        .help("Every account in \(currency), at its latest balance")
-        .accessibilityIdentifier("sidebar-net-worth")
     }
 }

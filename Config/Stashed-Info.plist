@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+    <string>Add the payment date you selected to your calendar without including a merchant or amount.</string>
+    <key>NSRemindersFullAccessUsageDescription</key>
+    <string>Create a payment reminder you requested. Stashed does not read existing reminders.</string>
     <key>UTExportedTypeDeclarations</key>
     <array>
         <dict>

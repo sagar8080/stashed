@@ -10,16 +10,16 @@ Where the app still diverges is tracked in [docs/design/audit.md](docs/design/au
 
 ## Every window
 
-Use the same cool canvas, paper panels, iris selection, type scale and spacing in Pulse, detailed tools, setup, settings and Ask. Lead with the purpose of the screen. Keep the next action close to the answer. Let headers wrap their controls below the title on smaller windows. Use native controls for forms and menus. Respect Increase Contrast and make disabled actions visibly different.
+Use the same warm canvas, paper panels, petrol selection, type scale and spacing in Pulse, detailed tools, setup, settings and Ask. Lead with the purpose of the screen. Keep the next action close to the answer. Let headers wrap their controls below the title on smaller windows. Use native controls for forms and menus. Respect Increase Contrast and make disabled actions visibly different.
 
 Explain sharing in ordinary language. Show the reviewed question, recipient, context and local alternative before sending. Keep saved answers readable without exposing model instructions, serialized requests or diagnostic codes. Make a copy of the prepared details available only on explicit request. A saved failure describes a past attempt. Every waiting state needs a way out.
 
 ## Pulse and Ask
 
-Use [the Insights prototype](Design/Mockups/stashed-insights.html) as the visual reference for the primary sidebar, Pulse, Insights, Spending, Cash flow, Investments, Goals, Opportunities and Ask Stashed. These screens use the adaptive surfaces, typography, chart colors and illustrated cards in `App/DesignSystem/PulseStyle.swift`. Keep the detailed accounting tools available under More tools and preserve the Navigate menu shortcuts.
+Use [the Insights prototype](Design/Mockups/stashed-insights.html) as the visual reference for Pulse, Insights, Spending, Cash flow, Investments, Goals, Opportunities and Ask Stashed. These screens use the adaptive surfaces, typography, chart colors and illustrated cards in `App/DesignSystem/PulseStyle.swift`. Keep Pulse, Overview and Ask Stashed pinned above the scrolling list. Overview opens All Time. Group everyday destinations by purpose, put balances behind the Accounts disclosure, and keep every destination in the searchable All screens panel. Preserve the Navigate menu shortcuts. Use small monochrome symbols, one selected row and a single footer for workspace and appearance controls.
 
 - Default to all available net worth history. Break the line at missing months and distinguish estimates from reported balances.
-- Compare spending over the same days of each month. Leave missing periods blank. Show a rolling average only with three comparable periods. Keep refunds in category changes.
+- Default monthly trends to full calendar months and the current month to date. Offer a separate same-day comparison. Keep the gauge, selection and entry list on the same dates. Leave missing periods blank. Show a rolling average only with three covered, comparable periods. Keep refunds in category changes.
 - Let people inspect the underlying ledger or continue in Ask. A suggested question stays editable until the person sends it. On wide screens supporting charts sit beside the answer. On narrow screens keep them in the conversation.
 - Keep hypothetical contributions separate from recorded balances. Show the rate, time horizon and contribution assumptions alongside projections. Scenario controls never move money.
 - Use the approved landscape illustrations as decoration. Amounts, account labels, merchants and charts come from the active workspace. Clear temporary choices on lock and workspace changes.
@@ -27,7 +27,7 @@ Use [the Insights prototype](Design/Mockups/stashed-insights.html) as the visual
 ## System
 
 - **Idea.** A ledger you can read at a glance: the answer first, the reason beside it, the record one click away.
-- **Look.** Paper and ink. A cool near-white canvas, greys that lean toward the ink, and one ink-blue
+- **Look.** Paper and ink. A warm near-white canvas, charcoal greys, and one deep petrol
   accent used the way a pen is used: for what you are looking at and what you can do. Money speaks in the
   colours every finance app uses, green for gain and red for loss, in Stashed's own forest and rust shades,
   and each spending category keeps one colour and one symbol everywhere it appears.
@@ -37,21 +37,21 @@ Use [the Insights prototype](Design/Mockups/stashed-insights.html) as the visual
 
 ## Colour
 
-`App/DesignSystem/Palette.swift` holds the source values in OKLCH, ink hue 272. Every role resolves per
+`App/DesignSystem/Palette.swift` holds the source values in OKLCH, neutral hue 88 and accent hue 218. Every role resolves per
 appearance: light, dark, and both Increase Contrast variants. Dark is re-derived from the same hues, not inverted.
 `Scripts/design-check.sh` fails the build if any promised pairing drops below its WCAG minimum.
 
 | Role | Job | Light | Dark |
 | --- | --- | --- | --- |
-| `canvas` | The reading surface | `#FCFCFE` | `#16171A` |
-| `well` | A quiet fill that groups without a border | `#F1F2F7` | `#212327` |
-| `text` | Body text and figures | `#1C1E24` | `#EAEBEF` |
-| `textSecondary` | Labels, captions, supporting text | `#5D6069` | `#AFB1B8` |
-| `textTertiary` | Placeholder and disabled only; never carries information alone | `#8A8C92` | `#787A80` |
-| `rule` | Hairlines between rows (decorative, below 3:1 on purpose) | `#DEDFE4` | `#313337` |
-| `ruleStrong` | Edges that carry meaning: a zero line, a selection marker | `#84868C` | `#7E8086` |
-| `accent` | The selection, links, the primary action, the spending series | `#4253A3` | `#9CAEEE` |
-| `accentWash` | Behind selected content | `#E7ECFC` | `#272D42` |
+| `canvas` | The reading surface | `#FDFCFB` | `#181714` |
+| `well` | A quiet fill that groups without a border | `#F4F2EE` | `#24231F` |
+| `text` | Body text and figures | `#201E18` | `#EDEBE7` |
+| `textSecondary` | Labels, captions, supporting text | `#646058` | `#B4B1AA` |
+| `textTertiary` | Placeholder and disabled only; never carries information alone | `#8F8C85` | `#7D7A74` |
+| `rule` | Hairlines between rows (decorative, below 3:1 on purpose) | `#E1DFDB` | `#34332E` |
+| `ruleStrong` | Edges that carry meaning: a zero line, a selection marker | `#89867F` | `#83807A` |
+| `accent` | The selection, links, the primary action, the spending series | `#02667A` | `#72BED3` |
+| `accentWash` | Behind selected content | `#DDF1F7` | `#1F3136` |
 | `gain` | Money in, and any move in the good direction | `#247448` | `#68CD8F` |
 | `gainWash` | Behind a gain: a surplus band, a rising candle's body | `#E1F7E7` | `#173221` |
 | `loss` | Any move in the bad direction | `#B63C2E` | `#F38275` |
@@ -60,8 +60,8 @@ appearance: light, dark, and both Increase Contrast variants. Dark is re-derived
 | `attention` | Needs action now. Always with words or a symbol | `#AE4022` | `#EC9979` |
 | `attentionWash` | Behind a message about it | `#FDECE7` | `#3D241D` |
 | `positive` | Done or settled. Always with words or a symbol | `#2A7257` | `#7ECAA9` |
-| `dataNeutral` | Chart marks that are data but carry no direction or category | `#83868E` | `#83868E` |
-| `dataContext` | Reference marks behind the data: last month, a range, a target | `#CFD1D6` | `#404248` |
+| `dataNeutral` | Chart marks that are data but carry no direction or category | `#89867E` | `#89867E` |
+| `dataContext` | Reference marks behind the data: last month, a range, a target | `#D3D1CB` | `#45423C` |
 
 Category colours are ten hues at one lightness (`Palette.CategoryHue`), each at least 3:1 on `canvas` and `well`
 in every appearance: Housing blue `#2686CB`, Groceries teal `#009490`, Dining orange `#BD6526`, Shopping magenta
@@ -131,11 +131,11 @@ so sizes are fixed and the system text-size setting governs only the sidebar.
   marker where spending would be at an even pace, and a `BudgetStatusLabel` in words and a symbol beside it.
   A running month compares with the same days of the month before ("vs Oct 1–14"), never with a whole month;
   on its last day it compares with the whole month before.
-- **Sidebar:** the system source list. Five areas first (Today, Activity, Plan, Recurring, Ask), each answering
-  one question; an area with more than one screen shows them in a segmented control at the top of the window,
-  not in the toolbar, so they stay in reach in full screen. Then the accounts as a balance sheet, one section per type (Cash, Credit cards, Investments, Loans, Other accounts) with its subtotal
-  in the header and each account's latest balance, exact; net worth at the foot, above Settings.
-  Selecting an account opens its transactions. Debt keeps its minus sign and stays neutral. **Toolbar:** at most three groups, one primary action on the trailing side.
+- **Sidebar** keeps Pulse, Overview and Ask Stashed pinned while Money, Explore and Inbox scroll.
+  Show Inbox only when there are transactions or imports to review. Expanding Accounts reveals exact
+  balances in the selected currency, grouped by type. Selecting an account opens its transactions.
+  Debt keeps its minus sign and stays neutral. Keep the searchable All screens button above the footer.
+- **Toolbar** has at most three groups with one primary action on the trailing side.
 
 ## Money
 

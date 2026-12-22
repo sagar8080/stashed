@@ -14,4 +14,7 @@ xcrun swiftc -swift-version 6 -parse-as-library -D NAVIGATION_PROBE \
     -Xlinker -rpath -Xlinker "$app/MacOS" -Xlinker -rpath -Xlinker "$app/Frameworks" \
     "$scripts/LedgerPreparationChecks.swift" "$scripts/NavigationProbe.swift" \
     "$app/MacOS/Stashed.debug.dylib" -o "$stage/probe"
-"$stage/probe"
+case "${3:-}" in
+    --planning|--trends) "$stage/probe" "$3" ;;
+    *) "$stage/probe" ;;
+esac

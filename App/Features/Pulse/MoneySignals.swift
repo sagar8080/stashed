@@ -1,0 +1,270 @@
+import Charts
+import FinanceCore
+import FinanceIntelligence
+import SwiftUI
+
+struct MoneySignals: Sendable {
+    let windows: [SpendingWindow]
+    let liquid: Decimal
+    let currentCash: Bool
+    let missed: Decimal
+    let purchases: [LedgerTransaction]
+    let unusual: Set<Date>
+    let unusualWithHousing: Set<Date>
+    let history: [SpendingPoint]
+    let steps: [WorthStep]
+    var comparison: (before: SpendingWindow, now: SpendingWindow)? {
+        guard history.count > 90, let now = history.last?.window(90), now.spansWindow,
+              let before = history[history.count - 91].window(90), before.spansWindow else { return nil }
+        return (before, now)
+    }
+    let shortfalls: [(String, Date)]
+    var runway: Decimal? {
+        guard currentCash, let daily = windows.first(where: { $0.id == 90 })?.daily, daily > 0 else { return nil }
+        return max(0, liquid) / (daily * 30)
+    }
+    init(analytics: LedgerAnalytics, through end: Date, accounts: [FinancialAccount],
+         programs: [CardPreference], forecasts: [CashForecast], feeds: [StatementInterval], evidence: [SpendingPoint]? = nil) {
+        let calendar = analytics.calendar
+        history = evidence ?? analytics.spendingHistory(through: end, feeds: feeds)
+        windows = history.last?.windows ?? []
+        steps = analytics.worthMovement(through: end)
+        let cash = accounts.filter { [.checking,.savings].contains($0.kind) }
+        liquid = cash.reduce(0) { $0 + $1.balance }
+        currentCash = Self.hasCurrentCash(analytics: analytics, accounts: accounts, end: end)
+        shortfalls = forecasts.compactMap { forecast in
+            guard let date = forecast.shortfallDate,
+                  let account = accounts.first(where: { $0.id == forecast.accountID }) else { return nil }
+            return (account.name, date)
+        }.sorted { $0.1 < $1.1 }
+        let start = calendar.date(byAdding: .day, value: -89, to: calendar.startOfDay(for: end)) ?? end
+        let recent = analytics.recordedExpenses(from: start, through: end)
+        let grouped = Dictionary(grouping: programs.compactMap { program in program.accountID.map { ($0,program.rule) } }, by: { $0.0 })
+        let linked = grouped.compactMapValues { $0.count == 1 ? $0.first?.1 : nil }
+        let first = calendar.dateInterval(of: .month, for: start)?.start ?? start
+        let result = PurchaseOptimizer.comparison(rows: analytics.recordedExpenses(from: first, through: end),
+            linked: linked, cards: programs.map(\.rule), from: start, through: end, calendar: calendar,
+            digits: CurrencyPrecision.digits(analytics.currency))
+        missed = result.0
+        purchases = result.1
+        unusualWithHousing = Self.outliers(recent.filter { $0.amount < 0 }, calendar)
+        unusual = Self.outliers(recent.filter { $0.amount < 0 && CategoryStyle.symbol(for: $0.category) != "house" }, calendar)
+    }
+
+    static func hasCurrentCash(analytics: LedgerAnalytics, accounts: [FinancialAccount], end: Date) -> Bool {
+        let cash = analytics.snapshot.accounts.filter {
+            $0.currency.uppercased() == analytics.currency && [.checking,.savings].contains($0.kind)
+        }
+        let reports = accounts.filter { [.checking,.savings].contains($0.kind) }
+        return !cash.isEmpty && cash.count == reports.count && reports.allSatisfy {
+            analytics.calendar.isDate($0.asOf, inSameDayAs: end)
+        }
+    }
+
+    static func outliers(_ rows: [LedgerTransaction], _ calendar: Calendar) -> Set<Date> {
+        let days = Dictionary(grouping: rows) { calendar.startOfDay(for: $0.date) }
+            .mapValues { $0.reduce(Decimal.zero) { $0 - $1.amount } }
+        let values = days.values.filter { $0 > 0 }.sorted()
+        if values.count >= 12 {
+            let lower = values[values.count / 4], upper = values[values.count * 3 / 4]
+            let threshold = upper + (upper - lower) * 1.5
+            return Set(days.filter { $0.value > threshold }.keys)
+        } else { return [] }
+    }
+}
+
+extension PulseContent {
+    var safety: some View {
+        let signals = report.signals
+        let cash = signals.liquid
+        return VStack(alignment: .leading, spacing: Space.x4) {
+            PulseHeading("How far could my cash go?") { show(.charts, 2) }
+            HStack {
+                VStack(alignment: .leading) {
+                    PulseNote("Checking and savings")
+                    Text(value(cash)).pulseMetric(PS.amount)
+                }.pulseTile()
+                VStack(alignment: .leading) {
+                    PulseNote("Without new income")
+                    Text(signals.runway.map { $0.formatted(.number.precision(.fractionLength(1))) + " months" } ?? "—").pulseMetric(PS.amount)
+                }.pulseTile()
+                VStack(alignment: .leading) {
+                    PulseNote("After buffers and 180 days of expenses")
+                    let reserved = report.accounts.filter { [.checking,.savings].contains($0.kind) }.reduce(Decimal.zero) {
+                        $0 + report.query.records.cushion(for: $1.id)
+                    }
+                    let daily = signals.windows.first(where: { $0.id == 90 })?.daily
+                    Text(daily.flatMap { signals.currentCash && $0 > 0 ? value(cash - reserved - $0 * 180) : nil } ?? "—").pulseMetric(PS.amount)
+                }.pulseTile()
+            }
+            PulseNote(signals.currentCash ? "Runway uses all cash at the last 90 days’ spending rate. Your buffers are reserved in the 180-day comparison. A dash means coverage or spending is insufficient." : "Update all checking and savings balances for today before estimating runway.")
+            ForEach(Array(signals.shortfalls.enumerated()), id: \.offset) { _, pair in
+                Label("\(pair.0) could fall below its buffer on \(pair.1.formatted(date: .abbreviated, time: .omitted)).", systemImage: "calendar.badge.exclamationmark")
+                    .foregroundStyle(PS.loss)
+            }
+            if signals.missed > 0 {
+                Button("Explore \(value(signals.missed)) in potential extra cashback") {
+                    rows(signals.purchases, "Card comparison over 90 days")
+                }.buttonStyle(PulseAction())
+                PulseNote("Replays purchases with your monthly limits and promotions. Refunds reverse the best eligible rate without restoring the limit. Fees and perks are excluded.")
+            } else {
+                Button("Compare card rewards") { show(.cards) }.buttonStyle(PulseAction())
+            }
+            let bills = report.query.bills.filter { $0.currency.uppercased() == cur }.sorted { $0.monthlyCost > $1.monthlyCost }
+            if !bills.isEmpty {
+                PulseHeading("Recurring costs to review") { show(.recurring) }
+                let subscriptions = bills.filter { BillIncreaseRule.reviewable($0) && SpendingCategory.key($0.category) == "subscriptions" }
+                let groups = Dictionary(grouping: subscriptions, by: \.merchantKey)
+                let highlights = bills.filter { bill in
+                    BillIncreaseRule.increased(bill) || Set((groups[bill.merchantKey] ?? []).map(\.accountID)).count > 1
+                }
+                ForEach(highlights) { bill in
+                    let increase = BillIncreaseRule.increased(bill)
+                    let caption = increase ? "Last charge rose from " + value(bill.previousAmount) + " to " + value(bill.amount) : "Recurring on multiple accounts. Check whether both are needed."
+                    Button {
+                        show(.recurring)
+                    } label: {
+                        HStack {
+                            Text(bill.merchantName).font(PS.strong)
+                            PulseNote(caption)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                        }
+                    }.buttonStyle(.pressable)
+                }
+                ForEach(bills.filter { !highlights.contains($0) }.prefix(3)) { bill in
+                    HStack { Text(bill.merchantName); Spacer(); Text("~" + value(bill.monthlyCost) + " / month").font(PS.strong) }
+                }
+            }
+        }.reportSurface()
+    }
+
+    var horizons: some View {
+        VStack(alignment: .leading, spacing: Space.x4) {
+            PulseHeading("Daily spending over time")
+            HStack {
+                ForEach(report.signals.windows) { window in
+                    VStack(alignment: .leading, spacing: Space.x2) {
+                        PulseNote("Last \(window.id) days")
+                        Text(window.daily.map(value) ?? "—").pulseMetric(PS.amount)
+                        PulseNote("\(window.coveredDays) of \(window.id) days covered")
+                    }.pulseTile()
+                }
+            }
+            RollingSpending(history: report.signals.history, currency: cur)
+            PulseNote("Refunds reduce spending. Gaps mean some account days are missing or unresolved. Bank history can change after sync.")
+            if let pair = report.signals.comparison {
+                PulseHeading("Is spending outpacing income?")
+                let income = pair.now.income - pair.before.income
+                let spending = pair.now.spending - pair.before.spending
+                HStack {
+                    ForEach(["Income", "Spending", "Amount saved"], id: \.self) { name in
+                        let delta = name == "Income" ? income : name == "Spending" ? spending : income - spending
+                        VStack(alignment: .leading) {
+                            PulseNote(name)
+                            Text((delta > 0 ? "+" : "") + value(delta)).pulseMetric(PS.amount)
+                        }.pulseTile()
+                    }
+                }
+                PulseNote("Change from the previous 90 days. " + (income < spending ? "Spending grew faster or fell more slowly than income." : "Savings held steady or increased."))
+            }
+            let months = Array(report.history.dropLast().suffix(12))
+            if months.filter(\.hasCashActivity).count > 1 {
+                PulseHeading("Spending and savings")
+                Chart(months) { month in
+                    if let spending = month.spending, let saved = month.netCashFlow {
+                        BarMark(x: .value("Month", month.date, unit: .month), y: .value("Spent", amountValue(spending)))
+                            .foregroundStyle(PS.accent.opacity(0.5))
+                        PointMark(x: .value("Month", month.date, unit: .month), y: .value("Saved", amountValue(saved)))
+                            .foregroundStyle(saved < 0 ? PS.loss : PS.gain)
+                    }
+                }.frame(height: 180)
+                PulseNote("Bars show net expenses. Dots show income left after expenses. Only recorded activity in past months is included.")
+            }
+        }.reportSurface()
+    }
+
+    @ViewBuilder var worthBridge: some View {
+        if report.signals.steps.isEmpty {
+            VStack(alignment: .leading) {
+                PulseHeading("Net worth movement") { show(.netWorth) }
+                PulseNote("Compare once each account has a balance in this month and the previous one.")
+            }.reportSurface()
+        } else {
+            WorthBridge(steps: report.signals.steps, currency: cur) { step in
+                if step.entries.isEmpty { show(.netWorth) } else { rows(step.entries, step.id) }
+            }
+        }
+    }
+}
+
+private struct WorthBridge: View {
+    let steps: [WorthStep]
+    let currency: String
+    let open: (WorthStep) -> Void
+    @State private var focus: String?
+    var body: some View {
+        let selected = steps.first(where: { $0.id == focus }) ?? steps[steps.count - 1]
+        let levels = steps.dropLast().reduce(into: [Decimal.zero]) { $0.append(($0.last ?? 0) + $1.amount) } + [Decimal.zero]
+        VStack(alignment: .leading, spacing: Space.x3) {
+            PulseHeading("What changed in net worth?")
+            Chart(steps.indices, id: \.self) { i in
+                BarMark(x: .value("Step", steps[i].id), yStart: .value("From", amountValue(levels[i])),
+                        yEnd: .value("To", amountValue(levels[i + 1])))
+                    .foregroundStyle(i == 0 || i == steps.count - 1 ? PS.accent : steps[i].amount < 0 ? PS.peach : PS.sea)
+                    .opacity(focus == nil || focus == steps[i].id ? 1 : 0.55)
+                    .accessibilityValue(money(steps[i].amount, currency, cents: true))
+            }.chartXSelection(value: $focus).frame(height: 220)
+            HStack {
+                Picker("Change", selection: Binding(get: { selected.id }, set: { focus = $0 })) {
+                    ForEach(steps) { Text($0.id).tag($0.id) }
+                }.frame(maxWidth: 300)
+                Text(money(selected.amount, currency, cents: true)).font(PS.strong)
+                Spacer()
+                Button(selected.entries.isEmpty ? "View balances" : "View transactions") { open(selected) }.buttonStyle(PulseAction())
+            }
+            PulseNote("Each account uses its own two report dates. Unreconciled amounts are differences between reported changes and visible entries.")
+        }.reportSurface()
+    }
+}
+
+private struct RollingSpending: View {
+    let history: [SpendingPoint]
+    let currency: String
+    @State private var date: Date?
+    var body: some View {
+        let day = date.flatMap { date in history.min { abs($0.id.timeIntervalSince(date)) < abs($1.id.timeIntervalSince(date)) } } ?? history.last
+        VStack(alignment: .leading, spacing: Space.x2) {
+            Chart {
+                ForEach([30,90,365], id: \.self) { length in
+                    ForEach(series(length), id: \.id) { dot in
+                        LineMark(x: .value("Date", dot.id), y: .value("Daily average", dot.value),
+                                 series: .value("Window", dot.segment))
+                            .foregroundStyle(color(length))
+                    }
+                }
+                if let day {
+                    RuleMark(x: .value("Day", day.id)).foregroundStyle(PS.secondary.opacity(0.4))
+                }
+            }.chartXSelection(value: $date).frame(height: 200)
+            if let day {
+                HStack(spacing: Space.x4) {
+                    Text(day.id.formatted(date: .abbreviated, time: .omitted))
+                    ForEach(day.windows) { window in
+                        Label("\(window.id)d  " + (window.daily.map { money($0, currency, cents: true) } ?? "—"), systemImage: "circle.fill")
+                            .foregroundStyle(color(window.id))
+                    }
+                }.font(PS.small)
+            }
+        }
+    }
+    func color(_ length: Int) -> Color { length == 30 ? PS.accent : length == 90 ? PS.sea : PS.peach }
+    struct Dot { let id: Date; let segment: String; let value: Double }
+    func series(_ length: Int) -> [Dot] {
+        var group = 0
+        return history.compactMap { point in
+            guard let daily = point.window(length)?.daily else { group += 1; return nil }
+            return Dot(id: point.id, segment: "\(length)-\(group)", value: amountValue(daily))
+        }
+    }
+}

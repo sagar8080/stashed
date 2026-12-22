@@ -3,8 +3,9 @@ import SwiftUI
 enum Destination: String, CaseIterable, Identifiable {
     case pulse = "Pulse", charts = "Financial insights", spend = "Spending", flow = "Cash flow"
     case portfolio = "Investments", goalJourney = "Goals", opportunities = "Opportunities"
-    static let primary: [Self] = [.pulse, .charts, .spend, .flow, .portfolio, .goalJourney, .opportunities, .workbook]
-    var dashboard: Bool { self != .workbook && Self.primary.contains(self) }
+    static let dashboards: [Self] = [.pulse, .charts, .spend, .flow, .portfolio, .goalJourney, .opportunities]
+    static let primary: [Self] = [.pulse, .overview] + Array(dashboards.dropFirst()) + [.workbook]
+    var dashboard: Bool { Self.dashboards.contains(self) }
     var navigationTitle: String {
         switch self {
         case .charts: "Insights"
@@ -21,7 +22,7 @@ enum Destination: String, CaseIterable, Identifiable {
         case .pulse: "waveform.path.ecg"
         case .charts: "chart.bar"
         case .spend: "chart.pie"
-        case .flow: "water.waves"
+        case .flow: "arrow.left.arrow.right"
         case .portfolio: "chart.line.uptrend.xyaxis"
         case .goalJourney: "target"
         case .opportunities: "lightbulb"
@@ -29,16 +30,16 @@ enum Destination: String, CaseIterable, Identifiable {
         case .overview: "square.grid.2x2"
         case .review: "tray.full"
         case .accounts: "wallet.bifold"
-        case .transactions: "arrow.left.arrow.right"
+        case .transactions: "list.bullet.rectangle"
         case .recurring: "arrow.triangle.2.circlepath"
-        case .budgets: "chart.pie"
-        case .netWorth: "chart.line.uptrend.xyaxis"
+        case .budgets: "slider.horizontal.3"
+        case .netWorth: "scalemass"
         case .history: "chart.bar.xaxis"
-        case .workbook: "sparkles"
-        case .savings: "target"
+        case .workbook: "bubble.left.and.text.bubble.right"
+        case .savings: "banknote"
         case .cards: "creditcard"
         case .shopping: "bag"
-        case .insights: "lightbulb"
+        case .insights: "chart.xyaxis.line"
         case .categories: "tag"
         }
     }
@@ -48,7 +49,7 @@ enum Destination: String, CaseIterable, Identifiable {
         case .charts: "Trends and comparisons"
         case .spend: "Where your money went"
         case .flow: "Follow the money"
-        case .portfolio: "Portfolio and growth scenarios"
+        case .portfolio: "Holdings, debt and long-term plans"
         case .goalJourney: "See how a change today affects your timeline"
         case .opportunities: "A monthly plan you can adjust"
         case .today: "What is safe to spend, what is due and what to check"
@@ -70,7 +71,7 @@ enum Destination: String, CaseIterable, Identifiable {
     }
 }
 
-/// Detailed workspaces reached from More tools and the Navigate menu.
+/// Detailed workspaces reached from All screens and the Navigate menu.
 /// Their order defines the existing Command-number shortcuts.
 enum Area: String, CaseIterable, Identifiable {
     case today = "Today", activity = "Activity", plan = "Plan", recurring = "Recurring", ask = "Ask"

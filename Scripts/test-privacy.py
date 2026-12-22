@@ -284,10 +284,15 @@ class PrivacyTests(unittest.TestCase):
                     inspect(self.app)
                 file.write_bytes(b"placeholder")
 
+    def test_bank_detail_literals_remain_separate_in_binary(self):
+        gate["check_bank_helper"](b"/liabilities/get\0\0/investments/holdings/get\0/investments/transactions/get\0")
+        with self.assertRaises(gate["Rejected"]):
+            gate["check_bank_helper"](b"/liabilities/get\0\0/investments/holdings/get/extra\0")
+
     def test_bank_helper_rejects_other_products_and_embedded_keys(self):
         gate["source_content"]("BankHelper/BankEngine.swift", b'"products": ["transactions"]')
         for data in (b'"/transfer/create"', b'"/bank_transfer/create"', b'"/payment_initiation/payment/create"',
-                     b'"/auth/get"', b'"/processor/token/create"', b'"/investments/holdings/get"',
+                     b'"/auth/get"', b'"/processor/token/create"', b'"/investments/holdings/get/more"', b'"/investments/refresh"', b'"/liabilities/update"',
                      b'"products": ["transactions", "auth"]', b'"optional_products": ["transfer"]',
                      b'"additional_consented_products": ["liabilities"]', b'"products": requested',
                      b'"' + b"ab" * 12 + b'"', b'"' + b"cd" * 15 + b'"'):
@@ -297,6 +302,20 @@ class PrivacyTests(unittest.TestCase):
                 (self.app / gate["BANK_EXECUTABLE"]).write_bytes(data.decode().encode(codec))
                 with self.assertRaises(gate["Rejected"]):
                     inspect(self.app)
+
+    def test_existing_link_consent_is_limited_to_the_engine_and_reviewed_pair(self):
+        consent = b'parameters["additional_consented_products"] = ["investments", "liabilities"].filter { status.missing.contains($0) }'
+        gate["source_content"]("BankHelper/BankEngine.swift", consent)
+        for path, data in [
+            ("BankHelper/BankAPI.swift", consent),
+            ("BankHelper/BankEngine.swift", consent + b"\\n" + consent),
+            ("BankHelper/BankEngine.swift", consent.replace(b"liabilities", b"auth")),
+            ("BankHelper/BankEngine.swift", consent.replace(b"status.missing.contains($0)", b"true")),
+            ("BankHelper/BankEngine.swift", consent.split(b".filter")[0]),
+            ("BankHelper/BankEngine.swift", b'parameters["additional_consented_products"] = products'),
+        ]:
+            with self.assertRaises(gate["Rejected"]):
+                gate["source_content"](path, data)
 
     def test_bank_ipc_peer_requirements_stay_in_sync(self):
         def policy(path):

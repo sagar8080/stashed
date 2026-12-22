@@ -15,7 +15,7 @@ enum CategoryStyle {
         case "dining", "restaurants", "food", "food & drink": "fork.knife"
         case "coffee", "cafes": "cup.and.saucer"
         case "shopping", "clothing": "bag"
-        case "income", "salary", "payroll", "paycheck", "interest", "investment income": "banknote"
+        case "income", "salary", "payroll", "paycheck", "paychecks", "wage", "wages", "interest", "investment income": "banknote"
         case "transport", "transportation", "transit", "auto", "car", "gas", "fuel", "parking": "car"
         case "household", "home improvement", "furniture": "sofa"
         case "refunds": "arrow.uturn.backward"
@@ -72,7 +72,7 @@ enum CategoryStyle {
 
     /// Money coming in. Its colour is `gain`, not a category hue, because income is the good direction.
     static func isInflow(_ category: String) -> Bool {
-        ["income", "salary", "payroll", "paycheck", "interest", "investment income", "refunds"].contains(key(category))
+        SpendingCategory.isDeclaredIncome(category) || key(category) == "refunds"
     }
 
     private static func key(_ category: String) -> String {

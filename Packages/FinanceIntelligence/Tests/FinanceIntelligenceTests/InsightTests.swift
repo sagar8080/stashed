@@ -136,3 +136,21 @@ import FinanceIntelligence
     #expect(Set(missed.evidence.map(\.id)) == ["sale", "refund"])
     #expect(missed.detail.contains(Decimal(string: "1.60")!.formatted(.currency(code: "USD"))))
 }
+
+@Test func rewardsApplyMonthlyCapAndPromotionInPostingOrder() {
+    let calendar = Calendar(identifier:.gregorian)
+    func day(_ m:Int,_ d:Int) -> Date { calendar.date(from:DateComponents(year:2024,month:m,day:d))! }
+    let card = RewardCard(id:"a",name:"Promo",baseRate:0.01,categoryRates:["Dining":0.05],
+                          terms:BonusTerms(monthlySpendCap:100,from:day(1,5),through:day(2,4)))
+    let dates = [day(1,1), day(1,7), day(1,8), day(2,4), day(2,5)]
+    let rows = dates.enumerated().map { LedgerTransaction(id:String($0.offset),accountID:"a",date:$0.element,merchant:"Food",amount:-75,category:"Dining") }
+    let rewards = card.recordedRewards(on: rows.reversed(), accountID:"a", fractionDigits:2,calendar:calendar)
+    #expect(rewards.map(\.reward) == [0.75,3.75,1.75,3.75,0.75])
+    let used = card.bonusSpend(rows,accountID:"a",asOf:day(1,7),calendar:calendar)
+    #expect(used == 75)
+    let flat = RewardCard(id:"b",name:"B",baseRate:0.03)
+    let ranked = PurchaseOptimizer.rankedCards(amount:75,category:"Dining",cards:[card,flat],date:day(1,8),used:["a":used],calendar:calendar)
+    #expect(ranked.first?.id == "b")
+    let comparison = PurchaseOptimizer.comparison(rows:rows,linked:["a":card],cards:[card,flat],from:day(1,8),through:day(1,31),calendar:calendar,digits:2)
+    #expect(comparison.0 == Decimal(string:"0.50"))
+}

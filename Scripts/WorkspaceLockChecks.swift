@@ -487,6 +487,12 @@ private final class SyntheticBankConnection: BankConnection {
         if let response = scripted.withLock({ $0.removeValue(forKey: step) }) { return response }
         let handle = String(repeating: "x", count: 43)
         switch action {
+        case "upgrade", "confirmUpgrade":
+            guard fields["interaction"] == "trialDetails", fields["handle"] == handle else { throw Failure("Missing consent") }
+            return action == "upgrade" ? Data(#"{"url":"https://secure.plaid.com/hl/test"}"#.utf8) : Data(#"{"ready":true}"#.utf8)
+        case "wealth":
+            guard fields["interaction"] == "silent" else { throw Failure("Interactive detail sync") }
+            return Data(#"{"incomplete":false,"terms":[]}"#.utf8)
         case "start":
             guard fields["clientID"] != nil, fields["secret"] != nil else { throw Failure("Missing credentials") }
             return try JSONEncoder().encode(["link_id": handle, "url": "https://secure.plaid.com/hl/test"])
@@ -729,6 +735,51 @@ private func browserReply(_ accepted: Bool, to completion: @escaping @Sendable (
     }
     delayed.retry(.throttled, now: clock)
     try check(delayed.periodicCheck >= clock.addingTimeInterval(3600), "Throttling was ignored")
+    let originalCount = state.rawSnapshot.transactions.count
+    let beforeCancel = bank.invalidations.withLock { $0 }
+    let upgrade = await state.changeDetails(pending.id, action: .begin)
+    try check(upgrade?.host == "secure.plaid.com" && state.plaid?.banks.first?.trialDetails != true, "Upgrade enabled details before consent")
+    _ = await state.changeDetails(pending.id, action: .cancel)
+    try check(state.plaid?.banks.first?.pendingDetails == nil, "Cancelled upgrade retained app authorization")
+    _ = await state.changeDetails(pending.id, action: .begin)
+    try check(bank.invalidations.withLock { $0 } > beforeCancel, "Cancel retained the helper authorization")
+    bank.cancelBankPassword.withLock { $0 = true }
+    _ = await state.changeDetails(pending.id, action: .finish)
+    bank.cancelBankPassword.withLock { $0 = false }
+    try check(state.plaid?.banks.first?.trialDetails == true && state.plaid?.banks.count == 1 &&
+              state.plaid?.banks.first?.handle == pending.handle && state.rawSnapshot.transactions.count == originalCount &&
+              bank.calls.withLock { $0.last } == "production-wealth", "Upgrade changed link, duplicated entries or skipped the details request")
+    bank.respond(on: 1, with: #"{"ready":true}"#)
+    bank.cancelBankPassword.withLock { $0 = true }
+    let noBrowser = await state.changeDetails(pending.id, action: .begin)
+    bank.cancelBankPassword.withLock { $0 = false }
+    try check(noBrowser == nil && state.plaid?.banks.first?.pendingDetails == nil &&
+              state.plaid?.banks.first?.trialDetails == true && state.plaid?.banks.count == 1 &&
+              state.rawSnapshot.transactions.count == originalCount && bank.calls.withLock { $0.last } == "production-wealth",
+              "Ready details opened another sign-in or skipped a silent refresh")
+    let holdingsAccounts = #"""
+        {"item":{"item_id":"\#(pending.handle)","institution_name":"Simulated Credit Union"},
+         "accounts":[{"account_id":"fake","name":"Checking","mask":"9286","type":"depository","subtype":"checking",
+                      "balances":{"current":29.25,"iso_currency_code":"USD"}},
+                     {"account_id":"trial-fund","name":"Trial Fund","mask":"7623","type":"investment","subtype":"brokerage",
+                      "balances":{"current":80,"iso_currency_code":"USD"}}]}
+        """#
+    let details = #"""
+        {"incomplete":false,"portfolio":{"securities":[{"security_id":"fund","ticker_symbol":"FIXTURE"}],
+          "holdings":[{"account_id":"trial-fund","security_id":"fund","iso_currency_code":"USD","institution_price_as_of":"2025-01-31","quantity":4,"institution_price":20,"institution_value":80,"cost_basis":65}]},
+          "trades":[{"account_id":"trial-fund","investment_transaction_id":"fixture-dividend","date":"2025-01-10",
+            "type":"cash","subtype":"dividend","iso_currency_code":"USD","amount":-2.50,"security_id":"fund"}]}
+        """#
+    for _ in 0..<2 {
+        bank.respond(on: 1, with: holdingsAccounts)
+        bank.respond(on: 3, with: details)
+        await state.refreshPlaid(pending.id)
+        let funds = state.records.positions.filter { $0.symbol == "FIXTURE" }
+        try check(funds.count == 1 && funds.first?.gain == 15 && state.rawSnapshot.transactions.count == originalCount,
+                  "A repeated bank read duplicated a holding, lost its cost or posted a trade to the cash ledger")
+        let events = state.records.investmentActivity[funds[0].accountID]
+        try check(events?.count == 1 && events?.first?.cash == 2.50, "A mapped dividend was lost or counted twice")
+    }
     let changeUnlocks = owner.count
     owner.reply = .deny
     let rotated = await state.updatePlaidCredentials(clientID: id, secret: UUID().uuidString)

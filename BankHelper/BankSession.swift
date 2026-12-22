@@ -7,6 +7,7 @@ final class BankSession: Sendable {
     private struct State {
         var preview: (UUID, BankPreviewStore)?
         var readKey: BankVault.ReadKey?
+        var update: BankVault.PendingUpdate?
         var closed = false
     }
 
@@ -24,9 +25,9 @@ final class BankSession: Sendable {
         state.withLock { $0 = State(closed: true) }
     }
 
-    /// Take the last read key before decoding. Every failure, preview, profile
-    /// change or edit drops it. Only a successful read can put one back.
-    private func store(for request: BankRequest, reusing previous: BankVault.ReadKey?) throws -> any BankStore {
+    /// Consume both grants before decoding. Failed requests drop both.
+    private func store(for request: BankRequest, reusing previous: BankVault.ReadKey?,
+                       update: BankVault.PendingUpdate?) throws -> any BankStore {
         if request.environment == "sandbox" {
             return try state.withLock { current -> BankPreviewStore in
                 guard !current.closed else { throw BankFailure("BAD_REQUEST") }
@@ -43,31 +44,38 @@ final class BankSession: Sendable {
         catch { throw BankFailure("VAULT") }
         guard vault.profile == request.profile else { throw BankFailure("VAULT") }
         switch request.action {
-        case .accounts, .sync, .status, .trialRefresh:
+        case .wealth, .accounts, .sync, .status, .trialRefresh:
             let manual = request.action == .status && request.interaction == "manualSync"
-            return BankVault.Reader(vault, reusing: previous, manualSync: manual)
+            return BankVault.Reader(vault, reusing: previous, allowInteraction: manual)
+        case .upgrade, .confirmUpgrade:
+            guard request.interaction == "trialDetails", let handle = request.handle else { throw BankFailure("BAD_REQUEST") }
+            return BankVault.DetailUpdate(vault, handle: handle, begin: request.action == .upgrade, previous: update)
         case .start, .finish, .forget, .remove, .rotate: return vault
         }
     }
 
     func exchange(_ data: Data) async -> Data {
         do {
-            let previous = try state.withLock { current -> BankVault.ReadKey? in
+            let (previous, update) = try state.withLock { current in
                 guard !current.closed else { throw BankFailure("BAD_REQUEST") }
-                defer { current.readKey = nil }
-                return current.readKey
+                defer { current.readKey = nil; current.update = nil }
+                return (current.readKey, current.update)
             }
             try Task.checkCancellation()
             let request = try BankRequest.decode(data)
-            let store = try store(for: request, reusing: previous)
+            let store = try store(for: request, reusing: previous, update: update)
             try Task.checkCancellation()
             let reply = try await engine.run(request, store: store)
             try Task.checkCancellation()
             guard reply.count <= 16 * 1024 * 1024 else { throw BankFailure("UPSTREAM_ERROR") }
-            let verified = (store as? BankVault.Reader)?.takeKey()
+            let details = store as? BankVault.DetailUpdate
+            let verified = (store as? BankVault.Reader)?.takeKey() ?? details?.readKey
             try state.withLock { current in
                 guard !current.closed else { throw BankFailure("BAD_REQUEST") }
                 current.readKey = verified
+                // A silent read during the browser handoff cannot extend or
+                // transfer update authority to another profile or file.
+                current.update = details?.continuation ?? (store is BankVault.Reader && update?.matches(verified) == true ? update : nil)
             }
             return reply
         } catch let error as BankFailure {
@@ -81,6 +89,9 @@ final class BankSession: Sendable {
             "BAD_REQUEST", "KEYCHAIN", "VAULT", "PREVIEW_EXPIRED", "CREDENTIALS_REQUIRED", "CLIENT_MISMATCH",
             "KEYCHAIN_INTERACTION", "KEYCHAIN_CANCELLED", "KEYCHAIN_DENIED", "KEYCHAIN_SIGNING",
             "KEYCHAIN_UNAVAILABLE", "KEYCHAIN_CONFLICT", "KEYCHAIN_INVALID", "KEYCHAIN_MISSING",
+            "LINK_REQUEST_REJECTED", "LINK_RESPONSE_INVALID", "ADDITIONAL_CONSENT_REQUIRED",
+            "INVALID_PRODUCT", "INVALID_LINK_CUSTOMIZATION", "UNAUTHORIZED_ENVIRONMENT",
+            "UNAUTHORIZED_ROUTE_ACCESS", "PERMISSION_DENIED", "INVALID_REQUEST", "INVALID_CONFIGURATION",
             "EXCHANGE_UNCERTAIN", "DUPLICATE_ITEM", "LINK_LIMIT", "LINK_NOT_FOUND", "LINK_NOT_READY", "UPSTREAM_ERROR",
             "CONNECTION_FAILED", "ENVIRONMENT_MISMATCH", "INVALID_API_KEYS", "INVALID_CLIENT_ID", "INVALID_SECRET",
             "INVALID_LINK_TOKEN", "INVALID_PUBLIC_TOKEN", "ITEM_NOT_FOUND", "NO_ACCOUNTS", "INVALID_ACCESS_TOKEN",

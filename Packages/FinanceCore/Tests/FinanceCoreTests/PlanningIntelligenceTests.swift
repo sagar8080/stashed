@@ -186,7 +186,11 @@ private func analytics(_ rows: [LedgerTransaction], accounts: [FinancialAccount]
         "BLUE BOTTLE COFFEE", "300 Webster St, Oakland CA 94607", "11/14/2026 10:42 AM",
         "Latte 5.50", "Croissant 4.25", "Subtotal 9.75", "Tax 0.98", "Total 10.73", "Visa XXXX1234 10.73", "Change 0.00",
     ], calendar: calendar)
-    #expect(receipt == Receipt(merchant: "Blue Bottle Coffee", total: Decimal(string: "10.73"), date: date(11, 14)))
+    #expect(receipt.merchant == "Blue Bottle Coffee")
+    #expect(receipt.date == date(11, 14))
+    #expect(receipt.total == Decimal(string: "10.73"))
+    #expect(receipt.items?.map(\.name) == ["Latte", "Croissant", "Tax"])
+    #expect(receipt.items?.reduce(Decimal.zero, { $0 + $1.amount }) == receipt.total)
     #expect(ReceiptParser.parse(lines: ["Corner Diner", "14 Nov 2026", "Burger 18.00", "TOTAL DUE 1,018.00"], calendar: calendar).total == 1018)
     #expect(ReceiptParser.parse(lines: ["2026-11-14", "25/12/2026"], calendar: calendar).date == date(11, 14))
     #expect(ReceiptParser.date(in: "25/12/2026", calendar: calendar) == date(12, 25))

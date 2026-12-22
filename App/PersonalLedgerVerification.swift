@@ -44,7 +44,7 @@ enum PersonalLedgerVerification {
                     $0.date >= day.start && $0.date < day.end && $0.amount > 0 && !$0.isPending && keys.contains($0.ledgerKey)
                 }
                 let matches = posted.filter { row in
-                    let payroll = ["paycheck", "salary", "wages", "paychecks"].contains(SpendingCategory.key(row.category))
+                    let payroll = SpendingCategory.isPaycheck(row.category)
                     let history = streams.contains { stream in
                         stream.accountID == row.accountID && stream.evidence.contains { $0.merchantMatchKey == row.merchantMatchKey }
                     }
@@ -101,6 +101,12 @@ enum PersonalLedgerVerification {
     @MainActor static func run() async {
         NSApplication.shared.activate()
         let context = LAContext()
+        // End an unattended diagnostic even if macOS never presents its sheet.
+        let timeout = Task { @MainActor in
+            try await Task.sleep(for: .seconds(75))
+            context.invalidate()
+        }
+        defer { timeout.cancel() }
         let status: String
         do {
             guard try await AppState.authenticateUnlock(context) else {
@@ -111,6 +117,11 @@ enum PersonalLedgerVerification {
             status = try await AppState.background {
                 let copy = try LedgerVault.standard().checkingCopy(authentication: auth)
                 defer { copy.close() }
+                if let index = CommandLine.arguments.firstIndex(of: "-incomeYear"),
+                   CommandLine.arguments.indices.contains(index + 1),
+                   let year = Int(CommandLine.arguments[index + 1]) {
+                    return try verifyIncome(copy.snapshot(), edits: copy.overlay(), year: year)
+                }
                 let banks = try PlaidWorkspace.load(copy)
                 let result = try verify(copy.snapshot(), edits: copy.overlay(), connectedSince: banks.bankHistoryStart)
                 guard result.hasPrefix("passed"), let directory = banks.directory else { return result }
@@ -127,6 +138,67 @@ enum PersonalLedgerVerification {
         context.invalidate()
         print("STASHED_VERIFICATION " + status)
         exit(status.hasPrefix("passed") ? 0 : 1)
+    }
+
+    /// Compare monthly reports with the individual signed income postings. Report only fixed
+    /// verdicts. A payroll hint outside income calls for review, never an automatic deposit.
+    static func verifyIncome(_ raw: LedgerSnapshot, edits: LedgerOverlay, year: Int,
+                             today: Date = Date(), calendar: Calendar = .current) -> String {
+        guard (1900...9999).contains(year),
+              let start = calendar.date(from: DateComponents(year: year, month: 1, day: 1)),
+              let yearEnd = calendar.date(byAdding: .year, value: 1, to: start),
+              let dayEnd = calendar.dateInterval(of: .day, for: today)?.end, start < dayEnd else { return "invalid-year" }
+        let end = min(dayEnd, yearEnd).previousLedgerInstant
+        let journal = EconomicLedger(snapshot: raw, overlay: edits, calendar: calendar)
+        let snapshot = journal.presented.snapshot
+        let posted = snapshot.transactions.filter { !$0.isPending && $0.date >= start && $0.date <= end }
+        guard !posted.isEmpty else { return "no-activity" }
+        let income = posted.filter { $0.economicKind == .income }
+        var cursor = end, flags = Set<String>()
+        while cursor >= start {
+            for currency in Set(snapshot.accounts.map { $0.currency.uppercased() }) {
+                let ids = Set(snapshot.accounts.filter { $0.currency.uppercased() == currency }.map(\.id))
+                let report = OverviewReport(snapshot: snapshot, currency: currency, ending: cursor,
+                                            calendar: calendar, journal: journal)
+                let analytics = LedgerAnalytics(snapshot: snapshot, currency: currency, calendar: calendar)
+                let periods = PulseReport.periods(analytics, end: cursor, evidence: [], calendarMonths: true, length: report.months.count)
+                for period in periods where period.id >= start {
+                    guard let month = calendar.dateInterval(of: .month, for: period.id),
+                          let flow = report.cashFlows[month.start] else { return "missing-month" }
+                    let rows = income.filter { ids.contains($0.accountID) && month.start <= $0.date && $0.date < month.end }
+                    let expected = rows.reduce(Decimal.zero) { $0 + $1.amount }
+                    let entries = flow.transactions.filter(CashTotals.isIncome)
+                    guard entries.count == rows.count, Set(entries.map(TransactionKey.init)) == Set(rows.map(TransactionKey.init)),
+                          period.entries(0).count == rows.count, period.flow.netIncome == expected,
+                          flow.netIncome == expected, analytics.month(containing: period.id, through: end).income == expected
+                    else { return "income-mismatch" }
+                }
+            }
+            guard let month = calendar.dateInterval(of: .month, for: cursor),
+                  let first = calendar.date(byAdding: .month, value: -5, to: month.start) else { return "invalid-month" }
+            cursor = first.previousLedgerInstant
+        }
+        let included = Set(income.map(\.ledgerKey))
+        let visible = Dictionary(grouping: posted, by: \.ledgerKey)
+        let paySources = Set(raw.transactions.filter {
+            included.contains($0.ledgerKey) && SpendingCategory.isPaycheck($0.category)
+        }.map(\.merchantMatchKey))
+        for row in raw.transactions where row.amount > 0 && !row.isPending && row.date >= start && row.date <= end {
+            let key = row.ledgerKey
+            guard !included.contains(key) else { continue }
+            let category = SpendingCategory.key(row.category)
+            let hint = MerchantCategorizer.category(merchant: row.merchant, amount: row.amount)
+            guard SpendingCategory.isPaycheck(category) || hint == "Paycheck" ||
+                  (!row.merchantMatchKey.isEmpty && paySources.contains(row.merchantMatchKey)) else { continue }
+            if visible[key] == nil { flags.insert("hidden-or-excluded") }
+            else if edits.edits[key]?.category != nil || edits.evidence.overrides[key] != nil { flags.insert("user-rule") }
+            else if visible[key]?.first?.isMovement == true { flags.insert("movement") }
+            else if visible[key]?.first?.economicKind == .expense { flags.insert("expense") }
+            else { flags.insert("unresolved") }
+        }
+        if income.isEmpty { flags.insert("no-income") }
+        if !journal.invalidSources.isEmpty { flags.insert("invalid-source") }
+        return flags.isEmpty ? "passed-income" : "review-income-" + flags.sorted().joined(separator: "-")
     }
 
     static func verify(_ raw: LedgerSnapshot, edits: LedgerOverlay, connectedSince: [String: Date] = [:]) -> String {

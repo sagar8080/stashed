@@ -36,9 +36,10 @@ struct Component {
 let sandbox = "com.apple.security.app-sandbox"
 let components = [
     Component(path: "", id: "com.stashed.personal",
-              entitlements: [sandbox, "com.apple.security.network.client", "com.apple.security.network.server", "com.apple.security.files.user-selected.read-write"]),
+              entitlements: [sandbox, "com.apple.security.network.client", "com.apple.security.network.server", "com.apple.security.files.user-selected.read-write", "com.apple.security.personal-information.calendars"]),
     Component(path: "Contents/Frameworks/SQLCipher.framework", id: "net.zetetic.SQLCipher", entitlements: []),
     Component(path: "Contents/PlugIns/SafariWebExtension.appex", id: "com.stashed.personal.SafariWebExtension", entitlements: [sandbox]),
+    Component(path: "Contents/PlugIns/StashedWidget.appex", id: "com.stashed.personal.StashedWidget", entitlements: [sandbox]),
     Component(path: "Contents/XPCServices/StashedBankHelper.xpc", id: "com.stashed.personal.BankHelper",
               entitlements: [sandbox, "com.apple.security.network.client"]),
     // The model helper's sandbox has nothing else: no network, no user files, no app groups.
@@ -135,7 +136,7 @@ func verify(_ app: URL) throws {
         let fingerprint = Insecure.SHA1.hash(data: signer.certificate).map { String(format: "%02X", $0) }.joined()
         guard fingerprint == expected.uppercased() else { throw Failure("Unexpected Developer ID certificate") }
     }
-    print("Verified Developer ID signatures, signing requirements and entitlements for all five components.")
+    print("Verified Developer ID signatures, signing requirements and entitlements for all six components.")
 }
 
 do {

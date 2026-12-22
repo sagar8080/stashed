@@ -52,6 +52,7 @@ public enum CategoryCatalog {
     /// The built-in group of a category, or nil for one the person made.
     public static func builtInGroup(of category: String) -> String? {
         if SpendingCategory.isSavingsTransfer(category) { return "Transfers" }
+        if SpendingCategory.isPaycheck(category) { return "Income" }
         return builtIn[SpendingCategory.key(category)]
     }
 

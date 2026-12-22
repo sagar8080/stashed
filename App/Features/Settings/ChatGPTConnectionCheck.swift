@@ -58,7 +58,7 @@ struct ChatGPTConnectionSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.x4) {
-            Label("Test ChatGPT", systemImage: "sparkles").font(PS.heading)
+            Label("Test ChatGPT", systemImage: Destination.workbook.symbol).font(PS.heading)
             PulseNote("Try a made-up grocery purchase using your ChatGPT plan. Your accounts and conversations stay out of this test.")
             Text(ChatGPTConnectionCheck.question).font(PS.text).pulseTile(PS.tint)
             PulseNote("ChatGPT can ask for a rounded total and count. Stashed checks the answer and saves the test in your sharing history.")

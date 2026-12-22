@@ -12,6 +12,59 @@ struct OverviewReport: Sendable {
     let comparisons: [Date: BalanceComparison]
     let transferDetails: [Date: TransferBreakdown]
     let cashFlows: [Date: MonthlyCashFlow]
+    let incomeDetails: [Date: IncomeDetails]
+
+    /// Keep signed corrections separate and make the remaining credits inspectable.
+    /// Never infer a paycheck from the posting date, frequency or amount.
+    struct IncomeDetails: Sendable {
+        enum Group: String, CaseIterable, Sendable {
+            case pay = "Paychecks"
+            case other = "Other income"
+            case adjustments = "Income corrections"
+            case possiblePay = "Possible paychecks"
+            case unresolved = "Unresolved credits"
+            case transfers = "Transfers and payments"
+            case refunds = "Spending credits"
+
+            var included: Bool { self == .pay || self == .other || self == .adjustments }
+        }
+        struct Line: Identifiable, Sendable {
+            let id: Group
+            let rows: [LedgerTransaction]
+            let amount: Decimal
+        }
+        let lines: [Line]
+        let deposits: Int
+
+        init(_ flow: MonthlyCashFlow) {
+            var groups = [Group: [LedgerTransaction]]()
+            var sources = Set<FinanceCore.TransactionKey>()
+            for row in flow.postings where row.amount != 0 {
+                let group: Group
+                if row.contributesToEarningsOrSpending && CashTotals.isIncome(row) {
+                    if row.amount > 0 {
+                        sources.insert(row.ledgerKey)
+                        group = SpendingCategory.isPaycheck(row.category) ? .pay : .other
+                    } else { group = .adjustments }
+                } else {
+                    guard row.amount > 0 else { continue }
+                    if row.isMovement { group = .transfers }
+                    else if row.contributesToEarningsOrSpending { group = .refunds }
+                    else if row.economicKind == .unresolved &&
+                        (SpendingCategory.isPaycheck(row.category) ||
+                         MerchantCategorizer.category(merchant: row.merchant, amount: row.amount) == "Paycheck") {
+                        group = .possiblePay
+                    } else { group = .unresolved }
+                }
+                groups[group, default: []].append(row)
+            }
+            deposits = sources.count
+            lines = Group.allCases.compactMap { group in
+                guard let rows = groups[group] else { return nil }
+                return Line(id: group, rows: rows, amount: rows.reduce(0) { $0 + $1.amount })
+            }
+        }
+    }
     let entries: [Date: [LedgerTransaction]]
     let accounts: [FinancialAccount]
     let accountNames: [String: String]
@@ -69,6 +122,7 @@ struct OverviewReport: Sendable {
         }
         if allTime {
             let flow = reports.values.first?.flow ?? engine.cashFlow(through: end)
+            incomeDetails = [:]
             lifetime = flow
             let breakdown = TransferBreakdown(flow: flow, accounts: accountNames)
             transferDetails = Dictionary(uniqueKeysWithValues: months.map { ($0.date, breakdown) })
@@ -102,6 +156,7 @@ struct OverviewReport: Sendable {
             dates.insert(previous, at: 0)
         }
         cashFlows = Dictionary(uniqueKeysWithValues: dates.map { ($0, reports[$0]?.flow ?? engine.cashFlow(containing: $0, through: date)) })
+        incomeDetails = cashFlows.mapValues(IncomeDetails.init)
         let names = accountNames
         transferDetails = cashFlows.mapValues { TransferBreakdown(flow: $0, accounts: names) }
         // On the month's last day the comparison is the whole month before, so a 31st is never dropped.

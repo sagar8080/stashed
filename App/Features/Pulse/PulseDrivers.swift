@@ -54,11 +54,11 @@ extension PulseContent {
                 HStack(spacing: Space.x5) {
                     PulseLegend("More spent",PS.peach)
                     PulseLegend("Less spent",PS.sea)
-                    PulseLegend("Net change",PS.iris)
+                    PulseLegend("Net change",PS.accent)
                 }
                 Chart(data) { item in
                     BarMark(x: .value("Category",item.id), yStart: .value("Before",amountValue(item.start)), yEnd: .value("After",amountValue(item.end)), width: .fixed(48))
-                        .foregroundStyle(item.id == data.count-1 ? PS.iris : item.delta > 0 ? PS.peach : PS.sea)
+                        .foregroundStyle(item.id == data.count-1 ? PS.accent : item.delta > 0 ? PS.peach : PS.sea)
                         .cornerRadius(4).annotation(position: .top) {
                             Text(signedMoney(item.delta,cur)).font(PS.small).lineLimit(1).minimumScaleFactor(0.5)
                         }
@@ -115,7 +115,7 @@ extension PulseContent {
                 PulseHeading(group.name) { rows(group.rows + group.priorRows, group.name) }
                 HStack {
                     PulseLegend(report.prior.label,PS.slate)
-                    PulseLegend(report.now.label,PS.iris)
+                    PulseLegend(report.now.label,PS.accent)
                     Spacer()
                     if report.comparable { Text(signedMoney(group.delta,cur)).font(PS.strong) }
                 }
@@ -137,7 +137,7 @@ extension PulseContent {
                                             Capsule().fill(PS.slate).frame(width: abs(b-a),height: 4).offset(x: min(a,b))
                                             Circle().fill(PS.panel).stroke(PS.slate,lineWidth: 2).frame(width: 12,height: 12).offset(x:a-6)
                                         }
-                                        Circle().fill(PS.iris).frame(width: 10,height: 10).offset(x:b-5)
+                                        Circle().fill(PS.accent).frame(width: 10,height: 10).offset(x:b-5)
                                     }.frame(height: 18)
                                 }.frame(height: 18).padding(.horizontal,Space.x2)
                                 Text(value(entry.now)).font(PS.small).frame(minWidth: 62,alignment:.trailing)
@@ -199,7 +199,7 @@ extension PulseContent {
                 } else { PulseNote("No increase in \(group.name) to trim.") }
                 let maxValue = max(1,max(abs(group.previous),abs(group.amount)))
                 comparison(report.prior.label,group.previous,maxValue,PS.slate)
-                comparison(report.now.label,group.amount,maxValue,PS.iris)
+                comparison(report.now.label,group.amount,maxValue,PS.accent)
                 Spacer()
                 Button("Try a plan") { show(.opportunities) }.buttonStyle(PulseAction(primary: true))
             } else { PulseNote("Waiting for two comparable periods.") }

@@ -30,7 +30,7 @@ Unzip the signed and notarized app, move Stashed to Applications and open it. To
 
 1. **Set up your personal workspace.** You need Touch ID to create it. Keep the recovery key somewhere safe, separate from your Mac and its backups.
 2. **Add your accounts** with **⌘N**. Choose Plaid, SimpleFIN, a manual balance or a statement. Press **⌘I** to import PDF, CSV, XLSX, OFX or QFX files. Statements are optional for connected accounts.
-3. **Check coverage.** Include the accounts on both sides of your transfers, especially checking, savings and credit cards. Open **More tools → Overview** for all recorded activity in one currency, or switch to **Monthly**. The import receipt flags drafts that need attention. They stay out of totals until posted.
+3. **Check coverage.** Include the accounts on both sides of your transfers, especially checking, savings and credit cards. Choose **Overview** at the top of the sidebar for all recorded activity in one currency, or switch to **Monthly**. The import receipt flags drafts that need attention. They stay out of totals until posted.
 
 [User guide](docs/guide.md) · [Account coverage](docs/guide.md#what-to-include-for-a-complete-picture) · [Resolve a balance difference](docs/guide.md#when-the-balances-differ)
 
@@ -44,9 +44,19 @@ Unzip the signed and notarized app, move Stashed to Applications and open it. To
 | When do I spend most? | **Insights → Calendar** puts individual purchases on a scatter plot and daily totals on a calendar. Test a change against the balance forecast. |
 | Where did my paycheck go? | **Cash flow** traces income through a Sankey diagram. **Spending** takes you from a slice of the category donut to the underlying purchases. |
 | What if I saved more? | **Goals** compares timelines. **Investments** and **Insights → What if** show how contributions, time and hypothetical returns affect the outcome. |
-| What can I spend before payday? | In **More tools**, open **Today** to preview a purchase, **Recurring** to check upcoming bills or **Budgets** to adjust limits. |
+| What can I spend before payday? | In **All screens**, open **Today** to preview a purchase, **Recurring** to check upcoming bills or **Budgets** to adjust limits. |
 
 **Ask Stashed** supports follow-up questions. Try “Why did my spending change last month?” and then “What if we exclude rent?” Check the calculation and account coverage before acting on the answer. [How Ask works](docs/guide.md#ask-a-question)
+
+## In development on Mac
+
+These features are in the source tree for the next build. The existing public download predates them.
+
+- **Investments** breaks down reported accounts into holdings and shows gains where cost is known. Compare transfer-adjusted returns against a price series from CSV or an opt-in Alpha Vantage lookup. Test repayment strategies and retirement plans with adjustable fees, income and taxes.
+- **Opportunities** estimates your cash runway, flags possible shortfalls and compares card rewards. **Insights** includes daily spending averages for 30, 90 and 365 days.
+- **Spending → Receipts and taxes** reads a receipt on this Mac. Check the suggested charge, edit item categories and split an exact match. Export annual totals by review group.
+- **Recurring** lets you add an expected date to Calendar or Reminders. The desktop widget and Shortcuts open screens without exposing balances.
+- [Optional Plaid details](docs/plaid-security.md) can be enabled on an eligible new or existing connection after explicit free Trial confirmation. The default connection stays limited to Transactions.
 
 ## How the numbers work
 
@@ -68,7 +78,7 @@ A normal sync checks the existing feed. **Request bank refresh** is separate and
 
 **On your Mac.** SQLCipher encrypts the personal ledger. Stashed locks on sleep, user switching or inactivity. Protect original statements, converted files and plaintext exports separately. [Storage and recovery](docs/guide.md#local-storage-and-background-activity)
 
-**Bank access.** Each developer supplies their own Plaid credentials at runtime. The read-only integration runs through a helper on the same Mac. Sandbox previews stay separate from personal data. Manual bank sync can request macOS Keychain approval. [Review the security boundaries before using live keys](docs/plaid-security.md).
+**Bank access.** Each developer supplies their own Plaid credentials at runtime. The read-only integration runs through a helper on the same Mac. Sandbox previews stay separate from personal data. Manual sync and adding details to an existing bank link can request macOS Keychain approval. Background checks stay silent. [Review the security boundaries before using live keys](docs/plaid-security.md).
 
 **Intelligence.** Common questions work offline. Apple Intelligence and compatible downloaded models can help on supported Macs. Cloud assistance starts off. Eligible ChatGPT users can sign in and preview requests before sending them. Claude requires a separately provisioned build. Stashed calculates the figures locally. [Models and controls](docs/guide.md#intelligence)
 

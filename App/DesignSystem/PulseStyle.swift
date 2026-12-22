@@ -13,29 +13,28 @@ enum PulseStyle {
                            blue: CGFloat(rgb & 255) / 255, alpha: 1)
         })
     }
-    static let canvas = color(0xf4f5fa, 0x0f111d, contrast: .canvas)
-    static let sidebar = color(0xfdfdff, 0x151722, contrast: .canvas)
-    static let panel = color(0xffffff, 0x1c1f2e, contrast: .canvas)
-    static let ink = color(0x161827, 0xf7f7fb, contrast: .text)
-    static let secondary = color(0x5c6075, 0xb3b6ca, contrast: .textSecondary)
-    static let soft = color(0xf3f4f9, 0x272a3d, contrast: .well)
-    static let tint = color(0xeeecff, 0x303053, contrast: .accentWash)
-    static let rule = color(0xe5e6f0, 0x383c53, contrast: .ruleStrong)
-    static let accent = color(0x5849d3, 0xb7adff, contrast: .accent)
-    static let iris = color(0x6658ed, 0xa697ff, contrast: .accent)
-    static let gain = color(0x066f50, 0x65d9ac, contrast: .gain)
-    static let loss = color(0xa84c25, 0xffbc96, contrast: .loss)
-    static let sea = color(0x1baf86, 0x47cba3)
-    static let peach = color(0xfb936d, 0xffab88)
-    static let slate = color(0x929acc, 0xa3a7c7)
+    static let canvas = color(0xf5f4f0, 0x171816, contrast: .canvas)
+    static let sidebar = Color.canvas
+    static let panel = color(0xffffff, 0x262624, contrast: .canvas)
+    static let ink = Color.text
+    static let secondary = Color.textSecondary
+    static let soft = color(0xf4f3ef, 0x333330, contrast: .well)
+    static let tint = Color.accentWash
+    static let rule = color(0xe1dfdb, 0x42423e, contrast: .ruleStrong)
+    static let accent = Color.accent
+    static let gain = Color.gain
+    static let loss = Color.loss
+    static let sea = color(0x42775e, 0x8cbe9e, contrast: .gain)
+    static let peach = color(0xb95c32, 0xeda27b, contrast: .loss)
+    static let slate = Color.dataNeutral
     static let bright = Color.white
-    static let night = LinearGradient(colors: [color(0x272453),color(0x393683),color(0x6154ae)], startPoint: .topLeading, endPoint: .bottomTrailing)
-    static let spark = LinearGradient(colors: [color(0x6a57ed),color(0x5941d1)], startPoint: .leading, endPoint: .trailing)
-    static let chart = [iris, sea, peach, color(0x729bf0), color(0xd68fcc),color(0x59bbc9),color(0xe7ba64),slate]
+    static let night = color(0x173538)
+    static let chart = [accent, sea, peach, color(0x566799, 0x98abda), color(0x954f65, 0xd697ac),
+                        color(0x77793a, 0xbabd75), color(0xa07621, 0xe4bf73), slate]
     static func series(_ i: Int) -> Color { chart[i % chart.count] }
     static let gap: CGFloat = 20
     static let inset: CGFloat = 26
-    static let radius: CGFloat = 24
+    static let radius: CGFloat = 16
     static let large = Font.system(size: 43, weight: .semibold).monospacedDigit()
     static let title = Font.system(size: 32, weight: .semibold)
     static let heading = Font.system(size: 20, weight: .semibold)
@@ -60,7 +59,7 @@ extension View {
     }
     func pulseTile(_ fill: Color = PS.soft) -> some View {
         padding(16).frame(maxWidth: .infinity, alignment: .leading)
-            .background(fill, in: RoundedRectangle(cornerRadius: 16))
+            .background(fill, in: RoundedRectangle(cornerRadius: 10))
     }
     func pulseMetric(_ font: Font = PS.title) -> some View {
         self.font(font).monospacedDigit().lineLimit(1).minimumScaleFactor(0.54)
@@ -75,8 +74,8 @@ struct PulseAction: ButtonStyle {
     var primary = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(PS.strong).lineLimit(1).padding(.horizontal, 17).frame(height: 39)
-            .foregroundStyle(primary ? PS.bright : PS.accent)
-            .background(primary ? AnyShapeStyle(PS.spark) : AnyShapeStyle(PS.tint), in: Capsule())
+            .foregroundStyle(primary ? Color.onAccent : PS.accent)
+            .background(primary ? PS.accent : PS.tint, in: RoundedRectangle(cornerRadius: 9))
             .opacity(enabled ? (configuration.isPressed ? 0.7 : 1) : 0.48)
     }
 }
@@ -91,11 +90,11 @@ struct PulseTabs: View {
                     Text(labels[i]).font(PS.small.weight(.semibold)).lineLimit(1).fixedSize()
                         .padding(.horizontal, 11).frame(height: 29)
                         .foregroundStyle(i == value ? PS.ink : PS.secondary)
-                        .background(i == value ? PS.panel : .clear, in: RoundedRectangle(cornerRadius: 13))
-                }.buttonStyle(.row(radius: 13)).accessibilityAddTraits(i == value ? .isSelected : [])
+                        .background(i == value ? PS.panel : .clear, in: RoundedRectangle(cornerRadius: 7))
+                }.buttonStyle(.row(radius: 7)).accessibilityAddTraits(i == value ? .isSelected : [])
                     .accessibilityIdentifier(identifier?(i) ?? labels[i])
             }
-        }.padding(4).background(PS.soft, in: RoundedRectangle(cornerRadius: 17))
+        }.padding(4).background(PS.soft, in: RoundedRectangle(cornerRadius: 10))
     }
 }
 struct PulseHeading: View {
@@ -133,7 +132,7 @@ struct PulseLegend: View {
 }
 struct PulseBar: View {
     let fraction: Double
-    var tone = PS.iris
+    var tone = PS.accent
     var body: some View {
         GeometryReader { geo in
             Capsule().fill(PS.rule).overlay(alignment: .leading) {

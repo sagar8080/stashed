@@ -10,7 +10,9 @@ struct PulseQuery: Equatable, Sendable {
     let records: PlanningRecords
     let budgets: [BudgetLimit]
     let goals: [SavingsPlan]
+    let feeds: [StatementInterval]
     let bankStart: [String: Date]
+    let cards: [CardPreference]
     let bills: [RecurringPayment]
 
     @MainActor init(_ state: AppState) {
@@ -21,7 +23,19 @@ struct PulseQuery: Equatable, Sendable {
         records = state.records
         budgets = state.preferences.budgets.filter { $0.isInCurrency(state.currency) }
         goals = state.preferences.goals.filter { $0.currency.uppercased() == state.currency.uppercased() }
-        bankStart = state.bankHistoryStart
+        let coverage = state.plaidCoverage
+        bankStart = coverage.historyStart
+        var intervals = [StatementInterval]()
+        for bank in state.plaid?.banks ?? [] where bank.connected && bank.historyComplete {
+            guard let last = bank.lastSync, let receipt = state.plaidReceipts[bank.id],
+                  receipt.statusKnown, let success = receipt.bankSuccess else { continue }
+            for id in (state.plaidAccountIDs[bank.id] ?? []).sorted() where !coverage.needsAttention.contains(id) {
+                guard let first = state.plaidFirstPosting[bank.id]?[id], first <= min(success, last) else { continue }
+                intervals.append(StatementInterval(accountID: id, firstDay: first, lastDay: min(success, last)))
+            }
+        }
+        feeds = intervals
+        cards = planningCards(state)
         bills = state.activeBills
     }
 }
@@ -29,6 +43,8 @@ struct PulseQuery: Equatable, Sendable {
 struct PulsePeriod: Identifiable, Sendable {
     let id: Date
     let days: Int
+    let monthDays: Int
+    let covered: Bool
     let flow: MonthlyCashFlow
     var observed: Bool { !flow.transactions.isEmpty }
     var label: String { id.formatted(.dateTime.month(.abbreviated)) }
@@ -37,6 +53,23 @@ struct PulsePeriod: Identifiable, Sendable {
         return metric == 0 ? flow.netIncome : metric == 1 ? flow.netSpending : flow.netSavings
     }
     var expenses: [LedgerTransaction] { flow.transactions.filter { !CashTotals.isIncome($0) } }
+    var rangeLabel: String {
+        let year = id.formatted(.dateTime.year())
+        return days == monthDays ? "\(label) \(year)" : "\(label) 1–\(days), \(year)"
+    }
+
+    func entries(_ metric: Int) -> [LedgerTransaction] {
+        switch metric {
+        case 0: flow.transactions.filter(CashTotals.isIncome)
+        case 1: expenses
+        default: flow.transactions
+        }
+    }
+
+    func comparable(to other: Self, calendarMonths: Bool) -> Bool {
+        guard observed, covered, other.observed, other.covered else { return false }
+        return calendarMonths ? days == monthDays && other.days == other.monthDays : days == other.days
+    }
 }
 
 struct PulseCategory: Identifiable, Sendable {
@@ -72,17 +105,23 @@ struct PulseCategory: Identifiable, Sendable {
 
 struct PulseReport: Sendable {
     let query: PulseQuery
+    static let trendLength = 12
+    // Keep like-for-like spending comparisons independent of calendar totals.
     let periods: [PulsePeriod]
+    let calendarPeriods: [PulsePeriod]
+    func trends(sameDays: Bool) -> [PulsePeriod] { sameDays ? periods : calendarPeriods }
     let history: [HistoryMonth]
     let accounts: [FinancialAccount]
     let groups: [PulseCategory]
     let budget: Decimal
     let used: Decimal
+    let performance: [String:[InvestmentPeriod]]
+    let signals: MoneySignals
     let forecast: CashForecast?
     let transfers: TransferBreakdown
-    var now: PulsePeriod { periods[5] }
-    var prior: PulsePeriod { periods[4] }
-    var comparable: Bool { now.observed && prior.observed && now.days == prior.days }
+    var now: PulsePeriod { periods[Self.trendLength - 1] }
+    var prior: PulsePeriod { periods[Self.trendLength - 2] }
+    var comparable: Bool { now.observed && prior.observed && now.covered && prior.covered && now.days == prior.days }
     var currency: String { query.currency }
     var investments: [FinancialAccount] { accounts.filter { $0.kind == .investment } }
     var events: [ForecastEvent] { forecast?.events ?? [] }
@@ -90,27 +129,29 @@ struct PulseReport: Sendable {
         guard comparable else { return [] }
         return groups.filter { $0.maxCut > 0 }.sorted { $0.maxCut > $1.maxCut }
     }
-    func rolling(_ index: Int, metric: Int) -> Decimal? {
-        Self.rolling(periods, index: index, metric: metric)
-    }
-
-    static func rolling(_ periods: [PulsePeriod], index: Int, metric: Int) -> Decimal? {
+    static func rolling(_ periods: [PulsePeriod], index: Int, metric: Int, calendarMonths: Bool = false) -> Decimal? {
         guard index >= 2, periods.indices.contains(index) else { return nil }
         let window = periods[(index - 2)...index]
-        guard window.allSatisfy({ $0.days == periods[index].days && $0.observed }) else { return nil }
+        guard window.allSatisfy({ $0.comparable(to: periods[index], calendarMonths: calendarMonths) }) else { return nil }
         return window.compactMap { $0.value(metric) }.reduce(0, +) / 3
     }
 
-    static func periods(_ analytics: LedgerAnalytics, end: Date) -> [PulsePeriod] {
+    static func periods(_ analytics: LedgerAnalytics, end: Date, evidence: [SpendingPoint]? = nil,
+                        calendarMonths: Bool = false, length: Int = trendLength) -> [PulsePeriod] {
+        let samples = evidence ?? analytics.spendingHistory(through: end, feeds: [], samples: 366)
+        let covered = Dictionary(samples.map { ($0.id, $0.continuousDays) }, uniquingKeysWith: min)
         let cal = analytics.calendar
         let anchor = cal.dateInterval(of: .month, for: end)?.start ?? end
         let count = cal.component(.day, from: end)
-        return (-5...0).map { offset in
+        guard length > 0 else { return [] }
+        return ((1 - length)...0).map { offset in
             let date = cal.date(byAdding: .month, value: offset, to: anchor) ?? anchor
-            let n = min(count, cal.range(of: .day, in: .month, for: date)?.count ?? count)
+            let monthDays = cal.range(of: .day, in: .month, for: date)?.count ?? count
+            let n = calendarMonths && offset < 0 ? monthDays : min(count, monthDays)
             let next = cal.date(byAdding: .day, value: n, to: date) ?? end
             let flow = analytics.cashFlow(containing: date, through: min(end, next.previousLedgerInstant))
-            return PulsePeriod(id: date, days: n, flow: flow)
+            let last = cal.startOfDay(for: min(end, next.previousLedgerInstant))
+            return PulsePeriod(id: date, days: n, monthDays: monthDays, covered: (covered[last] ?? 0) >= n, flow: flow)
         }
     }
 
@@ -133,11 +174,13 @@ struct PulseReport: Sendable {
 
     init(query q: PulseQuery, analytics: LedgerAnalytics, original: LedgerSnapshot) throws {
         query = q
-        let periods = Self.periods(analytics, end: q.end)
+        let evidence = analytics.spendingHistory(through: q.end, feeds: q.feeds, samples: 366)
+        let periods = Self.periods(analytics, end: q.end, evidence: evidence)
         self.periods = periods
-        groups = PulseCategory.compare(periods[5].flow, periods[4].flow)
+        calendarPeriods = Self.periods(analytics, end: q.end, evidence: evidence, calendarMonths: true)
+        groups = PulseCategory.compare(periods[Self.trendLength - 1].flow, periods[Self.trendLength - 2].flow)
         accounts = analytics.reportedAccounts(asOf: q.end)
-        transfers = TransferBreakdown(flow: periods[5].flow, accounts: Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0.name) }))
+        transfers = TransferBreakdown(flow: periods[Self.trendLength - 1].flow, accounts: Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0.name) }))
         try Task.checkCancellation()
         history = Self.history(analytics, original: original, through: q.end, bankStart: q.bankStart)
         try Task.checkCancellation()
@@ -145,6 +188,10 @@ struct PulseReport: Sendable {
         budget = limits.reduce(0) { $0 + $1.limit }
         used = limits.reduce(0) { $0 + analytics.budgetActivity(category: $1.category, month: q.end, through: q.end).spent }
         let context = ForecastContext(analytics: analytics, bills: q.bills, through: q.end, records: q.records)
+        performance = analytics.investmentHistory(through: q.end)
+        signals = MoneySignals(analytics: analytics, through: q.end, accounts: accounts, programs: q.cards,
+                               forecasts: context.cashForecasts, feeds: q.feeds, evidence: Array(evidence.suffix(180)))
+        try Task.checkCancellation()
         let candidates = context.safeToSpend(goals: q.goals)
         let ids = Set(accounts.filter { $0.kind == .checking }.map(\.id))
         let account = candidates.first { ids.contains($0.accountID) } ?? candidates.first
