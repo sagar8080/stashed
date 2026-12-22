@@ -54,6 +54,8 @@ public struct PastSaving: Sendable, Equatable, Identifiable {
 public struct GoalForecast: Sendable, Equatable {
     /// Whole months of income and spending needed before past saving says anything about the next months.
     public static let monthsNeeded = 6
+    /// How many of the latest months to go by at first.
+    public static let usualMonths = 12
     public static let trials = 1000
     /// Plans longer than this aren't simulated.
     public static let longest = 240

@@ -375,92 +375,186 @@ private struct DebtEditor: View {
     }
 }
 
-private struct RetirementPanel: View {
+struct RetirementPanel: View {
     let state: AppState
     let report: PulseReport
     @State private var plan = RetirementPanel.blank
-    /// The model's own amounts are placeholders, so a new plan starts without any.
+    /// The last answer and what it answers, so the picture stays up while a slider moves.
+    @State private var shown: (input: Input, result: RetirementScenario.Result?)?
+
+    /// A new plan starts from long-run averages and without any amounts, which only the person knows.
     private static var blank: RetirementScenario {
-        var plan = RetirementScenario()
+        var plan = RetirementScenario.standard
         plan.contribution = 0
         plan.spending = 0
         return plan
     }
-    private func amount(_ key: WritableKeyPath<RetirementScenario, Decimal?>) -> Binding<Decimal> {
-        Binding(get: { plan[keyPath: key] ?? 0 }, set: { plan[keyPath: key] = $0 })
-    }
-    @State private var result: RetirementScenario.Result?
-    @State private var invalid = false
     struct Input: Equatable, Sendable {
         let scenario: RetirementScenario
         let initial: Decimal
     }
+
+    private var currency: String { report.currency }
+
     var body: some View {
         let invested = report.investments.reduce(Decimal.zero) { $0 + $1.balance }
-        let input = Input(scenario: plan, initial: invested)
+        // The withdrawal rate only sets a target, so it isn't part of the question.
+        var asked = plan
+        let _ = asked.drawRate = nil
+        let input = Input(scenario: asked, initial: invested)
         // Without expenses there is nothing for the investments to cover.
-        let ready = plan.spending > 0 && (invested > 0 || plan.contribution > 0)
-        VStack(alignment: .leading, spacing: Space.x4) {
-            PulseHeading("Will my investments last?", info: "Median and middle 80% of simulated paths by year. Monthly returns after fees with month-end deposits or withdrawals. Other income offsets expenses before calculating withdrawal tax. Illustrative only.")
-            PulseNote("Starting with \(money(invested, report.currency, cents: true)), in today’s money")
-            HStack(spacing: PS.gap) {
-                Form {
-                    Stepper("Retire in \(plan.years) years", value: $plan.years, in: 1...60)
-                    Stepper("Fund \(plan.retirementYears) years", value: $plan.retirementYears, in: 1...50)
-                    TextField("Save monthly", value: $plan.contribution, format: .number)
-                    TextField("Monthly expenses", value: $plan.spending, format: .number)
-                    TextField("Other monthly income after tax", value: amount(\.otherMonthlyIncome), format: .number)
-                    TextField("Tax on withdrawals (%)", value: amount(\.withdrawalTaxPercent), format: .number)
-                }
-                Form {
-                    Stepper("Real growth \(plan.growth)%", value: $plan.growth, in: -5...12)
-                    Stepper("Volatility \(plan.volatility)%", value: $plan.volatility, in: 0...40)
-                    TextField("Annual fees (%)", value: amount(\.feePercent), format: .number)
-                    Button("Save scenario") { state.updateRecords { $0.scenarios[report.currency] = plan } }
-                        .disabled(result == nil || state.records.scenarios[report.currency] == plan)
-                }
+        let ready = plan.spending > 0
+        VStack(alignment: .leading, spacing: Space.x5) {
+            HStack(alignment: .firstTextBaseline) {
+                PulseHeading("Will my investments last?", info: "Your plan played out 1,000 times. Each month’s return is drawn at random around the average you set. Amounts are in today’s money, after fees. Other income pays for expenses first. Real markets can do worse than any of these, and this is not advice.")
+                Spacer()
+                Button("Save scenario") { state.updateRecords { $0.scenarios[currency] = plan } }
+                    .disabled(shown?.result == nil || state.records.scenarios[currency] == plan).accessibilityIdentifier("retirement-save")
             }
+            if invested > 0 { PulseNote("Starting with \(money(invested, currency)) invested today") }
             if !ready {
-                PulseNote(invested > 0 ? "Enter your monthly expenses to see the projection"
-                          : "No investment balance recorded. Enter expenses and savings to start from zero.")
-            } else if let result {
-                PulseFigure("\(result.successes) of \(result.trials) paths covered all withdrawals", PS.amount)
-                Chart {
-                    ForEach(result.path) { point in
-                        AreaMark(x: .value("Years", point.id), yStart: .value("10th percentile", point.low),
-                                 yEnd: .value("90th percentile", point.high)).foregroundStyle(PS.accent.opacity(0.16))
-                        LineMark(x: .value("Years", point.id), y: .value("Median", point.middle)).foregroundStyle(PS.accent)
-                    }
-                    RuleMark(x: .value("Retirement", plan.years)).foregroundStyle(PS.sea)
-                        .annotation(position: .top) { Text("Retire").font(PS.small) }
-                }.chartPlotStyle { $0.wipesIn() }
-                    .chartReadout(result.path.map { point in
-                        ChartStop(x: point.id, title: "Year \(point.id), simulated", lines: [
-                            .init(name: "90th percentile", value: "~" + axisMoney(Decimal(point.high), report.currency), color: PS.accent.opacity(0.4)),
-                            .init(name: "Median", value: "~" + axisMoney(Decimal(point.middle), report.currency), color: PS.accent, y: point.middle),
-                            .init(name: "10th percentile", value: "~" + axisMoney(Decimal(point.low), report.currency), color: PS.accent.opacity(0.4))])
-                    })
-                    .frame(height: 240)
-                let drawRate = plan.drawRate ?? 4
-                Stepper("Illustrative annual withdrawal rate  \(drawRate)%", value: Binding(get: { drawRate }, set: { plan.drawRate = $0 }), in: 1...10)
-                let target = plan.requiredMonthlyWithdrawal * 1200 / Decimal(drawRate)
-                let crossing = result.path.first { $0.id <= plan.years && $0.middle >= amountValue(target) }
-                let timing = crossing.map { $0.id == 0 ? "Reached at the start" : "Median reaches it in year \($0.id)" } ?? "Median stays below target before retirement"
-                PulseNote("Financial independence target  \(money(target, report.currency, cents: true)). \(timing)", info: "Reaching the target does not guarantee the funds will last.")
-            } else if invalid { PulseNote("Check your starting balance, savings and withdrawal amounts.") }
-            else { ProgressView() }
-        }.reportSurface().onAppear { plan = state.records.scenarios[report.currency] ?? Self.blank }
+                PulseNote(invested > 0 ? "Set your monthly expenses to see the odds." : "No investment balance on record. Set your expenses and savings to start from zero.")
+            } else if let shown {
+                if let result = shown.result {
+                    outcome(result, plan: shown.input.scenario, invested: shown.input.initial).opacity(shown.input == input ? 1 : 0.6)
+                } else { PulseNote("These amounts can’t be simulated. Check savings, expenses and tax.") }
+            } else { ProgressView().frame(maxWidth: .infinity, minHeight: 240) }
+            Rule()
+            controls
+        }.reportSurface()
+            .onAppear { plan = state.records.scenarios[currency] ?? Self.blank }
             .task(id: input) {
-                result = nil
-                invalid = false
-                guard ready else { return }
+                guard ready else { shown = nil; return }
                 do {
-                    try await Task.sleep(for: .milliseconds(120))
+                    try await Task.sleep(for: .milliseconds(40))
                     let next = try await AppState.background { try input.scenario.simulate(start: input.initial) }
                     try Task.checkCancellation()
-                    result = next
-                    invalid = next == nil
+                    shown = (input, next)
                 } catch {}
             }
     }
+
+    // MARK: The answer
+
+    @ViewBuilder private func outcome(_ result: RetirementScenario.Result, plan shownPlan: RetirementScenario, invested: Decimal) -> some View {
+        let end = shownPlan.years + shownPlan.retirementYears
+        VStack(alignment: .leading, spacing: Space.x1) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.x2) {
+                Text(result.odds.sentenceText).font(.role(.display))
+                Text("of simulated futures cover all \(shownPlan.retirementYears) years").foregroundStyle(Color.textSecondary)
+            }.accessibilityElement(children: .combine).accessibilityIdentifier("retirement-odds")
+            Text(result.steadyRunsOut.map { "If every year were average, the money would run out in year \($0)." }
+                 ?? "If every year were average, ~\(axisMoney(Decimal(result.path[end].steady), currency)) would be left.")
+                .foregroundStyle(Color.textSecondary).accessibilityIdentifier("retirement-steady")
+        }
+        Chart {
+            ForEach(result.path) { point in
+                AreaMark(x: .value("Years", point.id), yStart: .value("Low", point.low), yEnd: .value("High", point.high))
+                    .foregroundStyle(PS.accent.opacity(0.16))
+            }
+            ForEach(result.path) { point in
+                LineMark(x: .value("Years", point.id), y: .value("Amount", point.middle), series: .value("Line", "Middle"))
+                    .foregroundStyle(PS.accent).lineStyle(.init(lineWidth: 2.5))
+            }
+            ForEach(result.path) { point in
+                LineMark(x: .value("Years", point.id), y: .value("Amount", point.steady), series: .value("Line", "Average"))
+                    .foregroundStyle(Color.textSecondary).lineStyle(.init(lineWidth: 1.5, dash: [5, 4]))
+            }
+            RuleMark(x: .value("Retirement", shownPlan.years)).foregroundStyle(PS.sea)
+                .annotation(position: .top, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) { Text("Retire").font(.role(.caption)) }
+        }
+        .chartXScale(domain: 0...end)
+        .chartYAxis { AxisMarks(position: .leading) { value in
+            AxisGridLine().foregroundStyle(Color.rule)
+            AxisValueLabel { if let amount = value.as(Double.self) { Text(axisMoney(Decimal(amount), currency)) } }
+        } }
+        .chartXAxis { AxisMarks { value in AxisValueLabel { if let year = value.as(Int.self) { Text(year == 0 ? "Today" : "Year \(year)") } } } }
+        .chartPlotStyle { $0.wipesIn() }
+        .chartReadout(result.path.map { point in
+            ChartStop(x: point.id, title: point.id == 0 ? "Today" : "Year \(point.id), simulated", lines: [
+                .init(name: "1 in 10 above", value: "~" + axisMoney(Decimal(point.high), currency), color: PS.accent.opacity(0.4)),
+                .init(name: "Middle", value: "~" + axisMoney(Decimal(point.middle), currency), color: PS.accent, y: point.middle),
+                .init(name: "1 in 10 below", value: "~" + axisMoney(Decimal(point.low), currency), color: PS.accent.opacity(0.4)),
+                .init(name: "Every year average", value: "~" + axisMoney(Decimal(point.steady), currency), color: .textSecondary)])
+        })
+        .frame(height: 240)
+        .accessibilityLabel("Simulated balance by year")
+        .accessibilityValue("At retirement, 8 in 10 futures hold ~\(axisMoney(Decimal(result.path[shownPlan.years].low), currency)) to ~\(axisMoney(Decimal(result.path[shownPlan.years].high), currency))")
+        HStack(spacing: Space.x4) {
+            ChartKey("8 in 10 futures") { RoundedRectangle(cornerRadius: Radius.inner).fill(PS.accent.opacity(0.16)).frame(width: 18, height: 10) }
+            ChartKey("Middle future") { Rectangle().fill(PS.accent).frame(width: 18, height: 2.5) }
+            ChartKey("Every year average") { HStack(spacing: Space.half) { ForEach(0..<3) { _ in Rectangle().fill(Color.textSecondary).frame(width: 4, height: 1.5) } } }
+        }.accessibilityHidden(true)
+        independence(result, plan: shownPlan)
+    }
+
+    private func independence(_ result: RetirementScenario.Result, plan shownPlan: RetirementScenario) -> some View {
+        let drawRate = plan.drawRate ?? 4
+        let target = shownPlan.requiredMonthlyWithdrawal * 1200 / Decimal(drawRate)
+        let crossing = result.path.first { $0.id <= shownPlan.years && $0.middle >= amountValue(target) }
+        let timing = crossing.map { $0.id == 0 ? "You are there today." : "The middle future gets there in ~\($0.id) years." } ?? "The middle future doesn’t get there before you retire."
+        return HStack {
+            PulseNote("\(money(target, currency)) pays for this at \(drawRate)% a year. \(timing)", info: "What you would need invested if you took this share out each year. Reaching it does not guarantee the money lasts.")
+            Spacer(minLength: Space.x2)
+            Stepper("Yearly withdrawal rate", value: Binding(get: { drawRate }, set: { plan.drawRate = $0 }), in: 1...10).labelsHidden()
+                .accessibilityValue("\(drawRate)%")
+        }
+    }
+
+    // MARK: What it rests on
+
+    private var controls: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 250), spacing: Space.x8, alignment: .topLeading)], alignment: .leading, spacing: Space.x4) {
+            stepper("Save each month", \.contribution, step: 50, id: "retirement-saving")
+            stepper("Spend each month once retired", \.spending, step: 100, id: "retirement-spending")
+            stepper("Other monthly income after tax", \.otherIncome, step: 100, id: "retirement-income")
+            percent("Tax on withdrawals", \.withdrawalTax, 0...50, 1, id: "retirement-tax")
+            years("Retire in", \.years, 1...60, id: "retirement-years")
+            years("Make it last", \.retirementYears, 1...50, id: "retirement-length")
+            percent("Average return a year", \.averageReturn, -5...15, 0.5, id: "retirement-return")
+            percent("How much it varies", \.variation, 0...40, 1, id: "retirement-variation")
+            percent("Inflation", \.inflation, 0...10, 0.1, id: "retirement-inflation")
+            percent("Yearly fees", \.fees, 0...3, 0.05, id: "retirement-fees")
+            basis
+        }
+    }
+
+    @ViewBuilder private var basis: some View {
+        let standard = RetirementScenario.standard
+        let usual = plan.averageReturn == standard.averageReturn && plan.variation == standard.variation && plan.inflation == standard.inflation
+        VStack(alignment: .leading, spacing: Space.x1) {
+            HStack(spacing: Space.half) {
+                Text(usual ? "Return, variation and inflation are long-run US averages." : "Return, variation and inflation are your own.").foregroundStyle(Color.textSecondary)
+                InfoSign("60% US shares and 40% ten-year Treasury bonds returned 9.0% a year on average from 1928 to 2025, give or take 12.1% in a typical year, with 3.1% inflation. Worked out from Aswath Damodaran, NYU Stern, Historical Returns on Stocks, Bonds and Bills, read December 22, 2026. Your own mix may behave differently.", about: "these averages")
+            }
+            if !usual {
+                Button("Use long-run averages") {
+                    plan.averageReturn = standard.averageReturn
+                    plan.variation = standard.variation
+                    plan.inflation = standard.inflation
+                }.buttonStyle(TextLink()).accessibilityIdentifier("retirement-averages")
+            }
+        }
+    }
+
+    private func stepper(_ label: String, _ key: WritableKeyPath<RetirementScenario, Decimal>, step: Decimal, id: String) -> some View {
+        HStack {
+            Text(label).foregroundStyle(Color.textSecondary)
+            Spacer(minLength: Space.x2)
+            AmountStepper(label: label, value: plan[keyPath: key], currency: currency, step: step, allowsZero: true, identifier: id) { plan[keyPath: key] = $0; return true }
+        }
+    }
+    private func years(_ label: String, _ key: WritableKeyPath<RetirementScenario, Int>, _ range: ClosedRange<Double>, id: String) -> some View {
+        AssumptionSlider(label: label, value: Decimal(plan[keyPath: key]), range: range, step: 1, identifier: id,
+                         words: { AppState.count(NSDecimalNumber(decimal: $0).intValue, "year") }) { plan[keyPath: key] = NSDecimalNumber(decimal: $0).intValue }
+    }
+    private func percent(_ label: String, _ key: WritableKeyPath<RetirementScenario, Decimal>, _ range: ClosedRange<Double>, _ step: Double, id: String) -> some View {
+        AssumptionSlider(label: label, value: plan[keyPath: key], range: range, step: step, identifier: id, words: { $0.formatted() + "%" }) { plan[keyPath: key] = $0 }
+    }
+}
+
+private extension RetirementScenario {
+    var otherIncome: Decimal { get { otherMonthlyIncome ?? 0 } set { otherMonthlyIncome = newValue } }
+    var fees: Decimal { get { feePercent ?? 0 } set { feePercent = newValue } }
+    var withdrawalTax: Decimal { get { withdrawalTaxPercent ?? 0 } set { withdrawalTaxPercent = newValue } }
 }

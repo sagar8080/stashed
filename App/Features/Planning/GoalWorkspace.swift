@@ -20,7 +20,7 @@ struct GoalWorkspace: View {
                 layout {
                     summary(goal, goals: goals).frame(minWidth: 260, idealWidth: 300, maxWidth: narrow ? .infinity : 330, alignment: .leading)
                     if goal.target > 0 {
-                        GoalProjectionChart(goal: goal, asOf: state.reference, currency: state.currency) { setMonthly(goal, to: $0) }
+                        GoalProjectionChart(state: state, goal: goal, others: others(than: goal, in: goals), asOf: state.reference, currency: state.currency) { setMonthly(goal, to: $0) }
                             .id(goal.id)
                     }
                 }.leadSurface()
@@ -97,6 +97,11 @@ struct GoalWorkspace: View {
         }
     }
 
+    /// What the other goals still being saved for take from the same months.
+    private func others(than goal: SavingsPlan, in goals: [SavingsPlan]) -> Decimal {
+        goals.filter { $0.id != goal.id && $0.saved < $0.target }.reduce(0) { $0 + max(0, $1.monthly) }
+    }
+
     private func setMonthly(_ goal: SavingsPlan, to amount: Decimal) -> Bool {
         let kept = state.updatePreferences { preferences in
             if let index = preferences.goals.firstIndex(where: { $0.id == goal.id }) { preferences.goals[index].monthly = amount }
@@ -109,12 +114,26 @@ struct GoalWorkspace: View {
 /// Savings growing to the target one contribution at a time. Drag the finish to another month and the
 /// contribution that reaches it is worked out, rounded up so the target is never missed.
 private struct GoalProjectionChart: View {
-    let goal: SavingsPlan, asOf: Date, currency: String
+    let state: AppState
+    let goal: SavingsPlan, others: Decimal, asOf: Date, currency: String
     let save: (Decimal) -> Bool
+    /// What past months saved, newest last, and how many of them to go by.
+    @State private var past: [PastSaving]?
+    @State private var going = GoalForecast.usualMonths
+    @State private var forecast: (question: Question, answer: GoalForecast?)?
     /// The finish under the pointer, and the span it was picked up on, which must not move while dragging.
     @State private var draft: Int?
     @State private var held: Int?
     private let longest = 120
+
+    private struct Question: Equatable, Sendable { let goal: SavingsGoal, others: Decimal, past: [Decimal], currency: String }
+    private struct History: Equatable { let revision: UInt64, currency: String, through: Date }
+
+    private func question(_ monthly: Decimal) -> Question? {
+        guard let past, past.count >= GoalForecast.monthsNeeded, monthly > 0, goal.saved < goal.target else { return nil }
+        return Question(goal: SavingsGoal(name: "", target: goal.target, saved: goal.saved, monthlyContribution: monthly), others: others,
+                        past: past.suffix(going).map(\.saved), currency: currency)
+    }
 
     private var plan: SavingsGoal { SavingsGoal(name: goal.name, target: goal.target, saved: goal.saved, monthlyContribution: goal.monthly) }
     private func amount(_ months: Int) -> Decimal? { plan.contribution(finishingIn: months, digits: currencyDigits(currency)) }
@@ -133,18 +152,27 @@ private struct GoalProjectionChart: View {
         let end = shown ?? span
         let points = (0...end).map { (month: $0, amount: amountValue(max(goal.saved, min(goal.target, goal.saved + Decimal($0) * monthly)))) }
         let top = max(1, amountValue(max(goal.target, goal.saved)))
+        let asked = question(monthly), current = forecast?.question == asked, answer = forecast?.answer
+        let band = (current ? answer?.path ?? [] : []).filter { $0.id <= span }
         return VStack(alignment: .leading, spacing: Space.x3) {
             HStack(alignment: .firstTextBaseline, spacing: Space.x2) {
                 Text(reached ? "Goal reached" : finish.map { "~" + name($0, long: true) } ?? "No finish date yet")
                     .font(PlanningType.title).accessibilityIdentifier("goal-finish")
                 if !reached, monthly > 0 { Text(planningAmount(monthly, currency) + " a month").foregroundStyle(Color.textSecondary) }
             }
+            if !reached { odds(answer, asked: asked, current: current, start: start) }
             Chart {
+                ForEach(band) { point in
+                    AreaMark(x: .value("Month", point.id), yStart: .value("Low", amountValue(point.low)), yEnd: .value("High", amountValue(point.high)), series: .value("Part", "Band"))
+                        .interpolationMethod(.stepEnd).foregroundStyle(PS.sea.opacity(0.28))
+                }
                 RuleMark(y: .value("Target", amountValue(goal.target)))
                     .foregroundStyle(PS.bright.opacity(0.35)).lineStyle(.init(lineWidth: 1, dash: [2, 4]))
                 ForEach(points, id: \.month) { point in
-                    AreaMark(x: .value("Month", point.month), y: .value("Projected savings", point.amount))
-                        .interpolationMethod(.stepEnd).foregroundStyle(Color.accent.fade)
+                    if band.isEmpty {
+                        AreaMark(x: .value("Month", point.month), y: .value("Projected savings", point.amount))
+                            .interpolationMethod(.stepEnd).foregroundStyle(Color.accent.fade)
+                    }
                     LineMark(x: .value("Month", point.month), y: .value("Projected savings", point.amount))
                         .interpolationMethod(.stepEnd).lineStyle(.init(lineWidth: 2.5, lineJoin: .round)).foregroundStyle(Color.accent)
                 }
@@ -168,9 +196,56 @@ private struct GoalProjectionChart: View {
                 if !reached, (1...longest).contains(next), let monthly = amount(next) { _ = save(monthly) }
             }
             .accessibilityIdentifier("goal-projection")
+            if !band.isEmpty {
+                HStack(spacing: Space.x4) {
+                    ChartKey("Your plan") { Rectangle().fill(Color.accent).frame(width: 18, height: 2.5) }
+                    ChartKey("8 in 10 simulated futures") { RoundedRectangle(cornerRadius: Radius.inner).fill(PS.sea.opacity(0.28)).frame(width: 18, height: 10) }
+                }.accessibilityHidden(true)
+            }
             Caption(reached ? "You have saved the full target." : "Drag the dot to change the finish date. No interest assumed.")
         }
         .onChange(of: goal) { draft = nil; held = nil }
+        .task(id: History(revision: state.ledgerRevision, currency: currency, through: state.throughToday)) {
+            let analytics = state.analytics, through = state.throughToday
+            guard let found = try? await AppState.background({ analytics.pastSaving(before: through) }), !Task.isCancelled else { return }
+            past = found
+        }
+        .task(id: asked) {
+            guard let asked else { return }
+            guard let found = try? await AppState.background({
+                try GoalForecast.simulate(asked.goal, otherGoals: asked.others, past: asked.past, currency: asked.currency)
+            }), !Task.isCancelled else { return }
+            forecast = (asked, found)
+        }
+    }
+
+    /// The share of simulated futures that finish by the plan's date, and what it rests on.
+    @ViewBuilder private func odds(_ answer: GoalForecast?, asked: Question?, current: Bool, start: Date) -> some View {
+        if let past, asked != nil {
+            let used = past.suffix(going).map(\.saved)
+            if let answer {
+                HStack(spacing: Space.half) {
+                    Text(answer.odds.sentenceText).font(.role(.amountStrong))
+                    Text("of simulated futures get there by then").foregroundStyle(Color.textSecondary)
+                    InfoSign("Your plan played out \(GoalForecast.trials.formatted()) times. Each month saves what one of your past months saved, picked at random. Your goals take their monthly amounts from it, and catch up later when a month falls short. The future may not look like these months.", about: "simulated futures")
+                    Spacer(minLength: Space.x2)
+                    if past.count > GoalForecast.monthsNeeded {
+                        Menu("Last \(used.count) months") {
+                            ForEach([6, 12, 24].filter { $0 < past.count } + [past.count], id: \.self) { count in
+                                Button("Last \(count) months") { going = count }
+                            }
+                        }.controlSize(.small).fixedSize().accessibilityLabel("Past months to go by").accessibilityIdentifier("goal-odds-months")
+                    }
+                }.opacity(current ? 1 : 0.5).accessibilityElement(children: .contain).accessibilityIdentifier("goal-odds")
+                if let low = used.min(), let high = used.max() {
+                    let later = answer.likely.flatMap { $0 > answer.planned ? Calendar.current.date(byAdding: .month, value: $0, to: start) : nil }
+                    Caption("Those months saved from \(signedMoney(low, currency)) to \(signedMoney(high, currency))."
+                            + (later.map { " 8 in 10 futures are there by ~" + $0.formatted(.dateTime.month(.wide).year()) + "." } ?? ""))
+                }
+            }
+        } else if let past, past.count < GoalForecast.monthsNeeded, goal.monthly > 0 {
+            Caption("Odds need \(GoalForecast.monthsNeeded) whole months with income and spending on record. You have \(past.count).").accessibilityIdentifier("goal-odds")
+        }
     }
 
     private func knob(_ proxy: ChartProxy, finish: Int?, span: Int) -> some View {
