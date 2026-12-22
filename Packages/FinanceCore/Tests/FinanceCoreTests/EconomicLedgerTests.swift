@@ -304,3 +304,45 @@ private func example(_ count: Int = 3) -> (LedgerSnapshot, LedgerOverlay) {
     #expect(journal.sourceIndex.count == 3)
     #expect(journal.report(.init(currency: "USD", through: day(59))).flow.netActivity == -12)
 }
+
+@Test func importedPayLabelsReconcileAcrossAllMonths() throws {
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = try #require(TimeZone(identifier: "America/New_York"))
+    let start = try #require(cal.date(from: DateComponents(year: 2026, month: 1, day: 1)))
+    let nextYear = try #require(cal.date(byAdding: .year, value: 1, to: start))
+    let account = FinancialAccount(id: "cash", name: "Checking", institution: "Fixture", kind: .checking,
+                                   currency: "USD", balance: 0, asOf: start)
+    var rows = [LedgerTransaction]()
+    var expected = Decimal.zero
+    for index in 0..<12 {
+        let first = try #require(cal.date(byAdding: .month, value: index, to: start))
+        let middle = try #require(cal.date(byAdding: .day, value: 14, to: first))
+        let next = try #require(cal.date(byAdding: .month, value: 1, to: first))
+        let amount = Decimal(10001 + index) / 100
+        func add(_ id: String, _ date: Date, _ category: String, _ value: Decimal, pending: Bool = false) {
+            rows.append(.init(id: "\(index)-\(id)", accountID: account.id, date: date, merchant: "Fixture",
+                              amount: value, category: category, isPending: pending))
+        }
+        add("early", middle, " WAGES ", amount)
+        add("late", next.previousLedgerInstant, "Paychecks", amount)
+        add("correction", next.previousLedgerInstant, "Salary", -Decimal(1) / 100)
+        add("transfer", middle, "Transfer", amount)
+        add("refund", middle, "Dining", amount)
+        add("pending", middle, "Payroll", amount, pending: true)
+        expected += 2 * amount - Decimal(1) / 100
+    }
+    let journal = EconomicLedger(snapshot: .init(accounts: [account], transactions: rows), calendar: cal)
+    let analytics = LedgerAnalytics(journal: journal, currency: "USD", calendar: cal)
+    var total = Decimal.zero
+    for index in 0..<12 {
+        let first = try #require(cal.date(byAdding: .month, value: index, to: start))
+        let flow = analytics.cashFlow(containing: first)
+        #expect(flow.netIncome == Decimal(20001 + index * 2) / 100)
+        #expect(flow.transactions.filter(CashTotals.isIncome).count == 3)
+        #expect(analytics.month(containing: first).income == flow.netIncome)
+        total += flow.netIncome
+    }
+    #expect(total == expected)
+    #expect(journal.report(.init(currency: "USD", through: nextYear.previousLedgerInstant, calendar: cal)).flow.netIncome == total)
+    #expect(!SpendingCategory.isDeclaredIncome("Wage advance fee"))
+}

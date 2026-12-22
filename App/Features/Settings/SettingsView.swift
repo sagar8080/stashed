@@ -10,6 +10,7 @@ struct SettingsView: View {
     @AppStorage("menuBarEnabled") private var menuBarEnabled = true
     @AppStorage("autoSync") private var autoSync = true
     @AppStorage("paymentReminders") private var reminders = false
+    @AppStorage("forecastReminders") private var forecastReminders = false
     @State private var updatingReminders = false
     @State private var loginEnabled = SMAppService.mainApp.status == .enabled
     @State private var localError: String?
@@ -135,6 +136,11 @@ struct SettingsView: View {
             }))
             Toggle("Upcoming payment reminders", isOn: Binding(get: { reminders }, set: setReminders))
                 .disabled(state.isSample || !state.isReady || updatingReminders)
+            if reminders {
+                Toggle("Also remind me one day before forecast buffer shortfalls", isOn: $forecastReminders)
+                    .disabled(state.isSample || !state.isReady || updatingReminders)
+                    .onChange(of: forecastReminders) { Task { await state.refreshReminders() } }
+            }
         }
     }
 
@@ -196,6 +202,7 @@ struct SettingsView: View {
             defer { updatingReminders = false }
             if !enabled {
                 reminders = false
+                forecastReminders = false
                 await PaymentNotifications.clear()
                 return
             }
@@ -207,9 +214,10 @@ struct SettingsView: View {
                     return
                 }
                 reminders = true
-                try await PaymentNotifications.refresh(state.snapshot, now: .now)
+                try await PaymentNotifications.refresh(state.snapshot, now: .now, excluding: state.reviewDecisions.notBills)
             } catch {
                 reminders = false
+                forecastReminders = false
                 await PaymentNotifications.clear()
                 if !state.isLocked { localError = "Payment reminders could not be enabled." }
             }

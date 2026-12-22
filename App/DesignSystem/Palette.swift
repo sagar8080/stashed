@@ -111,10 +111,11 @@ enum ColorRole: String, CaseIterable, Sendable {
 
 enum Palette {
     /// The anchor hue every neutral leans toward, so greys read as Stashed's and not a stock grey.
-    static let inkHue = 272.0
+    static let inkHue = 88.0
+    static let accentHue = 218.0
 
     static func value(_ role: ColorRole, _ appearance: Appearance) -> OKLCH {
-        let h = inkHue
+        let h = inkHue, a = accentHue
         switch (role, appearance) {
         case (.canvas, .light), (.canvas, .lightHighContrast): return OKLCH(0.992, 0.002, h)
         case (.canvas, .dark): return OKLCH(0.205, 0.006, h)
@@ -150,15 +151,15 @@ enum Palette {
         case (.ruleStrong, .dark): return OKLCH(0.600, 0.010, h)
         case (.ruleStrong, .darkHighContrast): return OKLCH(0.720, 0.010, h)
 
-        case (.accent, .light): return OKLCH(0.470, 0.130, h)
-        case (.accent, .lightHighContrast): return OKLCH(0.380, 0.140, h)
-        case (.accent, .dark): return OKLCH(0.760, 0.095, h)
-        case (.accent, .darkHighContrast): return OKLCH(0.840, 0.080, h)
+        case (.accent, .light): return OKLCH(0.470, 0.084, a)
+        case (.accent, .lightHighContrast): return OKLCH(0.380, 0.070, a)
+        case (.accent, .dark): return OKLCH(0.760, 0.081, a)
+        case (.accent, .darkHighContrast): return OKLCH(0.840, 0.080, a)
 
-        case (.accentWash, .light): return OKLCH(0.945, 0.022, h)
-        case (.accentWash, .lightHighContrast): return OKLCH(0.915, 0.035, h)
-        case (.accentWash, .dark): return OKLCH(0.300, 0.040, h)
-        case (.accentWash, .darkHighContrast): return OKLCH(0.330, 0.055, h)
+        case (.accentWash, .light): return OKLCH(0.945, 0.022, a)
+        case (.accentWash, .lightHighContrast): return OKLCH(0.915, 0.035, a)
+        case (.accentWash, .dark): return OKLCH(0.300, 0.025, a)
+        case (.accentWash, .darkHighContrast): return OKLCH(0.330, 0.038, a)
 
         case (.attention, .light): return OKLCH(0.520, 0.150, 36)
         case (.attention, .lightHighContrast): return OKLCH(0.430, 0.150, 36)

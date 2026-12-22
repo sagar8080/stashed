@@ -127,3 +127,16 @@ private func id(_ n: Int) -> UUID { UUID(uuidString: String(format: "00000000-00
         reopened.close()
     }
 }
+
+@Test func cardPromotionSurvivesEncryptedReloadAndRemoval() throws {
+    let fixture = try MigratedFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.folder) }
+    let store = try LedgerStore(url:fixture.url,key:fixture.key)
+    var book = try store.workspace()
+    book.cards[0].terms = BonusTerms(monthlySpendCap:125,from:Date(timeIntervalSinceReferenceDate:100),through:Date(timeIntervalSinceReferenceDate:200))
+    try store.saveWorkspace(book)
+    #expect(try store.workspace().cards == book.cards)
+    book.cards[0].terms = nil
+    try store.saveWorkspace(book)
+    #expect(try store.workspace().cards[0].terms == nil)
+}

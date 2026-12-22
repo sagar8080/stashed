@@ -9,13 +9,11 @@ struct WorkspaceView: View {
     @State private var jump: OverviewJump?
     @State private var pulse = PulseSession()
     @AppStorage("stashedAppearance") private var appearance = "system"
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         NavigationSplitView(columnVisibility: $visibility) {
-            pulseSidebar
-                .navigationSplitViewColumnWidth(min: 198, ideal: 218, max: 310)
+            WorkspaceSidebar(state: state, open: open, appearance: $appearance)
+                .navigationSplitViewColumnWidth(min: 204, ideal: 224, max: 310)
         } detail: {
             VStack(spacing: 0) {
                 if state.isReady, !state.workspaceHidden, let notice = state.notice { noticeBanner(notice) }
@@ -216,117 +214,6 @@ struct WorkspaceView: View {
             Label(title, systemImage: symbol)
         }.accessibilityLabel(title)
         .accessibilityIdentifier("rail-" + String(describing: target))
-    }
-
-    private var pulseSidebar: some View {
-        VStack(alignment: .leading, spacing: Space.x2) {
-            workspaceSwitcher.padding(.bottom, Space.x3)
-            ScrollView {
-                VStack(alignment: .leading, spacing: Space.x1) {
-                    ForEach(Destination.primary) { target in
-                        let active = state.destination == target
-                        Button {
-                            if target == .workbook { state.ask() } else { open(target) }
-                        } label: {
-                            HStack(spacing: Space.x3) {
-                                Image(systemName: target.symbol).font(PS.heading).frame(width: 23)
-                                Text(target.navigationTitle).font(active ? PS.strong : PS.text).lineLimit(1)
-                                Spacer(minLength: 0)
-                                if target == .workbook { Text("⌘K").font(PS.small) }
-                            }.padding(.horizontal, Space.x3).frame(height: 43)
-                            .foregroundStyle(active ? PS.accent : PS.secondary)
-                            .background(active ? PS.tint : Color.clear, in: RoundedRectangle(cornerRadius: 13))
-                        }.buttonStyle(.row(radius: 13)).disabled(!state.isReady || state.workspaceHidden)
-                        .accessibilityIdentifier("pulse-" + String(describing: target))
-                        .accessibilityAddTraits(active ? .isSelected : [])
-                    }
-                    if state.isReady && !state.workspaceHidden {
-                        Menu {
-                            ForEach(Area.allCases.filter { $0 != .ask }) { area in
-                                Section(area.rawValue) {
-                                    ForEach(area.destinations) { item in
-                                        Button { open(item) } label: { Label(item.navigationTitle, systemImage: item.symbol) }
-                                    }
-                                }
-                            }
-                        } label: {
-                            Label("More tools", systemImage: "ellipsis.circle").font(PS.strong).foregroundStyle(PS.accent)
-                        }.menuStyle(.borderlessButton).padding(.horizontal, Space.x3).padding(.vertical, Space.x2)
-                        if state.reviewIsPrepared && state.reviewCount > 0 {
-                            Button("Review (\(state.reviewCount))") { open(.review) }
-                                .buttonStyle(.pressable).foregroundStyle(PS.accent).padding(.leading, Space.x3)
-                        }
-                        if state.personalReady && !state.statementDrafts.isEmpty {
-                            Button("Imports (\(state.statementDrafts.count))") { state.showingStatementReview = true }
-                                .buttonStyle(.pressable).disabled(state.isBusy).accessibilityIdentifier("review-statement-drafts")
-                        }
-                        Divider().padding(.vertical, Space.x2)
-                        Button { open(.accounts) } label: {
-                            HStack { Text("Accounts").font(PS.strong); Spacer(); Image(systemName: "chevron.right") }
-                                .padding(.horizontal, Space.x3)
-                        }.buttonStyle(.pressable)
-                        let accounts = state.analytics.reportedAccounts(asOf: state.throughToday)
-                        ForEach(AccountGroup.groups(accounts, currency: state.currency)) { group in
-                            ForEach(group.accounts) { account in
-                                Button { state.openLedger(accountID: account.id, allTime: true) } label: {
-                                    HStack(spacing: Space.x2) {
-                                        Image(systemName: account.pulseSymbol).pulseSymbol(account.pulseColor)
-                                        VStack(alignment: .leading, spacing: Space.half) {
-                                            Text(account.name).font(PS.strong).lineLimit(1)
-                                            Text(money(account.balance, state.currency, cents: true))
-                                                .font(PS.small).foregroundStyle(PS.secondary).lineLimit(1).minimumScaleFactor(0.7)
-                                        }
-                                        Spacer(minLength: 0)
-                                    }.padding(Space.x2)
-                                }.buttonStyle(.row).accessibilityIdentifier("sidebar-account-" + account.id)
-                            }
-                        }
-                    }
-                }
-            }
-            Button { appearance = scheme == .dark ? "light" : "dark" } label: {
-                Label(scheme == .dark ? "Light mode" : "Dark mode", systemImage: scheme == .dark ? "sun.max" : "moon")
-                    .font(PS.text).padding(Space.x2)
-            }.buttonStyle(.row)
-            Divider()
-            Button { openSettings() } label: {
-                HStack {
-                    Image(systemName: "person.crop.circle.fill").font(PS.title).foregroundStyle(PS.accent)
-                    Text(state.isSample ? "Sample" : "Personal").font(PS.strong)
-                    Spacer()
-                    Image(systemName: "gearshape")
-                }.padding(Space.x2)
-            }.buttonStyle(.row).accessibilityLabel("Settings").disabled(state.workspaceHidden)
-        }.padding(Space.x3).foregroundStyle(PS.ink).background(PS.sidebar.ignoresSafeArea())
-    }
-
-    private var workspaceSwitcher: some View {
-        #if DEBUG
-        Menu {
-            Button("Sample workspace") { state.openSample() }
-            Button("Personal workspace") { Task { await state.openPersonal() } }
-        } label: {
-            HStack(spacing: Space.x2) {
-                StashedMark().frame(width: 34, height: 34)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Stashed").font(PS.amount)
-                    Text(state.isSample ? "Sample" : "Personal")
-                        .font(.role(.caption)).foregroundStyle(Color.textSecondary).lineLimit(1)
-                }
-                Spacer(minLength: 1)
-                Image(systemName: "chevron.up.chevron.down").font(.role(.caption))
-                    .foregroundStyle(Color.textSecondary)
-            }.padding(.horizontal, Space.x1).padding(.vertical, Space.x1).contentShape(Rectangle())
-        }.menuStyle(.button).buttonStyle(.row).menuIndicator(.hidden)
-        .disabled(state.isBusy).accessibilityLabel("Switch workspace")
-        .accessibilityValue(state.isSample ? "Sample workspace" : "Personal workspace")
-        #else
-        HStack(spacing: Space.x2) {
-            StashedMark().frame(width: 34, height: 34)
-            Text("Stashed").font(PS.amount)
-            Spacer()
-        }.padding(Space.x1)
-        #endif
     }
 
     private func noticeBanner(_ text: String) -> some View {

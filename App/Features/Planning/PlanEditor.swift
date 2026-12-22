@@ -44,6 +44,10 @@ struct PlanEditorView: View {
     @State private var second = ""
     @State private var third = ""
     @State private var fee = "0"
+    @State private var cap = ""
+    @State private var promo = false
+    @State private var begins = Date()
+    @State private var ends = Date()
     @State private var accountID = ""
     @State private var confirmDelete = false
     var categories: [String] {
@@ -67,6 +71,12 @@ struct PlanEditorView: View {
                     TextField("Base cashback (%)", text: $value).accessibilityIdentifier("plan-value")
                     categoryPicker
                     TextField("Category cashback (%)", text: $second).accessibilityIdentifier("plan-second")
+                    TextField("Monthly bonus spend limit (optional)", text: $cap)
+                    Toggle("Limited-time category rate", isOn: $promo)
+                    if promo {
+                        DatePicker("Starts", selection: $begins, displayedComponents: .date)
+                        DatePicker("Through", selection: $ends, displayedComponents: .date)
+                    }
                     Picker("Account", selection: $accountID) {
                         Text("Unlinked").tag("")
                         ForEach(state.snapshot.accounts.filter { $0.kind == .credit && $0.currency.uppercased() == state.currency }) { Text($0.name).tag($0.id) }
@@ -104,7 +114,9 @@ struct PlanEditorView: View {
                   let monthly = parsedMoney(third, currency: state.currency) else { return false }
             return !trimmed.isEmpty && first > 0 && saved >= 0 && monthly >= 0
         case .card(let prior):
-            guard let bonus = parsedDecimal(second), let annual = parsedMoney(fee, currency: state.currency) else { return false }
+            guard let bonus = parsedDecimal(second), let annual = parsedMoney(fee, currency: state.currency),
+                  cap.isEmpty || (parsedMoney(cap, currency: state.currency) ?? 0) > 0,
+                  !promo || Calendar.current.startOfDay(for: begins) <= Calendar.current.startOfDay(for: ends) else { return false }
             return !trimmed.isEmpty && (0...100).contains(first) && (0...100).contains(bonus) && annual >= 0 &&
                 (accountID.isEmpty || !state.preferences.cards.contains { $0.accountID == accountID && $0.id != prior?.id })
         }
@@ -127,7 +139,12 @@ struct PlanEditorView: View {
             if let x { name = x.name; value = str(x.target); second = str(x.saved); third = str(x.monthly) }
             else { second = "0"; third = "0" }
         case .card(let x):
-            if let x { name = x.name; value = str(x.baseRate); category = x.category; second = str(x.bonusRate); fee = str(x.annualFee); accountID = x.accountID ?? "" }
+            if let x {
+                cap = x.terms?.monthlySpendCap.map(str) ?? ""
+                promo = x.terms?.from != nil
+                begins = x.terms?.from ?? Date()
+                ends = x.terms?.through ?? Date()
+                name = x.name; value = str(x.baseRate); category = x.category; second = str(x.bonusRate); fee = str(x.annualFee); accountID = x.accountID ?? "" }
             else {
                 let available = state.snapshot.accounts.filter { account in
                     account.kind == .credit && account.currency.uppercased() == state.currency && !state.preferences.cards.contains { $0.accountID == account.id }
@@ -153,7 +170,11 @@ struct PlanEditorView: View {
                 else { prefs.goals.append(item) }
             case .card(let x):
                 guard let bonus = parsedDecimal(second), let annual = parsedMoney(fee, currency: state.currency) else { return }
-                let item = CardPreference(id: x?.id ?? UUID(), name: title, baseRate: first, category: category, bonusRate: bonus, accountID: accountID.isEmpty ? nil : accountID, annualFee: annual, currency: state.currency)
+                var item = CardPreference(id: x?.id ?? UUID(), name: title, baseRate: first, category: category, bonusRate: bonus, accountID: accountID.isEmpty ? nil : accountID, annualFee: annual, currency: state.currency)
+                if !cap.isEmpty || promo {
+                    item.terms = BonusTerms(monthlySpendCap: parsedMoney(cap, currency: state.currency),
+                                            from: promo ? begins : nil, through: promo ? ends : nil)
+                }
                 if let i = prefs.cards.firstIndex(where: { $0.id == item.id }) { prefs.cards[i] = item }
                 else { prefs.cards.append(item) }
             }

@@ -64,9 +64,14 @@ public enum SpendingCategory {
     /// Categories whose names carry meaning for totals, so they can't be renamed away.
     public static func isReserved(_ category: String) -> Bool { isTransfer(category) || isDeclaredIncome(category) }
 
+    /// Statement imports may use plural bank labels instead of the catalog's Paycheck.
+    public static func isPaycheck(_ category: String) -> Bool {
+        ["salary", "payroll", "paycheck", "paychecks", "wage", "wages"].contains(key(category))
+    }
+
     /// A category that only ever holds money in, such as Income or Salary.
     public static func isDeclaredIncome(_ category: String) -> Bool {
-        ["income", "salary", "payroll", "interest", "investment income"].contains(key(category)) ||
+        ["income", "interest", "investment income"].contains(key(category)) ||
             CategoryCatalog.builtInGroup(of: category) == "Income"
     }
 

@@ -17,6 +17,9 @@ struct PlaidDirectory: Codable, Sendable {
     struct Bank: Identifiable, Codable, Sendable {
         let id: UUID
         let handle: String
+        var trialDetails: Bool?
+        var pendingDetails: Date?
+        var detailIssue: String?
         var connected = false
         var title = "Bank sign-in"
         var lastSync: Date?
@@ -306,7 +309,7 @@ extension AppState {
         }
     }
 
-    func startPlaid(clientID: String = "", secret: String = "", environment: PlaidEnvironment) async -> URL? {
+    func startPlaid(clientID: String = "", secret: String = "", environment: PlaidEnvironment, trialDetails: Bool = false) async -> URL? {
         guard bankHelper != nil, personalReady else { return nil }
         let generation = session
         var url: URL?
@@ -331,9 +334,9 @@ extension AppState {
             }
             if existing != nil && (!identifier.isEmpty || !key.isEmpty) { throw ProviderError.providerMessage("This Plaid connection does not match the selected workspace. Reopen Add Data and try again.") }
             let client = try directory.client(using: plaidExchange)
-            let link = try await client.start(clientID: existing == nil ? identifier : nil, secret: existing == nil ? key : nil)
+            let link = try await client.start(clientID: existing == nil ? identifier : nil, secret: existing == nil ? key : nil, trialDetails: trialDetails)
             guard !directory.banks.contains(where: { $0.handle == link.id }) else { throw ProviderError.providerMessage("This Plaid connection already exists.") }
-            directory.banks.append(.init(id: UUID(), handle: link.id))
+            directory.banks.append(.init(id: UUID(), handle: link.id, trialDetails: trialDetails ? true : nil))
             do { try savePlaid(directory, in: store) }
             catch {
                 // The browser has not opened. This is still a pending link.
@@ -521,14 +524,55 @@ extension AppState {
         .providerMessage("Finish signing in with Plaid in your browser, then try again.")
     }
 
-    func refreshPlaid(_ id: UUID, mapping: [String: String]? = nil) async {
+    enum DetailAction { case begin, finish, cancel }
+
+    func changeDetails(_ id: UUID, action: DetailAction) async -> URL? {
+        guard personalReady, bankHelper != nil, !isBusy else { return nil }
+        let generation = session
+        var url: URL?
+        let success = await performOperation(protectedAccess: true) { [self] in
+            try requireUnlockedBankSession(generation)
+            guard var directory = plaid, directory.server == nil, let store,
+                  let index = directory.banks.firstIndex(where: { $0.id == id && $0.connected }) else {
+                throw AppIssue.workspaceUnavailable
+            }
+            let bank = directory.banks[index]
+            let client = try directory.client(using: plaidExchange)
+            switch action {
+            case .begin:
+                switch try await client.upgrade(linkID: bank.handle) {
+                case .signIn(let page):
+                    url = page
+                    directory.banks[index].pendingDetails = Date().addingTimeInterval(1800)
+                case .ready:
+                    directory.banks[index].trialDetails = true
+                    directory.banks[index].pendingDetails = nil
+                }
+            case .finish:
+                guard let expiration = bank.pendingDetails, expiration > Date(),
+                      try await client.confirmUpgrade(linkID: bank.handle) else { throw Self.pendingSignIn }
+                directory.banks[index].trialDetails = true
+                directory.banks[index].pendingDetails = nil
+            case .cancel:
+                bankHelper?.invalidate()
+                directory.banks[index].pendingDetails = nil
+            }
+            try requireUnlockedBankSession(generation)
+            try savePlaid(directory, in: store)
+        }
+        guard success, personalReady, generation == session else { return nil }
+        if action != .cancel && url == nil { await refreshPlaid(id, allowBankPrompt: false) }
+        return url
+    }
+
+    func refreshPlaid(_ id: UUID, mapping: [String: String]? = nil, allowBankPrompt: Bool = true) async {
         guard personalReady, bankHelper != nil, !isBusy else { return }
         let opened = session
         _ = await performOperation(protectedAccess: true) { [self] in
             guard var directory = plaid, let store, let index = directory.banks.firstIndex(where: { $0.id == id }) else {
                 throw AppIssue.workspaceUnavailable
             }
-            let explicitSync = directory.banks[index].connected && mapping == nil
+            let explicitSync = allowBankPrompt && directory.banks[index].connected && mapping == nil
             if !directory.banks[index].connected {
                 let bank = directory.banks[index]
                 do {
@@ -743,7 +787,54 @@ extension AppState {
         plaidReviews[id] = nil
         plaidRecovery[id] = nil
         plaidProblems[id] = categoryProblem ?? (directory.keychainPaused == true ? Self.plaidPause : nil)
+        if bank.trialDetails == true, mode != .followUp, directory.server == nil, replayDenial == nil, !categoryLimited {
+            do {
+                let client = try directory.client(using: plaidExchange, background: mode != .manual)
+                let aliases = try store.plaidMapping(linkID: bank.source).filter { updated.syncedAccounts?.contains($0.key) == true }
+                let details = try await client.details(linkID: bank.handle, mapping: aliases, accounts: rawSnapshot.accounts)
+                try Task.checkCancellation()
+                guard personalReady, self.store === store, plaid?.banks.contains(where: { $0.id == id }) == true else { return }
+                let saved = updateRecords { records in
+                    let affected = Set(aliases.values)
+                    records.incompleteDetails.subtract(affected)
+                    if details.incomplete { records.incompleteDetails.formUnion(affected) }
+                    for id in affected where records.linkedDebt.contains(id) && !details.terms.contains(where: { $0.accountID == id }) {
+                        records.debts.removeAll { $0.accountID == id }
+                        records.linkedDebt.remove(id)
+                        records.detailsAsOf[id] = nil
+                    }
+                    for (account, items) in details.positions {
+                        records.detailsAsOf[account] = .now
+                        guard !records.positions.contains(where: { $0.accountID == account && !$0.linked }) else { continue }
+                        records.positions.removeAll { $0.accountID == account }
+                        records.positions.append(contentsOf: items)
+                    }
+                    for (account, events) in details.events { records.investmentActivity[account] = events }
+                    for terms in details.terms {
+                        let key = terms.accountID
+                        guard records.linkedDebt.contains(key) || !records.debts.contains(where: { $0.accountID == key }) else { continue }
+                        records.debts.removeAll { $0.accountID == key }
+                        records.debts.append(terms)
+                        records.detailsAsOf[key] = .now
+                        records.linkedDebt.insert(key)
+                    }
+                }
+                directory.banks[index].detailIssue = !saved || details.incomplete ? "Some investment or debt details are unavailable. Check the dates and terms before planning." : nil
+            } catch {
+                try Task.checkCancellation()
+                guard personalReady, self.store === store else { return }
+                let affected = plaidAccountIDs[id] ?? []
+                updateRecords { records in
+                    records.incompleteDetails.formUnion(affected)
+                    records.debts.removeAll { affected.contains($0.accountID) && records.linkedDebt.contains($0.accountID) }
+                    records.linkedDebt.subtract(affected)
+                }
+                directory.banks[index].detailIssue = "Transactions synced. Investment or debt details couldn’t refresh."
+            }
+            if directory.banks[index].detailIssue != bank.detailIssue { try savePlaid(directory, in: store) }
+        }
         if payCheckTask == nil || payEvidenceDay != Calendar.current.startOfDay(for: reference) { schedulePayEvidence() }
+        if changed { Task { await refreshReminders() } }
         if changed || (bank.needsCategoryRefresh && !directory.banks[index].needsCategoryRefresh) {
             scheduleLocalPurchaseCategories()
         }

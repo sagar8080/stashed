@@ -57,5 +57,10 @@ Scripts/verify-workspace-lock.sh "$derived"
 if [ "${1:-}" = "--ui" ]; then
     echo "==> Ask approval layout"
     Scripts/check-ask-layout.sh "$derived"
+    echo "==> compact navigation and investment charts"
+    Scripts/benchmark-navigation.sh "$derived"
+else
+    echo "==> Insights chart rendering"
+    Scripts/benchmark-navigation.sh "$derived" "" --trends
 fi
 echo "All checks passed."

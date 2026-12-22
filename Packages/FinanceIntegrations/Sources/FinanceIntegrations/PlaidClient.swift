@@ -72,9 +72,34 @@ public struct PlaidClient: Sendable, CustomStringConvertible, CustomDebugStringC
         value.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
     }
 
-    public func start(clientID: String? = nil, secret: String? = nil) async throws -> PlaidLink {
+    /// A verified ready response means no browser handoff is necessary.
+    public enum DetailAccess: Sendable, Equatable {
+        case ready
+        case signIn(URL)
+    }
+
+    public func upgrade(linkID: String) async throws -> DetailAccess {
+        guard Self.validID(linkID) else {
+            throw ProviderError.providerMessage("Stashed couldn’t identify the saved bank connection. No request was sent. Check the existing link in Accounts.")
+        }
+        struct Reply: Decodable { let url: URL?; let ready: Bool? }
+        let reply: Reply = try await post(.upgrade, linkID: linkID, trialDetails: true)
+        if reply.ready == true, reply.url == nil { return .ready }
+        guard reply.ready == nil, let url = reply.url,
+              url.absoluteString.range(of: #"^https://secure\.plaid\.com/hl/[A-Za-z0-9_-]{1,2048}$"#,
+                                             options: .regularExpression) != nil else { throw Self.invalidLinkPage }
+        return .signIn(url)
+    }
+
+    public func confirmUpgrade(linkID: String) async throws -> Bool {
+        struct Reply: Decodable { let ready: Bool }
+        let reply: Reply = try await post(.confirmUpgrade, linkID: linkID, trialDetails: true)
+        return reply.ready
+    }
+
+    public func start(clientID: String? = nil, secret: String? = nil, trialDetails: Bool = false) async throws -> PlaidLink {
         struct Reply: Decodable { let link_id: String; let url: URL }
-        let reply: Reply = try await post(.start, clientID: clientID, secret: secret)
+        let reply: Reply = try await post(.start, clientID: clientID, secret: secret, trialDetails: trialDetails)
         guard Self.validID(reply.link_id),
               reply.url.absoluteString.range(of: #"^https://secure\.plaid\.com/hl/[A-Za-z0-9_-]+$"#,
                                              options: .regularExpression) != nil else { throw Self.unrecognized }
@@ -120,7 +145,7 @@ public struct PlaidClient: Sendable, CustomStringConvertible, CustomDebugStringC
         guard reply.isEmpty else { throw Self.unrecognized }
     }
 
-    enum Endpoint: String { case start, finish, accounts, sync, status, trialRefresh, remove, rotate, forget }
+    enum Endpoint: String { case start, upgrade, confirmUpgrade, wealth, finish, accounts, sync, status, trialRefresh, remove, rotate, forget }
     enum SyncError: Error { case mutated }
     private struct Request: Encodable {
         let environment: PlaidEnvironment
@@ -131,22 +156,31 @@ public struct PlaidClient: Sendable, CustomStringConvertible, CustomDebugStringC
     private static func validID(_ id: String) -> Bool { id.utf8.count == 43 && urlSafe(id) }
 
     private static let invalidSetup = ProviderError.providerMessage("Check the Plaid client ID and secret for the selected environment.")
+    private static let invalidLinkPage = ProviderError.providerMessage("Stashed couldn’t verify the Plaid sign-in page. No page was opened. Start the update again from the existing bank link.")
     static let unrecognized = ProviderError.providerMessage("Stashed could not verify this bank update. Try again in a few minutes.")
     static let pending = ProviderError.plaidNotReady
 
     func post<Response: Decodable>(_ endpoint: Endpoint, linkID: String? = nil, cursor: String? = nil,
-                                   clientID: String? = nil, secret: String? = nil, manualSync: Bool = false) async throws -> Response {
+                                   clientID: String? = nil, secret: String? = nil, manualSync: Bool = false, trialDetails: Bool = false) async throws -> Response {
         try Task.checkCancellation()
         guard (endpoint == .start || endpoint == .rotate) ? linkID == nil : linkID.map(Self.validID) == true,
               endpoint == .sync || cursor == nil else { throw Self.unrecognized }
-        let limit = endpoint == .sync || endpoint == .accounts ? 16 * 1024 * 1024 : 65_536
+        let limit = endpoint == .wealth || endpoint == .sync || endpoint == .accounts ? 16 * 1024 * 1024 : 65_536
         let data: Data
         let status: Int
         switch transport {
         case let .helper(profile, exchange, background):
             var fields = ["action": endpoint.rawValue, "profile": profile.uuidString, "environment": environment.rawValue]
-            let read = endpoint == .sync || endpoint == .accounts || endpoint == .status
+            let read = endpoint == .wealth || endpoint == .sync || endpoint == .accounts || endpoint == .status
             guard !background || read else { throw Self.invalidSetup }
+            if trialDetails {
+                guard [.start, .upgrade, .confirmUpgrade].contains(endpoint), environment == .production else { throw Self.invalidSetup }
+                fields["interaction"] = "trialDetails"
+            }
+            if endpoint == .wealth {
+                guard environment == .production else { throw Self.invalidSetup }
+                fields["interaction"] = "silent"
+            }
             if manualSync {
                 guard !background, endpoint == .status, environment == .production else { throw Self.invalidSetup }
                 fields["interaction"] = "manualSync"
@@ -167,11 +201,11 @@ public struct PlaidClient: Sendable, CustomStringConvertible, CustomDebugStringC
             do { data = try await exchange(bytes) }
             catch is CancellationError { throw CancellationError() }
             catch { throw ProviderError.providerMessage("Stashed could not verify the bank helper. Reopen Stashed and try again.") }
-            guard data.count <= limit else { throw Self.unrecognized }
+            guard data.count <= limit else { throw endpoint == .upgrade ? Self.invalidLinkPage : Self.unrecognized }
             status = 200
         case let .relay(server, bearer, session):
             // No fallback from the helper, even if an existing relay is configured.
-            guard clientID == nil, secret == nil, endpoint != .rotate, endpoint != .forget, endpoint != .status, endpoint != .trialRefresh else {
+            guard !trialDetails, endpoint != .upgrade, endpoint != .confirmUpgrade, endpoint != .wealth, clientID == nil, secret == nil, endpoint != .rotate, endpoint != .forget, endpoint != .status, endpoint != .trialRefresh else {
                 throw Self.invalidSetup
             }
             var request = URLRequest(url: server.appendingPathComponent("v1/plaid/\(endpoint.rawValue)"))
@@ -196,7 +230,32 @@ public struct PlaidClient: Sendable, CustomStringConvertible, CustomDebugStringC
                 case "RATE_LIMIT_EXCEEDED" where endpoint == .sync || endpoint == .accounts || endpoint == .trialRefresh: throw PlaidRetry.throttled
                 case "TEMPORARY_BANK_ERROR", "INSTITUTION_DOWN", "INSTITUTION_NOT_RESPONDING": throw PlaidRetry.unavailable
                 case "CONNECTION_FAILED" where endpoint == .sync || endpoint == .accounts: throw PlaidRetry.offline
-                case "PRODUCTS_NOT_SUPPORTED", "PRODUCT_NOT_ENABLED": throw ProviderError.providerMessage("Bank refresh unavailable. Use ordinary Sync.")
+                case "LINK_RESPONSE_INVALID": throw Self.invalidLinkPage
+                case "LINK_REQUEST_REJECTED":
+                    throw ProviderError.providerMessage("Plaid couldn’t open this sign-in. No specific reason was available. Keep your existing connection.")
+                case "INVALID_REQUEST":
+                    throw ProviderError.providerMessage("Plaid couldn’t accept Stashed’s request. Keep your existing connection and report this issue to Stashed.")
+                case "INVALID_CONFIGURATION", "INVALID_LINK_CUSTOMIZATION":
+                    throw ProviderError.providerMessage("Check the Link configuration and data permissions for this app in the Plaid Dashboard.")
+                case "UNAUTHORIZED_ENVIRONMENT":
+                    throw ProviderError.providerMessage("Check that this team has access to the selected Plaid environment.")
+                case "UNAUTHORIZED_ROUTE_ACCESS", "PERMISSION_DENIED":
+                    throw ProviderError.providerMessage("Plaid hasn’t granted access to this request. Check the team’s permissions in the Plaid Dashboard.")
+                case "ADDITIONAL_CONSENT_REQUIRED":
+                    throw ProviderError.providerMessage("Plaid hasn’t confirmed permission for these details. Review access on the existing link. Transaction sync is unchanged.")
+                case "INVALID_PRODUCT":
+                    throw ProviderError.providerMessage("Plaid didn’t accept the requested products. Check the products enabled for your team. Keep the existing bank link.")
+                case "LINK_NOT_READY":
+                    throw ProviderError.providerMessage("Finish signing in to the existing bank connection before updating it.")
+                case "BAD_REQUEST" where endpoint == .upgrade:
+                    throw ProviderError.providerMessage("The bank helper rejected the update before contacting Plaid. Quit Stashed and reopen it from Applications.")
+                case "UPSTREAM_ERROR" where endpoint == .upgrade:
+                    throw ProviderError.providerMessage("Stashed couldn’t start the Plaid sign-in. Your existing bank connection is still saved.")
+                case "PRODUCTS_NOT_SUPPORTED", "PRODUCT_NOT_ENABLED":
+                    if endpoint == .upgrade || endpoint == .confirmUpgrade || endpoint == .start && trialDetails {
+                        throw ProviderError.providerMessage("Investment or loan details aren’t available for this connection. You can still sync transactions.")
+                    }
+                    throw ProviderError.providerMessage("Bank refresh unavailable. Use ordinary Sync.")
                 case "EXCHANGE_UNCERTAIN": throw PlaidHelperError.exchangeUncertain
                 case "CREDENTIALS_REQUIRED", "LINK_NOT_FOUND": throw PlaidHelperError.missingConnection
                 case "PREVIEW_EXPIRED": throw PlaidHelperError.previewExpired
@@ -205,7 +264,9 @@ public struct PlaidClient: Sendable, CustomStringConvertible, CustomDebugStringC
             }
             throw Self.failure(code, status: status)
         }
-        guard let result = try? JSONDecoder().decode(Response.self, from: data) else { throw Self.unrecognized }
+        guard let result = try? JSONDecoder().decode(Response.self, from: data) else {
+            throw endpoint == .upgrade ? Self.invalidLinkPage : Self.unrecognized
+        }
         return result
     }
 

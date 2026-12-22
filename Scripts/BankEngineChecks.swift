@@ -100,9 +100,9 @@ private struct Rig: Sendable {
         }
     }
 
-    func start() async throws -> String {
+    func start(details: Bool = false) async throws -> String {
         await script.expect(.create, hosted)
-        let data = try await call(.start, key: memory.load() == nil ? secret : nil)
+        let data = try await call(.start, key: memory.load() == nil ? secret : nil, interaction: details ? "trialDetails" : nil)
         let fields = try JSONDecoder().decode([String: String].self, from: data)
         check(fields.count == 2 && fields["url"] == "https://secure.plaid.com/hl/demo")
         let handle = fields["link_id"]!
@@ -110,6 +110,7 @@ private struct Rig: Sendable {
         let sent = await script.last()
         let body = try object(sent.httpBody!)
         check(body["products"] as? [String] == ["transactions"])
+        check(body["optional_products"] as? [String] == (details ? ["investments", "liabilities"] : nil))
         check((body["transactions"] as? [String: Int])?["days_requested"] == 730)
         check((body["user"] as? [String: String])?["client_user_id"] != profile.uuidString)
         check(!String(decoding: sent.httpBody!, as: UTF8.self).contains(secret))
@@ -131,6 +132,7 @@ private func object(_ data: Data) throws -> [String: Any] {
 @main
 struct BankEngineChecks {
     static func main() async throws {
+        try await detailConsent()
         try await credentials()
         try await readAndRemove()
         try await duplicates()
@@ -138,13 +140,97 @@ struct BankEngineChecks {
         print("Offline bank engine checks passed.")
     }
 
+    private static func detailConsent() async throws {
+        let rig = Rig()
+        let plain = try await rig.start()
+        try await rig.finish(plain, id: "standard")
+        try await rig.call(.wealth, plain, interaction: "silent", error: "BAD_REQUEST")
+        try await rig.call(.upgrade, plain, error: "BAD_REQUEST")
+        try await rig.call(.confirmUpgrade, plain, interaction: "trialDetails", error: "INVALID_LINK_TOKEN")
+        let existing = #"{"item":{"item_id":"private-standard","available_products":["investments","liabilities","auth"],"billed_products":["transactions"]}}"#
+        let card = #"{"item":{"item_id":"private-standard","available_products":["liabilities","auth"],"billed_products":["transactions"]}}"#
+        let loanConsent = #"{"item":{"item_id":"private-standard","available_products":["liabilities"],"billed_products":["transactions"],"consented_products":["liabilities"]}}"#
+        await rig.script.expect(.status, #"{"item":{"item_id":"different","billed_products":[]}}"#)
+        try await rig.call(.upgrade, plain, interaction: "trialDetails", error: "UPSTREAM_ERROR")
+        await rig.script.expect(.status, #"{"item":{"item_id":"private-standard","available_products":["auth"],"billed_products":["transactions"]}}"#)
+        try await rig.call(.upgrade, plain, interaction: "trialDetails", error: "PRODUCTS_NOT_SUPPORTED")
+        await rig.script.expect(.status, card)
+        await rig.script.expect(.create, #"{"error_code":"INVALID_FIELD","error_message":"secret"}"#, 400)
+        try await rig.call(.upgrade, plain, interaction: "trialDetails", error: "INVALID_REQUEST")
+        let limited = try object(await rig.script.last().httpBody!)
+        check(limited["additional_consented_products"] as? [String] == ["liabilities"] && limited["transactions"] == nil)
+        await rig.script.expect(.status, existing)
+        await rig.script.expect(.create, #"{"error_code":"unknown","error_message":"private"}"#, 400)
+        try await rig.call(.upgrade, plain, interaction: "trialDetails", error: "LINK_REQUEST_REJECTED")
+        await rig.script.expect(.status, existing)
+        await rig.script.expect(.create, #"{"link_token":"private"}"#)
+        try await rig.call(.upgrade, plain, interaction: "trialDetails", error: "LINK_RESPONSE_INVALID")
+        check(try rig.memory.load()?.upgrades?[plain] == nil)
+        await rig.script.expect(.status, existing)
+        await rig.script.expect(.create, hosted)
+        try await rig.call(.upgrade, plain, interaction: "trialDetails")
+        let parameters = try object(await rig.script.last().httpBody!)
+        check(parameters["access_token"] as? String == "private-key-standard" && parameters["products"] == nil)
+        check(parameters["additional_consented_products"] as? [String] == ["investments", "liabilities"])
+        await rig.script.expect(.poll, #"{"link_sessions":[]}"#)
+        check(try object(await rig.call(.confirmUpgrade, plain, interaction: "trialDetails"))["ready"] as? Bool == false)
+        try await rig.call(.wealth, plain, interaction: "silent", error: "BAD_REQUEST")
+        let finished = #"{"link_sessions":[{"finished_at":"now","events":[{"event_name":"HANDOFF"}]}]}"#
+        await rig.script.expect(.poll, finished)
+        await rig.script.expect(.status, #"{"item":{"item_id":"wrong","billed_products":["liabilities"]}}"#)
+        try await rig.call(.confirmUpgrade, plain, interaction: "trialDetails", error: "UPSTREAM_ERROR")
+        await rig.script.expect(.poll, finished)
+        await rig.script.expect(.status, card)
+        try await rig.call(.confirmUpgrade, plain, interaction: "trialDetails", error: "ADDITIONAL_CONSENT_REQUIRED")
+        await rig.script.expect(.poll, finished)
+        await rig.script.expect(.status, loanConsent)
+        await rig.script.expect(.liabilities, #"{"liabilities":{"credit":[]}}"#)
+        check(try object(await rig.call(.confirmUpgrade, plain, interaction: "trialDetails"))["ready"] as? Bool == true)
+        check(try rig.memory.load()?.links.count == 1)
+        try await rig.call(.confirmUpgrade, plain, interaction: "trialDetails", error: "INVALID_LINK_TOKEN")
+        // Active and previously consented links do not need a duplicate hosted sign-in.
+        await rig.script.expect(.status, #"{"item":{"item_id":"private-standard","available_products":[],"billed_products":["liabilities"]}}"#)
+        check(try object(await rig.call(.upgrade, plain, interaction: "trialDetails"))["ready"] as? Bool == true)
+        await rig.script.expect(.status, loanConsent)
+        await rig.script.expect(.liabilities, #"{"liabilities":{"credit":[]}}"#)
+        check(try object(await rig.call(.upgrade, plain, interaction: "trialDetails"))["ready"] as? Bool == true)
+        await rig.script.expect(.status, #"{"item":{"item_id":"private-standard","available_products":["investments","liabilities"],"billed_products":[],"consented_products":["liabilities"]}}"#)
+        await rig.script.expect(.create, hosted)
+        try await rig.call(.upgrade, plain, interaction: "trialDetails")
+        let additional = try object(await rig.script.last().httpBody!)
+        check(additional["additional_consented_products"] as? [String] == ["investments"])
+        // A liability subscription cannot satisfy a request for investment consent.
+        await rig.script.expect(.poll, finished)
+        await rig.script.expect(.status, #"{"item":{"item_id":"private-standard","available_products":["investments"],"billed_products":["liabilities"]}}"#)
+        try await rig.call(.confirmUpgrade, plain, interaction: "trialDetails", error: "ADDITIONAL_CONSENT_REQUIRED")
+        await rig.script.expect(.poll, finished)
+        await rig.script.expect(.status, loanConsent)
+        try await rig.call(.confirmUpgrade, plain, interaction: "trialDetails", error: "PRODUCTS_NOT_SUPPORTED")
+        await rig.script.expect(.poll, finished)
+        await rig.script.expect(.status, #"{"item":{"item_id":"private-standard","available_products":["investments"],"billed_products":["liabilities"],"consented_products":["investments"]}}"#)
+        await rig.script.expect(.holdings, #"{"holdings":[],"securities":[]}"#)
+        check(try object(await rig.call(.confirmUpgrade, plain, interaction: "trialDetails"))["ready"] as? Bool == true)
+        let trial = Rig()
+        let link = try await trial.start(details: true)
+        try await trial.finish(link, id: "opted")
+        try await trial.call(.wealth, link, error: "BAD_REQUEST")
+        await trial.script.expect(.status, #"{"item":{"item_id":"private-opted","billed_products":["transactions"]}}"#)
+        check(try object(await trial.call(.wealth, link, interaction: "silent"))["terms"] == nil)
+        await trial.script.expect(.status, #"{"item":{"item_id":"private-opted","billed_products":["liabilities","investments"]}}"#)
+        await trial.script.expect(.liabilities, #"{"liabilities":{"credit":[{"account_id":"A","ssn":"private-value","minimum_payment_amount":12}]}}"#)
+        await trial.script.expect(.holdings, #"{"holdings":[],"securities":[],"request_id":"private-id"}"#)
+        await trial.script.expect(.activity, #"{"investment_transactions":[],"total_investment_transactions":0}"#)
+        let details = try object(await trial.call(.wealth, link, interaction: "silent"))
+        check(details["portfolio"] != nil && details["terms"] != nil && details["trades"] != nil)
+    }
+
     private static func credentials() async throws {
         let demo = Rig(environment: "sandbox")
         try await demo.call(.start, error: "CREDENTIALS_REQUIRED")
         await demo.script.expect(.create, hosted.replacingOccurrences(of: "/demo", with: "/demo?x=1"))
-        try await demo.call(.start, key: demo.secret, error: "UPSTREAM_ERROR")
+        try await demo.call(.start, key: demo.secret, error: "LINK_RESPONSE_INVALID")
         await demo.script.expect(.create, #"{"error_code":"private-code","error_message":"private-message"}"#, 400)
-        try await demo.call(.start, key: demo.secret, error: "UPSTREAM_ERROR")
+        try await demo.call(.start, key: demo.secret, error: "LINK_REQUEST_REJECTED")
         await demo.script.expect(.create, hosted)
         let cancelled = Task {
             withUnsafeCurrentTask { $0?.cancel() }

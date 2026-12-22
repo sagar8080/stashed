@@ -381,7 +381,7 @@ private struct WorkbookContent: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.x6) {
                 VStack(alignment: .leading, spacing: Space.x2) {
-                    Image(systemName: "sparkles").font(PS.large).foregroundStyle(PS.accent)
+                    Image(systemName: Destination.workbook.symbol).font(PS.large).foregroundStyle(PS.accent)
                     Text("What’s on your mind?").font(PS.title).accessibilityAddTraits(.isHeader)
                     Text("Ask in your own words or start with a question below.")
                         .font(.role(.body)).foregroundStyle(.textSecondary).fixedSize(horizontal: false, vertical: true)
@@ -422,6 +422,7 @@ private struct WorkbookContent: View {
     /// What a suggested question's answer looks like, so the card says what to expect.
     private static func kind(of question: String) -> (symbol: String, shows: String) {
         let text = question.lowercased()
+        if PlanningQuestion(question: question) != nil { return ("chart.line.uptrend.xyaxis", "Calculated on this Mac") }
         if text.contains("change") { return ("arrow.left.arrow.right", "A comparison by category") }
         if text.contains("each month") { return ("chart.bar", "A chart by month") }
         if text.contains("largest") { return ("list.number", "A ranked list") }
@@ -466,7 +467,7 @@ private struct WorkbookContent: View {
     /// The question field: one rounded well that grows with the question, with the button that sends it inside.
     private var field: some View {
         HStack(alignment: .bottom, spacing: Space.x2) {
-            Image(systemName:"sparkles").font(PS.heading).foregroundStyle(PS.accent).padding(.bottom,Space.x1)
+            Image(systemName:Destination.workbook.symbol).font(PS.heading).foregroundStyle(PS.accent).padding(.bottom,Space.x1)
             TextField("Question", text: $text, prompt: Text(placeholder), axis: .vertical)
                 .textFieldStyle(.plain).font(PS.text).lineLimit(1...5)
                 .focused($focused).onSubmit { ask() }
@@ -481,7 +482,7 @@ private struct WorkbookContent: View {
                 Image(systemName: state.assistantEngine?.engine.isCloud == true ? "eye" : "arrow.up").font(.role(.bodyStrong))
                     .foregroundStyle(canAsk ? Color.onAccent : Color.textTertiary)
                     .frame(width: Metrics.minimumTarget, height: Metrics.minimumTarget)
-                    .background(canAsk ? PS.iris : Color.rule, in: Circle())
+                    .background(canAsk ? PS.accent : Color.rule, in: Circle())
             }
             .buttonStyle(.pressable).keyboardShortcut(.defaultAction).disabled(!canAsk)
             .accessibilityLabel(state.assistantEngine?.engine.isCloud == true ? "Preview" : "Ask")
@@ -490,7 +491,7 @@ private struct WorkbookContent: View {
         }
         .padding(.leading, Space.x4).padding(.trailing, Space.x2).padding(.vertical, Space.x2)
         .background(PS.panel, in: RoundedRectangle(cornerRadius: 22))
-        .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(focused ? PS.iris : PS.rule, lineWidth: 1.5) }
+        .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(focused ? PS.accent : PS.rule, lineWidth: 1.5) }
         .contentShape(Rectangle()).onTapGesture { focused = true }
         .motion(.state, value: focused).motion(.state, value: canAsk)
     }
@@ -546,6 +547,21 @@ private struct WorkbookContent: View {
                 if preparationID == id { preparationID = nil; preparation = nil }
             }
             guard opened == state.session else { return }
+            if let topic = PlanningQuestion(question: question) {
+                let input = PulseQuery(state), analytics = state.analytics
+                do {
+                    let reply = try await AppState.background { try topic.answer(query: input, analytics: analytics) }
+                    guard preparationID == id, !Task.isCancelled, opened == state.session, page?.id == pageID,
+                          !state.isLocked, input == PulseQuery(state) else { return }
+                    let answer = Workbook.ClaudeAnswer(text: reply, tables: [], steps: [], removedFigure: false,
+                                                       currency: input.currency, engine: .local(name: "Stashed"), snapshot: state.answerSnapshot)
+                    state.addWorkbookEntry(.init(id: entry ?? UUID(), question: question, asked: .now, answer: .claude(answer)),
+                                           to: pageID, replacing: entry)
+                    if text.trimmingCharacters(in: .whitespacesAndNewlines) == question { text = "" }
+                    focused = true
+                } catch { if !Task.isCancelled { problem = "Couldn’t calculate this scenario. Please try again." } }
+                return
+            }
             guard let chat = await state.assistantChat(for: pageID, local: local) else {
                 if preparationID == id, state.session == opened, page?.id == pageID, !state.isLocked {
                     problem = "The question couldn’t be prepared. Check your assistant and currency, then try again."
@@ -594,7 +610,7 @@ private struct WorkbookContent: View {
 
     private func chatPreview(_ item: ChatPrompt) -> some View {
         VStack(alignment: .leading, spacing: Space.x4) {
-            Label("Ask \(item.engine.name)?", systemImage: "sparkles")
+            Label("Ask \(item.engine.name)?", systemImage: Destination.workbook.symbol)
                 .font(PS.heading).accessibilityAddTraits(.isHeader)
             ScrollView {
                 Text(verbatim: item.reviewedQuestion).font(PS.text).textSelection(.enabled)

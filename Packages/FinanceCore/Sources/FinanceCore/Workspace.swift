@@ -39,6 +39,17 @@ public struct SavingsPlan: Identifiable, Codable, Equatable, Sendable {
 }
 
 /// The cashback terms of a card the person owns. Rates are percentages, so 2 means 2%.
+public struct BonusTerms: Codable, Equatable, Sendable {
+    public var monthlySpendCap: Decimal?
+    public var from: Date?
+    public var through: Date?
+    public init(monthlySpendCap: Decimal? = nil, from: Date? = nil, through: Date? = nil) {
+        self.monthlySpendCap = monthlySpendCap
+        self.from = from
+        self.through = through
+    }
+}
+
 public struct CardPreference: Identifiable, Codable, Equatable, Sendable {
     public var id: UUID
     public var name: String
@@ -47,6 +58,7 @@ public struct CardPreference: Identifiable, Codable, Equatable, Sendable {
     public var bonusRate: Decimal
     /// The ledger account that records this card's purchases, if linked.
     public var accountID: String?
+    public var terms: BonusTerms?
     public var annualFee: Decimal
     public var currency: String?
 

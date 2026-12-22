@@ -30,7 +30,7 @@ extension PulseContent {
             Text(dateFor(revised)).pulseMetric()
             PulseLegend("Current plan",PS.slate,dateFor(base))
             PulseBar(fraction:Double(base ?? 0)/Double(total),tone:PS.slate)
-            PulseLegend("With spending changes",PS.iris,dateFor(revised))
+            PulseLegend("With spending changes",PS.accent,dateFor(revised))
             PulseBar(fraction:Double(revised ?? 0)/Double(total))
             PulseNote("From next month, \(value(goal.monthly)) plus \(value(freed)) each month until the target. No interest assumed.")
         }
@@ -48,7 +48,7 @@ extension PulseContent {
                     PulseBar(fraction:goal.target>0 ? amountValue(goal.saved/goal.target) : 0)
                     postcard
                     PulseHeading("Next five months") { show(.opportunities) }
-                    HStack { PulseLegend("Current plan",PS.slate); PulseLegend("With changes",PS.iris) }
+                    HStack { PulseLegend("Current plan",PS.slate); PulseLegend("With changes",PS.accent) }
                     Chart(1...5,id:\.self) { i in
                         let date = Calendar.current.date(byAdding:.month,value:i,to:report.now.id) ?? report.now.id
                         let label = date.formatted(.dateTime.month(.abbreviated))
@@ -56,7 +56,7 @@ extension PulseContent {
                         BarMark(x:.value("Month",label),y:.value("Current",amountValue(min(goal.target,current))))
                             .position(by:.value("Plan","Current")).foregroundStyle(PS.slate).cornerRadius(6)
                         BarMark(x:.value("Month",label),y:.value("Adjusted",amountValue(min(goal.target,current+Decimal(i)*freed))))
-                            .position(by:.value("Plan","Adjusted")).foregroundStyle(PS.iris).cornerRadius(6)
+                            .position(by:.value("Plan","Adjusted")).foregroundStyle(PS.accent).cornerRadius(6)
                     }.frame(height:174)
                 }.pulseCard()
             } trailing: {
@@ -65,7 +65,7 @@ extension PulseContent {
                         PulseHeading("Savings goals") { show(.savings) }
                         ForEach(report.query.goals) { item in
                             Button { session.goalID=item.id } label: {
-                                PulseLegend(item.name,item.id==goal.id ? PS.iris:PS.slate,value(item.saved))
+                                PulseLegend(item.name,item.id==goal.id ? PS.accent:PS.slate,value(item.saved))
                             }.buttonStyle(.row)
                         }
                         Button("Manage goals and contributions") { show(.savings) }.buttonStyle(PulseAction())
@@ -177,7 +177,7 @@ extension PulseContent {
             Text(dateFor(n)).pulseMetric()
             PulseNote("Minimum extra monthly contribution to keep this goal date, with the rest invested.")
             PulseBar(fraction:freed>0 ? amountValue(part/freed):0)
-            PulseLegend("Extra toward "+goal.name,PS.iris,value(part))
+            PulseLegend("Extra toward "+goal.name,PS.accent,value(part))
             PulseLegend("Monthly investment",PS.sea,value(freed-part))
             PulseNote("Once the goal is funded, invest the full \(value(freed)) monthly.")
             VStack(alignment:.leading,spacing:Space.x2) {

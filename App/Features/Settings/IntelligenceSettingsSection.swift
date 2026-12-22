@@ -15,7 +15,7 @@ struct IntelligenceSettingsSection: View {
         let memory = Measurement(value: Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824, unit: UnitInformationStorage.gibibytes)
         let ready = state.isReady && !state.isLocked
         VStack(alignment: .leading, spacing: Space.x3) {
-            Label("Assistants and suggestions", systemImage: "sparkles").font(PS.heading)
+            Label("Assistants and suggestions", systemImage: Destination.workbook.symbol).font(PS.heading)
             if state.intelligence.privacySettingsUnavailable {
                 Text("Saved privacy preferences could not be read. Model requests are disabled. Restore a trusted workspace backup to recover your settings.")
                     .font(.role(.body)).foregroundStyle(Color.attention)

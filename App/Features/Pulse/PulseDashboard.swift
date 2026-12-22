@@ -25,7 +25,8 @@ extension FinancialAccount {
 final class PulseSession {
     var lens = 0
     var metric = 1
-    var period = 5
+    var period = PulseReport.trendLength - 1
+    var sameDays = false
     var selected: String?
     var worthRange = 3
     var slide = 0
@@ -50,6 +51,7 @@ struct PulseDashboard: View {
     @State private var result: PulseReport?
     @State private var failed = false
     @State private var retry = 0
+    @State private var review = false
     @State private var width: CGFloat = 0
 
     private var query: PulseQuery { PulseQuery(state) }
@@ -62,7 +64,7 @@ struct PulseDashboard: View {
     var subtitle: String {
         switch state.destination {
         case .pulse: state.reference.formatted(.dateTime.weekday(.wide).month(.wide).day().year())
-        case .charts: ["How is my spending changing?", "What changed since last month?", "When does my money move?", "How could my choices add up?"][lens]
+        case .charts: ["How are income and spending changing?", "What changed since last month?", "When does my money move?", "How could my choices add up?"][lens]
         case .spend, .flow: "Through " + state.reference.formatted(.dateTime.month(.wide).day().year())
         default: state.destination.subtitle
         }
@@ -103,6 +105,9 @@ struct PulseDashboard: View {
                 result = next
             } catch { if !Task.isCancelled { failed = true } }
         }
+        .sheet(isPresented: $review) {
+            PurchaseReview(state: state).id(state.session)
+        }
         .accessibilityIdentifier("dashboard-" + String(describing: state.destination))
     }
     private struct ScrollKey: Hashable { var destination: Destination; var lens: Int }
@@ -118,7 +123,9 @@ struct PulseDashboard: View {
             }
             Spacer(minLength: 0)
             if isChart && mainWidth > 975 { tabs }
-            if !isChart && mainWidth > 770 {
+            if state.destination == .spend {
+                Button("Receipts and taxes") { review = true }.buttonStyle(PulseAction())
+            } else if !isChart && mainWidth > 770 {
                 Button { show(.charts, state.destination == .spend ? 1 : state.destination == .flow ? 2 : state.destination == .pulse ? 0 : 3) } label: {
                     Label("Explore insights",systemImage: "chart.bar")
                 }.buttonStyle(.pressable).foregroundStyle(PS.secondary)
@@ -126,10 +133,13 @@ struct PulseDashboard: View {
             Button {
                 if isChart {
                     let index = session.period
-                    let period = result.flatMap { $0.query == query ? $0.periods[index].id.formatted(.dateTime.month(.wide).year()) : nil } ?? "this month"
+                    let selected = result.flatMap { $0.query == query ? $0.trends(sameDays: session.sameDays)[index] : nil }
+                    let period = selected?.rangeLabel ?? "this month"
+                    let comparison = session.sameDays || selected?.days != selected?.monthDays
+                        ? "the same days in the previous three months" : "the previous three months"
                     let metric = ["income","spending","net cash flow"][session.metric]
                     state.pulseQuestion = [
-                        "How did my \(metric) in \(period) compare with the previous three months?",
+                        "How did my \(metric) in \(period) compare with \(comparison)?",
                         "Which merchants changed my spending the most this month?",
                         "Which upcoming payments will affect my cash balance?",
                         "What would monthly contributions mean over \(session.horizon) years?"
@@ -137,7 +147,7 @@ struct PulseDashboard: View {
                 }
                 state.ask()
             } label: {
-                Label("Ask Stashed  ⌘K",systemImage: "sparkles")
+                Label("Ask Stashed",systemImage: Destination.workbook.symbol)
             }.buttonStyle(PulseAction(primary: true))
         }
         if isChart && mainWidth <= 975 { tabs }
@@ -167,16 +177,22 @@ struct PulseContent: View {
         switch state.destination {
         case .charts:
             switch lens {
-            case 0: momentum
-            case 1: drivers
+            case 0:
+                momentum
+                LazyVStack { horizons }
+            case 1:
+                drivers
+                worthBridge
             case 2: timing
             default: scenarios
             }
         case .spend: spending
         case .flow: flowView(selection: $flowKey)
-        case .portfolio: portfolio
+        case .portfolio: WealthStudio(state: state, report: report) { portfolio }
         case .goalJourney: goals
-        case .opportunities: opportunities
+        case .opportunities:
+            safety
+            opportunities
         default: pulse
         }
     }

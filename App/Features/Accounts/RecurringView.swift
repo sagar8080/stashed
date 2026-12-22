@@ -185,7 +185,10 @@ struct RecurringView: View {
             }.contentShape(Rectangle()).padding(.vertical, Space.x2)
         }.buttonStyle(.row).accessibilityIdentifier("recurring-charge-" + payment.merchant)
          .accessibilityHint("Shows the posted charges behind this estimate")
-        if evidenceID == charge.id { evidence(payment) }
+        if evidenceID == charge.id {
+            if state.personalReady { PaymentDateActions(state: state, date: charge.date) }
+            evidence(payment)
+        }
     }
 
     private func evidence(_ payment: RecurringPayment) -> some View {

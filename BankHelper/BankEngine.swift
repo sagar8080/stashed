@@ -33,6 +33,15 @@ struct BankState: Codable, Sendable, CustomStringConvertible, CustomReflectable 
 
     var credentials: BankCredentials
     let owner: UUID
+    var detailLinks: Set<String>?
+    struct Upgrade: Codable {
+        let token: String
+        let expires: Date
+        // Optional for encrypted sessions written by earlier releases.
+        let eligible: Set<String>?
+        let requested: Set<String>?
+    }
+    var upgrades: [String: Upgrade]?
     var links: [String: Link] = [:]
     var description: String { "BankState" }
     var customMirror: Mirror { Mirror(self, children: [:]) }
@@ -76,7 +85,7 @@ struct BankEngine: Sendable {
         let api = BankAPI(credentials: credentials, sender: sender)
         var state = existing ?? BankState(credentials: credentials, owner: UUID())
         if request.action == .start {
-            return try await start(api, state: &state, store: store)
+            return try await start(api, details: request.interaction == "trialDetails", state: &state, store: store)
         }
         if request.action == .rotate {
             try await verify(api, state: state)
@@ -99,6 +108,8 @@ struct BankEngine: Sendable {
                 guard request.action == .remove else { throw BankFailure("BAD_REQUEST") }
                 if let item = link.item { try await revoke(api, item) }
             }
+            state.detailLinks?.remove(handle)
+            state.upgrades?[handle] = nil
             state.links[handle] = nil
             state.links = state.links.filter { !$0.value.expired }
             try store.save(state.links.isEmpty ? nil : state)
@@ -117,6 +128,29 @@ struct BankEngine: Sendable {
             let report: BankActivityStatus = try await api.post(.status, parameters)
             guard report.item.item_id == item.item_id else { throw BankFailure("UPSTREAM_ERROR") }
             return try report.redacted()
+        case .upgrade, .confirmUpgrade:
+            guard request.environment == "production", request.interaction == "trialDetails" else { throw BankFailure("BAD_REQUEST") }
+            guard case .ready(let item, _, _) = link else { throw BankFailure("LINK_NOT_READY") }
+            if request.action == .upgrade {
+                let status = try await detailStatus(api, item)
+                guard !status.active.isEmpty || !status.available.isEmpty else {
+                    throw BankFailure("PRODUCTS_NOT_SUPPORTED")
+                }
+                if status.missing.isEmpty {
+                    // The user confirmed Trial access and Plaid has no new consent
+                    // to collect. Never open a redundant or empty hosted update.
+                    return try await enableDetails(api, item, handle, &state, store,
+                                                   status: status, eligible: status.available)
+                }
+                return try await start(api, details: true, state: &state, store: store, update: (handle, item, status))
+            }
+            return try await confirmUpgrade(api, item, handle, &state, store)
+        case .wealth:
+            guard request.environment == "production", request.interaction == "silent",
+                  state.detailLinks?.contains(handle) == true, case .ready(let item, _, _) = link else {
+                throw BankFailure("BAD_REQUEST")
+            }
+            return try await BankDetails.read(api, item: item)
         case .accounts, .sync:
             guard case .ready(let item, let institutionID, _) = link else { throw BankFailure("LINK_NOT_READY") }
             if request.action == .sync {
@@ -135,28 +169,116 @@ struct BankEngine: Sendable {
         }
     }
 
-    private func start(_ api: BankAPI, state: inout BankState, store: any BankStore) async throws -> Data {
+    private func confirmUpgrade(_ api: BankAPI, _ item: BankState.Item, _ handle: String,
+                                _ state: inout BankState, _ store: any BankStore) async throws -> Data {
+        struct Poll: Decodable {
+            struct Session: Decodable {
+                struct Event: Decodable { let event_name: String }
+                let events: [Event]?
+                let finished_at: String?
+            }
+            let link_sessions: [Session]?
+        }
+        guard let pending = state.upgrades?[handle], pending.expires > Date() else { throw BankFailure("INVALID_LINK_TOKEN") }
+        let poll: Poll = try await api.post(.poll, ["link_token": pending.token])
+        let waiting = Data(#"{"ready":false}"#.utf8)
+        guard poll.link_sessions?.contains(where: { session in
+            session.finished_at != nil && session.events?.contains { $0.event_name == "HANDOFF" } == true
+        }) == true else { return waiting }
+        let status = try await detailStatus(api, item)
+        // A completed browser session alone does not prove that any of the
+        // requested permissions changed. An older subscription cannot count.
+        if let requested = pending.requested {
+            let supported = requested.intersection(status.active.union(status.available))
+            guard !supported.isEmpty else { throw BankFailure("PRODUCTS_NOT_SUPPORTED") }
+            guard !supported.isDisjoint(with: status.active.union(status.consented)) else {
+                throw BankFailure("ADDITIONAL_CONSENT_REQUIRED")
+            }
+        }
+        return try await enableDetails(api, item, handle, &state, store, status: status,
+                                       eligible: pending.eligible ?? status.available)
+    }
+
+    private func detailStatus(_ api: BankAPI, _ item: BankState.Item) async throws -> BankDetails.Status.Item {
+        let status: BankDetails.Status = try await api.post(.status, ["access_token": item.access_token])
+        try Task.checkCancellation()
+        guard status.item.item_id == item.item_id else { throw BankFailure("UPSTREAM_ERROR") }
+        return status.item
+    }
+
+    private func enableDetails(_ api: BankAPI, _ item: BankState.Item, _ handle: String,
+                               _ state: inout BankState, _ store: any BankStore,
+                               status: BankDetails.Status.Item, eligible: Set<String>) async throws -> Data {
+        // Only an explicit foreground Trial confirmation may initialize a product.
+        // Recheck support and consent after the browser, scoped to the original request.
+        let body = ["access_token": item.access_token]
+        let permitted = eligible.intersection(status.available).intersection(status.consented)
+        var enabled = !status.active.isEmpty
+        if permitted.contains("liabilities") {
+            try Task.checkCancellation()
+            let _: BankDetails.Loans = try await api.post(.liabilities, body)
+            enabled = true
+        }
+        if permitted.contains("investments") {
+            try Task.checkCancellation()
+            let _: BankDetails.Portfolio = try await api.post(.holdings, body)
+            enabled = true
+        }
+        guard enabled else {
+            throw BankFailure(status.available.isEmpty ? "PRODUCTS_NOT_SUPPORTED" : "ADDITIONAL_CONSENT_REQUIRED")
+        }
+        try Task.checkCancellation()
+        state.detailLinks = (state.detailLinks ?? []).union([handle])
+        state.upgrades?[handle] = nil
+        try store.save(state)
+        return Data(#"{"ready":true}"#.utf8)
+    }
+
+    private func start(_ api: BankAPI, details: Bool, state: inout BankState, store: any BankStore,
+                       update: (String, BankState.Item, BankDetails.Status.Item)? = nil) async throws -> Data {
         struct Session: Decodable {
             let hosted_link_url: String
             let link_token: String
         }
         state.links = state.links.filter { !$0.value.expired }
-        guard state.links.count < 100 else { throw BankFailure("LINK_LIMIT") }
-        let session: Session = try await api.post(.create, [
+        guard update != nil || state.links.count < 100 else { throw BankFailure("LINK_LIMIT") }
+        var parameters: [String: Any] = [
             "client_name": "Stashed", "language": "en", "country_codes": ["US"],
             "products": ["transactions"], "user": ["client_user_id": state.owner.uuidString],
             "transactions": ["days_requested": 730], "hosted_link": ["url_lifetime_seconds": 1800]
-        ])
+        ]
+        if let (_, item, status) = update {
+            parameters["products"] = nil
+            parameters["transactions"] = nil
+            parameters["access_token"] = item.access_token
+            parameters["additional_consented_products"] = ["investments", "liabilities"].filter { status.missing.contains($0) }
+        } else if details {
+            guard api.credentials.environment == "production" else { throw BankFailure("BAD_REQUEST") }
+            parameters["optional_products"] = ["investments", "liabilities"]
+        }
+        let session: Session = try await api.post(.create, parameters)
         let url = session.hosted_link_url
         let prefix = "https://secure.plaid.com/hl/"
         guard !session.link_token.isEmpty, !url.contains(session.link_token),
               url.hasPrefix(prefix), (1...2048).contains(url.utf8.count - prefix.utf8.count),
               url.dropFirst(prefix.count).allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "_-".contains($0)) })
-        else { throw BankFailure("UPSTREAM_ERROR") }
+        else { throw BankFailure("LINK_RESPONSE_INVALID") }
+        if let (handle, item, status) = update {
+            guard !url.contains(item.access_token) else { throw BankFailure("LINK_RESPONSE_INVALID") }
+            var pending = (state.upgrades ?? [:]).filter { $0.value.expires > Date() }
+            pending[handle] = BankState.Upgrade(token: session.link_token, expires: Date().addingTimeInterval(1800),
+                                                eligible: status.available, requested: status.missing)
+            state.upgrades = pending
+            try Task.checkCancellation()
+            try store.save(state)
+            return try JSONEncoder().encode(["url": url])
+        }
         let handle = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0).base64EncodedString() }
             .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "=", with: "")
         state.credentials = api.credentials
+        state.detailLinks = state.detailLinks?.intersection(state.links.keys)
+        if details { state.detailLinks = (state.detailLinks ?? []).union([handle]) }
         state.links[handle] = .pending(token: session.link_token, until: Date().addingTimeInterval(3600))
         try Task.checkCancellation()
         try store.save(state)

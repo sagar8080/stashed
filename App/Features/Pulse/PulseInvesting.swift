@@ -23,7 +23,7 @@ extension PulseContent {
     var freed: Decimal { levers.reduce(0) { $0 + cut($1) } }
     var deposit: Decimal { session.deposit ?? (freed > 0 ? freed : 100) }
     var rates: [Int] { [-3,0,5,8] }
-    var tones: [Color] { [PS.peach,PS.slate,PS.iris,PS.sea] }
+    var tones: [Color] { [PS.peach,PS.slate,PS.accent,PS.sea] }
     func projection(_ years: Int, _ rate: Int) -> Decimal {
         PulseProjection.value(monthly:deposit,months:years*12,rate:rate)
     }
@@ -142,7 +142,7 @@ extension PulseContent {
             } else {
                 HStack {
                     comparison("Deposits",projection(t,0),max(1,max(v,projection(t,0))),PS.slate)
-                    comparison("Projected value",v,max(1,max(v,projection(t,0))),PS.iris)
+                    comparison("Projected value",v,max(1,max(v,projection(t,0))),PS.accent)
                 }
             }
         }.pulseCard()
@@ -158,7 +158,7 @@ extension PulseContent {
             if full {
                 ForEach(points) { point in
                     AreaMark(x:.value("Year",point.id),yStart:.value("Lower",amountValue(point.values[0])),yEnd:.value("Upper",amountValue(point.values[3])))
-                        .foregroundStyle((small ? PS.bright : PS.iris).opacity(0.13))
+                        .foregroundStyle((small ? PS.bright : PS.accent).opacity(0.13))
                 }
             }
             ForEach(plotted,id:\.self) { index in
@@ -225,7 +225,7 @@ extension PulseContent {
                                 Text(value(v)).pulseMetric(PS.small)
                                     .frame(maxWidth:.infinity).frame(height:38)
                                     .foregroundStyle(weight>0.65 ? PS.panel : PS.ink)
-                                    .background(PS.iris.opacity(0.08+0.92*weight),in:RoundedRectangle(cornerRadius:8))
+                                    .background(PS.accent.opacity(0.08+0.92*weight),in:RoundedRectangle(cornerRadius:8))
                             }.buttonStyle(.pressable)
                         }
                     }
@@ -239,7 +239,7 @@ extension PulseContent {
             Text("Waiting one year").font(PS.heading)
             Text(value(now-later)+" less").pulseMetric()
             PulseNote("At the same \(session.horizon)-year finish date, assuming 5%")
-            comparison("Start now",now,now,PS.iris)
+            comparison("Start now",now,now,PS.accent)
             comparison("Start next year",later,now,PS.slate)
             Divider()
             PulseNote("Includes \(value(deposit*12)) in deposits and \(value(now-later-deposit*12)) in hypothetical growth.")

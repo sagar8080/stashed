@@ -9,6 +9,9 @@ enum BankEndpoint: String, Sendable {
     case institution = "/institutions/get_by_id"
     case status = "/item/get"
     case trialRefresh = "/transactions/refresh"
+    case holdings = "/investments/holdings/get"
+    case activity = "/investments/transactions/get"
+    case liabilities = "/liabilities/get"
     case sync = "/transactions/sync"
     case remove = "/item/remove"
 }
@@ -91,9 +94,17 @@ struct BankAPI: Sendable {
         catch is BankFailure { throw BankFailure("UPSTREAM_ERROR") }
         catch { throw BankFailure("CONNECTION_FAILED") }
         let (data, status) = response
-        guard status == 200 else { throw Self.failure(data, status) }
+        guard status == 200 else {
+            let failure = Self.failure(data, status)
+            // Distinguish a refused Link request from a 200 response with no
+            // usable sign-in page. Never pass the response body to the app.
+            if endpoint == .create, (400...499).contains(status), failure.code == "UPSTREAM_ERROR" {
+                throw BankFailure("LINK_REQUEST_REJECTED")
+            }
+            throw failure
+        }
         guard let reply = try? JSONDecoder().decode(Reply.self, from: data) else {
-            throw BankFailure("UPSTREAM_ERROR")
+            throw BankFailure(endpoint == .create ? "LINK_RESPONSE_INVALID" : "UPSTREAM_ERROR")
         }
         return reply
     }
@@ -115,8 +126,13 @@ struct BankAPI: Sendable {
              "INVALID_PUBLIC_TOKEN", "ITEM_NOT_FOUND", "NO_ACCOUNTS", "INVALID_ACCESS_TOKEN",
              "PRODUCTS_NOT_SUPPORTED", "PRODUCT_NOT_ENABLED", "INSTITUTION_DOWN", "INSTITUTION_NOT_RESPONDING",
              "ITEM_LOGIN_REQUIRED", "USER_PERMISSION_REVOKED", "PRODUCT_NOT_READY",
-             "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION":
+             "TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION", "ADDITIONAL_CONSENT_REQUIRED",
+             "INVALID_PRODUCT", "INVALID_LINK_CUSTOMIZATION", "UNAUTHORIZED_ENVIRONMENT",
+             "UNAUTHORIZED_ROUTE_ACCESS", "PERMISSION_DENIED":
             return BankFailure(code)
+        case "INVALID_FIELD", "UNKNOWN_FIELDS", "MISSING_FIELDS", "INVALID_BODY", "INVALID_REQUEST":
+            return BankFailure("INVALID_REQUEST")
+        case "INVALID_CONFIGURATION": return BankFailure("INVALID_CONFIGURATION")
         default: return BankFailure("UPSTREAM_ERROR")
         }
     }

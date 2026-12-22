@@ -121,7 +121,8 @@ extension AppState {
     /// Fixed examples keep the composer fast and never expose a private label.
     var workbookSuggestions: [String] {
         ["Why did my spending change last month?", "What were my largest purchases last month?",
-         "How much did I spend each month this year?", "Which charges repeat every month?"]
+         "How much did I spend each month this year?", "Which charges repeat every month?",
+         PlanningQuestion.runway.rawValue, PlanningQuestion.debt.rawValue]
     }
 
     var askEngineNote: String {

@@ -20,6 +20,11 @@
 			fileRef = F10227AB36D62220F3D7DDB7 /* SafariWebExtension.appex */;
 			settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); };
 		};
+		1C8F61B81C7CB4F8A902DDA7 /* StashedWidget.appex in Embed App Extensions */ = {
+			isa = PBXBuildFile;
+			fileRef = 6D405EE24AA3A78BE6718D2C /* StashedWidget.appex */;
+			settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); };
+		};
 		A7FE1519E30A2DF8E03D509C /* Stashed link FinanceCore */ = {
 			isa = PBXBuildFile;
 			productRef = C3ABED986FC28D7B9CAA15CB /* Stashed FinanceCore */;
@@ -112,6 +117,13 @@
 			remoteGlobalIDString = D570001111F2459D7D9B40B4;
 			remoteInfo = SafariWebExtension;
 		};
+		353A7332F958B3D0DDFF4CFF /* Widget proxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A2C37EF125A7E9061C28E18E /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = FF83FB8320EB605496219D16;
+			remoteInfo = StashedWidget;
+		};
 		B69C0D5152FF31010EF99B03 /* App UI-testing proxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = A2C37EF125A7E9061C28E18E /* Project object */;
@@ -152,6 +164,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				D9F4F380A46A6F13E0C0E798 /* SafariWebExtension.appex in Embed App Extensions */,
+				1C8F61B81C7CB4F8A902DDA7 /* StashedWidget.appex in Embed App Extensions */,
 			);
 			name = "Embed App Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -188,6 +201,13 @@
 			explicitFileType = wrapper.app-extension;
 			includeInIndex = 0;
 			path = "SafariWebExtension.appex";
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		6D405EE24AA3A78BE6718D2C /* StashedWidget.appex */ = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.app-extension;
+			includeInIndex = 0;
+			path = "StashedWidget.appex";
 			sourceTree = BUILT_PRODUCTS_DIR;
 		};
 		558526A510C7885D8F3BEF9B /* StashedTests.xctest */ = {
@@ -229,6 +249,13 @@
 			);
 			target = D570001111F2459D7D9B40B4 /* SafariWebExtension */;
 		};
+		AD15E35DB40EDB682CFDB768 /* Widget membership exceptions */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = FF83FB8320EB605496219D16 /* StashedWidget */;
+		};
 		162B4BDAB298D0E8D3C8FEDA /* Model helper membership exceptions */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
@@ -268,6 +295,14 @@
 			sourceTree = "<group>";
 			exceptions = (
 				8B847FA3E16693D9BDF52787 /* Extension membership exceptions */,
+			);
+		};
+		B5C01140D26B904E9F561535 /* Extensions/StashedWidget */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = "Extensions/StashedWidget";
+			sourceTree = "<group>";
+			exceptions = (
+				AD15E35DB40EDB682CFDB768 /* Widget membership exceptions */,
 			);
 		};
 		A99D187631F5FDB8E35847C2 /* UITests */ = {
@@ -313,6 +348,13 @@
 			buildActionMask = 2147483647;
 			files = (
 				BC648F63A0EEAEB64F7DD121 /* SafariWebExtension link FinanceCore */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4584B09476A4589E869CA45E /* StashedWidget Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -369,6 +411,7 @@
 				FC4A695F02A8A53A129DCB9A /* App */,
 				87DF60DE337FB58864343E39 /* Resources */,
 				3974D48C5CC88DFEC804767D /* Extensions/SafariWebExtension */,
+				B5C01140D26B904E9F561535 /* Extensions/StashedWidget */,
 				2975CBA53358A8331D8356CF /* ModelHelper */,
 				28625D640F1D36083DDA04A4 /* BankHelper */,
 				39FDEC1194D94212B871A28B /* Tests */,
@@ -385,6 +428,7 @@
 			children = (
 				466F7FFD5A9E2F22D5CD6077 /* Stashed.app */,
 				F10227AB36D62220F3D7DDB7 /* SafariWebExtension.appex */,
+				6D405EE24AA3A78BE6718D2C /* StashedWidget.appex */,
 				261307E619EEED926ECA3A0E /* StashedModelHelper.xpc */,
 				66D1FCBB92F1471583166EA2 /* StashedBankHelper.xpc */,
 				558526A510C7885D8F3BEF9B /* StashedTests.xctest */,
@@ -410,6 +454,7 @@
 			buildRules = ();
 			dependencies = (
 				45757ED9B7FFADA182AFDBE2 /* Build extension */,
+				515D117C364C697D04677DC3 /* Build widget */,
 				DB9E14322D0484F49BBD41C9 /* Build model helper */,
 				BCE5E8C9CE24AA366ECA3FD4 /* Build bank helper */,
 			);
@@ -451,6 +496,27 @@
 			);
 			productName = SafariWebExtension;
 			productReference = F10227AB36D62220F3D7DDB7 /* SafariWebExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		FF83FB8320EB605496219D16 /* StashedWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E66A459804A4CF901042A962 /* StashedWidget configurations */;
+			buildPhases = (
+				7A606EA64B5CCE172292F18B /* StashedWidget Sources */,
+				4584B09476A4589E869CA45E /* StashedWidget Frameworks */,
+				F8039C1A5146E26CD43E6FD4 /* StashedWidget Resources */,
+			);
+			buildRules = ();
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				B5C01140D26B904E9F561535 /* Extensions/StashedWidget */,
+			);
+			name = StashedWidget;
+			packageProductDependencies = (
+			);
+			productName = StashedWidget;
+			productReference = 6D405EE24AA3A78BE6718D2C /* StashedWidget.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
 		FAE05D820FD307949FC7A09D /* StashedTests */ = {
@@ -577,6 +643,7 @@
 			targets = (
 				73EAA90F2C4A9458684EC46F /* Stashed */,
 				D570001111F2459D7D9B40B4 /* SafariWebExtension */,
+				FF83FB8320EB605496219D16 /* StashedWidget */,
 				D0FC296B270B07258BD68F86 /* ModelHelper */,
 				0FE82291E132E70AB6CA3540 /* BankHelper */,
 				FAE05D820FD307949FC7A09D /* StashedTests */,
@@ -594,6 +661,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		01B69FF8A90388DA1D7E1334 /* SafariWebExtension Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F8039C1A5146E26CD43E6FD4 /* StashedWidget Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -646,6 +720,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		7A606EA64B5CCE172292F18B /* StashedWidget Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		9ED9AD490FA8FA0D0FD27183 /* StashedTests Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -680,6 +761,11 @@
 			isa = PBXTargetDependency;
 			target = D570001111F2459D7D9B40B4 /* SafariWebExtension */;
 			targetProxy = 531245B9DAD090BBED2B8A30 /* Extension proxy */;
+		};
+		515D117C364C697D04677DC3 /* Build widget */ = {
+			isa = PBXTargetDependency;
+			target = FF83FB8320EB605496219D16 /* StashedWidget */;
+			targetProxy = 353A7332F958B3D0DDFF4CFF /* Widget proxy */;
 		};
 		FEA61F7D57FAB71AE821F808 /* Build UI-tested app */ = {
 			isa = PBXTargetDependency;
@@ -789,6 +875,20 @@
 			};
 			name = Debug;
 		};
+		D593ADEDBE6737B1D7DFDD4C /* StashedWidget Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = "Config/StashedWidget.entitlements";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Extensions/StashedWidget/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.stashed.personal.StashedWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
 		50994B714F01404D765E8076 /* SafariWebExtension Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -798,6 +898,20 @@
 				INFOPLIST_FILE = "Extensions/SafariWebExtension/Info.plist";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks";
 				PRODUCT_BUNDLE_IDENTIFIER = com.stashed.personal.SafariWebExtension;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+		314C4C2B83184D41C5BDAC4B /* StashedWidget Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = "Config/StashedWidget.entitlements";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Extensions/StashedWidget/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.stashed.personal.StashedWidget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 			};
@@ -930,6 +1044,15 @@
 			buildConfigurations = (
 				BE8AC0772F1395CBC785A978 /* SafariWebExtension Debug */,
 				50994B714F01404D765E8076 /* SafariWebExtension Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E66A459804A4CF901042A962 /* StashedWidget configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D593ADEDBE6737B1D7DFDD4C /* StashedWidget Debug */,
+				314C4C2B83184D41C5BDAC4B /* StashedWidget Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

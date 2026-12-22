@@ -12,9 +12,15 @@ private final class TestKeys: BankKeys {
     let denyRead = Mutex<Int?>(nil)
     let replaceOnAccess = Mutex<URL?>(nil)
     let prompts = Mutex(0)
-    func get(_ profile: UUID, manualSync: Bool = false) throws -> SymmetricKey? {
-        if manualSync { prompts.withLock { $0 += 1 } }
+    let cancelPrompt = Mutex(false)
+    let denySilent = Mutex(false)
+    func get(_ profile: UUID, allowInteraction: Bool = false) throws -> SymmetricKey? {
         let read = reads.withLock { $0 += 1; return $0 }
+        if allowInteraction {
+            prompts.withLock { $0 += 1 }
+            if cancelPrompt.withLock({ $0 }) { throw BankFailure("KEYCHAIN_CANCELLED") }
+        }
+        if !allowInteraction && denySilent.withLock({ $0 }) { throw BankFailure("KEYCHAIN_DENIED") }
         if denyRead.withLock({ $0 == read }) { throw BankFailure("KEYCHAIN_INTERACTION") }
         if let url = replaceOnAccess.withLock({ url in defer { url = nil }; return url }) {
             try Data(contentsOf: url).write(to: url, options: .atomic)
@@ -34,9 +40,13 @@ private final class TestKeys: BankKeys {
 
 private final class TestSender: BankSender {
     let failNext = Mutex(false)
+    let waiting = Mutex(false)
+    let handedOff = Mutex(false)
+    let requests = Mutex(0)
     let beforeReply = Mutex<(@Sendable () -> Void)?>(nil)
 
     func send(_ request: URLRequest) async throws -> (Data, Int) {
+        requests.withLock { $0 += 1 }
         if failNext.withLock({ flag in defer { flag = false }; return flag }) { throw URLError(.timedOut) }
         let callback = beforeReply.withLock { callback in defer { callback = nil }; return callback }
         callback?()
@@ -48,7 +58,16 @@ private final class TestSender: BankSender {
              "accounts":[{"account_id":"a","name":"Card","type":"credit","balances":{"current":0}}]}
             """#
         case BankEndpoint.status.rawValue:
-            json = #"{"item":{"item_id":"one"}}"#
+            json = handedOff.withLock({ value in defer { value = false }; return value })
+                ? #"{"item":{"item_id":"one","billed_products":["investments","liabilities"],"available_products":[]}}"#
+                : #"{"item":{"item_id":"one","billed_products":["investments"],"available_products":["liabilities"]}}"#
+        case BankEndpoint.create.rawValue:
+            json = #"{"hosted_link_url":"https://secure.plaid.com/hl/test","link_token":"fake"}"#
+        case BankEndpoint.poll.rawValue:
+            let finished = !waiting.withLock { $0 }
+            handedOff.withLock { $0 = finished }
+            json = !finished ? #"{"link_sessions":[]}"# :
+                #"{"link_sessions":[{"finished_at":"now","events":[{"event_name":"HANDOFF"}]}]}"#
         case BankEndpoint.sync.rawValue:
             json = #"{"added":[],"modified":[],"removed":[],"has_more":false,"next_cursor":"next"}"#
         case BankEndpoint.remove.rawValue:
@@ -88,7 +107,8 @@ private func expectFailure(_ code: String, _ work: () throws -> Void) throws {
                    id: UUID? = nil, environment: String = "production", reads: Int, error: String? = nil,
                    line: UInt = #line) async throws {
             let request = BankRequest(action: action, environment: environment, profile: id ?? profile,
-                                      handle: handle ?? first, cursor: nil, clientID: nil, secret: nil)
+                                      handle: handle ?? first, cursor: nil, clientID: nil, secret: nil,
+                                      interaction: [.upgrade, .confirmUpgrade].contains(action) ? "trialDetails" : nil)
             let before = keys.reads.withLock { $0 }
             let data = await session.exchange(try JSONEncoder().encode(request))
             let result = try JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -115,6 +135,68 @@ private func expectFailure(_ code: String, _ work: () throws -> Void) throws {
         try await check(manual, handle: second, reads: 0)
         precondition(keys.prompts.withLock { $0 } == 1)
         manual.close()
+        // Existing links may need one fresh Keychain authorization to start
+        // an update, even when this session already has a sync read key.
+        let details = session()
+        try await check(details, reads: 1)
+        let file = folder.appendingPathComponent(profile.uuidString + ".sealed")
+        let original = try Data(contentsOf: file)
+        let beforeCancel = sender.requests.withLock { $0 }
+        keys.denySilent.withLock { $0 = true }
+        keys.cancelPrompt.withLock { $0 = true }
+        try await check(details, .upgrade, reads: 1, error: "KEYCHAIN_CANCELLED")
+        let unchanged = try Data(contentsOf: file)
+        precondition(original == unchanged && keys.prompts.withLock { $0 } == 2)
+        precondition(sender.requests.withLock { $0 } == beforeCancel)
+        keys.cancelPrompt.withLock { $0 = false }
+        try await check(details, reads: 1, error: "KEYCHAIN_DENIED")
+        try await check(details, .upgrade, reads: 1)
+        sender.waiting.withLock { $0 = true }
+        try await check(details, .confirmUpgrade, reads: 0)
+        try await check(details, .sync, handle: second, reads: 0)
+        sender.waiting.withLock { $0 = false }
+        try await check(details, .confirmUpgrade, reads: 0)
+        try await check(details, .status, reads: 0)
+        try await check(details, .accounts, reads: 0)
+        precondition(keys.prompts.withLock { $0 } == 3)
+        keys.denySilent.withLock { $0 = false }
+        let saved = try makeVault(profile).load()
+        precondition(saved?.detailLinks == [first] && saved?.upgrades?[first] == nil && saved?.links.count == 2)
+
+        // The grant cannot authorize another link, a reopened session, or a
+        // replaced vault. Confirmation must stay noninteractive in all cases.
+        try await check(details, .upgrade, reads: 1)
+        keys.denyRead.withLock { $0 = keys.reads.withLock { $0 + 1 } }
+        try await check(details, .confirmUpgrade, handle: second, reads: 1, error: "KEYCHAIN_INTERACTION")
+        try await check(details, .upgrade, reads: 1)
+        details.close()
+        try await check(details, .confirmUpgrade, reads: 0, error: "BAD_REQUEST")
+        let reopened = session()
+        keys.denyRead.withLock { $0 = keys.reads.withLock { $0 + 1 } }
+        try await check(reopened, .confirmUpgrade, reads: 1, error: "KEYCHAIN_INTERACTION")
+        try await check(reopened, .upgrade, reads: 1)
+        try Data(contentsOf: file).write(to: file, options: .atomic)
+        keys.denyRead.withLock { $0 = keys.reads.withLock { $0 + 1 } }
+        try await check(reopened, .confirmUpgrade, reads: 1, error: "KEYCHAIN_INTERACTION")
+        precondition(keys.prompts.withLock { $0 } == 6)
+        try await check(reopened, .upgrade, reads: 1)
+        keys.denySilent.withLock { $0 = true }
+        try await check(reopened, .confirmUpgrade, id: other, reads: 1, error: "KEYCHAIN_DENIED")
+        keys.denySilent.withLock { $0 = false }
+        // Do not overwrite a different vault generation if it changes while
+        // Plaid creates the hosted Link.
+        sender.beforeReply.withLock { $0 = {
+            do { try original.write(to: file, options: .atomic) }
+            catch { preconditionFailure("Unable to simulate replacement") }
+        } }
+        try await check(reopened, .upgrade, reads: 1, error: "VAULT")
+        let replaced = try Data(contentsOf: file)
+        precondition(replaced == original)
+        reopened.close()
+        let afterUpdates = keys.prompts.withLock { $0 }
+        precondition(afterUpdates == 8)
+        try makeVault(profile).save(state)
+
         let active = session()
         try await check(active, .accounts, reads: 1)
         try await check(active, reads: 0)
@@ -164,7 +246,7 @@ private func expectFailure(_ code: String, _ work: () throws -> Void) throws {
         keys.denyRead.withLock { $0 = keys.reads.withLock { $0 + 1 } }
         try await check(unlocked, reads: 1, error: "KEYCHAIN_INTERACTION")
         try await check(unlocked, reads: 1)
-        precondition(keys.prompts.withLock { $0 } == 1)
+        precondition(keys.prompts.withLock { $0 } == afterUpdates)
     }
 
     static func main() async throws {
@@ -177,7 +259,7 @@ private func expectFailure(_ code: String, _ work: () throws -> Void) throws {
             precondition((request[kSecUseAuthenticationContext] as? LAContext)?.interactionNotAllowed == true)
             return errSecInteractionNotAllowed
         }
-        _ = try BankKeychain.perform([:], manualSync: true) { dictionary in
+        _ = try BankKeychain.perform([:], allowInteraction: true) { dictionary in
             var current = DarwinBoolean(false)
             precondition(SecKeychainGetUserInteractionAllowed(&current) == errSecSuccess && current.boolValue == initial.boolValue)
             precondition((dictionary as NSDictionary)[kSecUseAuthenticationContext] == nil)

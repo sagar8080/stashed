@@ -10,7 +10,7 @@ struct PurchaseWorkspace: View {
     var body: some View {
         let amount = parsedMoney(state.purchaseAmount, currency: state.currency) ?? 0
         let cards = planningCards(state)
-        let ranked = PurchaseOptimizer.rankedCards(amount: amount, category: state.purchaseCategory, cards: cards.map(\.rule), fractionDigits: currencyDigits(state.currency))
+        let ranked = state.rankPurchase(amount, category: state.purchaseCategory, cards: cards)
         let mine = state.preferences.budgets.filter { $0.isInCurrency(state.currency) }
         let limit = mine.first { SpendingCategory.key($0.category) == SpendingCategory.key(state.purchaseCategory) }
             ?? mine.first { CategoryCatalog.covers($0.category, category: state.purchaseCategory, placements: state.overlay.categoryGroups) }
@@ -77,7 +77,7 @@ struct PurchaseWorkspace: View {
                         HStack(spacing: Space.x4) {
                             VStack(alignment: .leading, spacing: Space.x1) {
                                 Text(result.card.name).fontWeight(.semibold)
-                                Text(result.card.rate(for: state.purchaseCategory).formatted(.percent) + " cashback")
+                                Text((result.reward / amount).formatted(.percent.precision(.fractionLength(2))) + " cashback")
                                     .font(.role(.caption)).foregroundStyle(Color.textSecondary)
                             }.frame(minWidth: 105, idealWidth: 155, maxWidth: 205, alignment: .leading)
                             GeometryReader { g in
@@ -95,7 +95,7 @@ struct PurchaseWorkspace: View {
                         .accessibilityValue(money(result.reward, state.currency, cents: true))
                         .accessibilityIdentifier("shop-reward-" + result.id)
                 }
-                Text("Based on the base and category rates recorded for your cards.").font(.role(.caption)).foregroundStyle(Color.textSecondary)
+                Text("Uses posted purchases this month and recorded promotions. Unlinked cards assume no prior purchases. Refunds do not restore the bonus limit.").font(.role(.caption)).foregroundStyle(Color.textSecondary)
             } else {
                 Text("Enter the purchase amount to compare cashback across your cards.").foregroundStyle(Color.textSecondary)
             }
@@ -109,8 +109,7 @@ private struct PurchaseTerms: View {
     let state: AppState, card: CardPreference, amount: Decimal, category: String
     @Environment(\.dismiss) private var dismiss
     var body: some View {
-        let result = PurchaseOptimizer.rankedCards(amount: amount, category: category, cards: [card.rule],
-                                                   fractionDigits: currencyDigits(state.currency)).first
+        let result = state.rankPurchase(amount, category: category, cards: [card]).first
         VStack(alignment: .leading, spacing: Space.x4) {
             HStack {
                 Text(card.name).font(PlanningType.title)
@@ -120,13 +119,29 @@ private struct PurchaseTerms: View {
             PlanningRule()
             PlanningDatum(label: "Purchase amount", value: planningAmount(amount, state.currency))
             PlanningDatum(label: "Category", value: category)
-            PlanningDatum(label: SpendingCategory.key(card.category) == SpendingCategory.key(category) ? "Category rate" : "Base rate",
-                          value: card.rule.rate(for: category).formatted(.percent))
+            PlanningDatum(label: "Effective cashback", value: amount > 0 ? ((result?.reward ?? 0) / amount).formatted(.percent.precision(.fractionLength(2))) : "—")
             if let result { PlanningDatum(label: "Estimated cashback", value: money(result.reward, state.currency, cents: true)) }
             PlanningRule()
             PlanningDatum(label: "Annual fee", value: planningAmount(card.annualFee, state.currency))
             Text("The estimate applies the recorded cashback rate to this purchase and excludes the annual fee.")
                 .font(.role(.caption)).foregroundStyle(Color.textSecondary)
         }.padding(Space.x6).frame(width: 360).background(PS.panel)
+    }
+}
+
+extension AppState {
+    func rankPurchase(_ amount: Decimal, category: String, cards: [CardPreference]) -> [PurchaseReward] {
+        let end = throughToday
+        let start = Calendar.current.dateInterval(of: .month, for: end)?.start ?? end
+        var used = [String:Decimal]()
+        if cards.contains(where: { $0.terms?.monthlySpendCap != nil }) {
+            let rows = analytics.recordedExpenses(from: start, through: end)
+            for card in cards {
+                guard let id = card.accountID else { continue }
+                used[card.rule.id] = card.rule.bonusSpend(rows, accountID: id, asOf: end)
+            }
+        }
+        return PurchaseOptimizer.rankedCards(amount: amount, category: category, cards: cards.map(\.rule),
+                                             fractionDigits: currencyDigits(currency), date: end, used: used)
     }
 }

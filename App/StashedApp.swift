@@ -63,7 +63,12 @@ struct StashedApp: App {
                     await state.start()
                     await state.synchronize(automatic: true)
                 }
-                .onOpenURL { url in state.openPurchase(url) }
+                .onOpenURL { url in
+                    if let screen = QuickDestination(url: url) { QuickNavigation.shared.pending = screen }
+                    else { state.openPurchase(url) }
+                }
+                .onChange(of: QuickNavigation.shared.pending, initial: true) { QuickNavigation.shared.deliver(to: state) }
+                .onChange(of: state.isReady && !state.workspaceHidden && !state.isLocked) { QuickNavigation.shared.deliver(to: state) }
                 .onDisappear { state.lock() }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                     Task { await state.synchronize(automatic: true) }
@@ -100,7 +105,11 @@ struct StashedApp: App {
             }
             CommandMenu("Navigate") {
                 ForEach(Destination.primary) { destination in
-                    Button(destination.navigationTitle) { openWindow(id: "workspace"); state.destination = destination }
+                    Button(destination.navigationTitle) {
+                        openWindow(id: "workspace")
+                        if destination == .overview { state.overviewMonthly = false }
+                        state.destination = destination
+                    }
                 }
                 Divider()
                 ForEach(Array(Area.allCases.enumerated()), id: \.element) { index, area in

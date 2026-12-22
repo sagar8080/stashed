@@ -26,11 +26,11 @@ public enum PaymentNotifications {
     private static let dayPrefix = "payment-day-v1-"
 
     /// `excluding` holds the IDs of recurring charges the person said aren't recurring.
-    public static func refresh(_ snapshot: LedgerSnapshot, now: Date, excluding: Set<String> = []) async throws {
+    public static func refresh(_ snapshot: LedgerSnapshot, now: Date, excluding: Set<String> = [], bufferDates: [Date] = []) async throws {
         let dates = Set(snapshot.accounts.map { $0.currency.uppercased() }).flatMap { currency in
             LedgerAnalytics(snapshot: snapshot, currency: currency).recurring(asOf: now).filter { !excluding.contains($0.id) }.map(\.nextDate)
         }
-        let requests = reminders(on: dates, now: now)
+        let requests = reminders(on: dates, now: now, bufferDates: bufferDates)
         try await changes.submit {
             let center = UNUserNotificationCenter.current()
             let pending = await center.pendingNotificationRequests()
@@ -71,8 +71,10 @@ public enum PaymentNotifications {
 
     /// One generic reminder per due day. Its visible content, metadata and identifier
     /// contain no merchant, account, balance, or transaction details.
-    static func reminders(on dates: [Date], now: Date, calendar: Calendar = .current) -> [UNNotificationRequest] {
-        let days = Set(dates.map { calendar.startOfDay(for: $0) }).sorted()
+    static func reminders(on dates: [Date], now: Date, calendar: Calendar = .current, bufferDates: [Date] = []) -> [UNNotificationRequest] {
+        let payments = Set(dates.map { calendar.startOfDay(for: $0) })
+        let buffers = Set(bufferDates.compactMap { calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: $0)) })
+        let days = payments.union(buffers).sorted()
         let requests = days.compactMap { day -> UNNotificationRequest? in
             var date = calendar.dateComponents([.year, .month, .day], from: day)
             date.hour = 9
@@ -81,6 +83,11 @@ public enum PaymentNotifications {
             let content = UNMutableNotificationContent()
             content.title = "Upcoming payment"
             content.body = "Open Stashed to review your payment reminders."
+            if let fireDay = calendar.date(from: date), buffers.contains(calendar.startOfDay(for: fireDay)) {
+                content.title = "Upcoming forecast"
+                content.body = payments.contains(calendar.startOfDay(for: fireDay)) ?
+                    "Open Stashed to review your forecast and payments." : "Open Stashed to review your forecast."
+            }
             let id = dayPrefix + "\(year)-\(month)-\(day)"
             return UNNotificationRequest(identifier: id, content: content,
                 trigger: UNCalendarNotificationTrigger(dateMatching: date, repeats: false))

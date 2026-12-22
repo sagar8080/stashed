@@ -10,23 +10,11 @@ public struct MissedRewardsRule: FinancialInsightRule {
               let start = context.analytics.calendar.dateInterval(of: .month, for: context.asOf)?.start else { return [] }
         let cards = context.availableCards
         let digits = context.fractionDigits
-        var difference: Decimal = 0
-        var evidence: [LedgerTransaction] = []
-        let rows = context.postedTransactions(since: start)
-        for (accountID, used) in context.cards {
-            for recorded in used.recordedRewards(on: rows, accountID: accountID, fractionDigits: digits) {
-                let row = recorded.transaction
-                guard let best = PurchaseOptimizer.rankedCards(amount: abs(row.amount), category: row.category, cards: cards, fractionDigits: digits).first else { continue }
-                let delta = (row.amount < 0 ? best.reward : -best.reward) - recorded.reward
-                if delta != 0 {
-                    difference += delta
-                    evidence.append(row)
-                }
-            }
-        }
+        let (difference, evidence) = PurchaseOptimizer.comparison(rows: context.postedTransactions(since: start),
+            linked: context.cards, cards: cards, from: start, through: context.asOf, calendar: context.analytics.calendar, digits: digits)
         guard difference > 0 else { return [] }
         return [FinancialInsight(id: id, title: "Compare card rewards",
-                                 detail: "Using the highest eligible cashback rate for each purchase in \(context.asOf.formatted(.dateTime.month(.wide))) could have earned \(context.money(difference)) more, based on your card rules.", evidence: evidence)]
+                                 detail: "Choosing the highest estimated cashback for each purchase in \(context.asOf.formatted(.dateTime.month(.wide))) could have earned \(context.money(difference)) more, based on your card rules.", evidence: evidence)]
     }
 }
 

@@ -29,6 +29,8 @@ extension PulseContent {
     }
     func dayTile(_ day: Int, _ amount: Decimal, peak: Decimal, month: Int, big: Bool) -> some View {
         let ratio = peak > 0 ? amountValue(amount/peak) : 0
+        let unusual = Calendar.current.date(byAdding: .day, value: day - 1, to: (month == 0 ? report.prior : report.now).id)
+            .map { (big && session.rent ? report.signals.unusualWithHousing : report.signals.unusual).contains($0) } ?? false
         return Button {
             session.month = month
             session.day = day
@@ -36,9 +38,12 @@ extension PulseContent {
         } label: {
             Text("\(day)").font(PS.small).frame(maxWidth: .infinity).frame(height: big ? 40 : 27)
                 .foregroundStyle(ratio > 0.58 ? PS.panel : PS.ink)
-                .background(amount > 0 ? PS.iris.opacity(0.15+ratio*0.85) : PS.soft, in: RoundedRectangle(cornerRadius: 8))
+                .background(amount > 0 ? PS.accent.opacity(0.15+ratio*0.85) : PS.soft, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(alignment: .topTrailing) {
+                    if unusual { Circle().fill(PS.peach).frame(width: 7, height: 7) }
+                }
                 .overlay(RoundedRectangle(cornerRadius: 9).stroke(PS.accent,lineWidth: big && session.day == day ? 2 : 0).padding(-Space.half))
-        }.buttonStyle(.pressable).help(value(amount)).accessibilityLabel("Day \(day), "+value(amount))
+        }.buttonStyle(.pressable).help(value(amount) + (unusual ? " / Unusually high purchases for this filter over the last 90 days" : "")).accessibilityLabel("Day \(day), "+value(amount))
     }
     var heatStrip: some View {
         let sets = [amounts(report.prior),amounts(report.now)]
@@ -66,7 +71,7 @@ extension PulseContent {
     func intensity(_ peak: Decimal) -> some View {
         HStack {
             Text(value(0))
-            ForEach(1...7,id:\.self) { i in RoundedRectangle(cornerRadius: 3).fill(PS.iris.opacity(Double(i)/7)).frame(width: 15,height: 12) }
+            ForEach(1...7,id:\.self) { i in RoundedRectangle(cornerRadius: 3).fill(PS.accent.opacity(Double(i)/7)).frame(width: 15,height: 12) }
             Text(value(peak))
         }.font(PS.small).foregroundStyle(PS.secondary)
     }

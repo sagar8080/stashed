@@ -2,6 +2,29 @@ import XCTest
 
 final class OverviewUITests: XCTestCase {
     @MainActor
+    func testOverviewIsPinnedAndReopensAllTime() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-personalWorkspace", "NO", "-ApplePersistenceIgnoreState", "YES",
+                               "-menuBarEnabled", "NO", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        defer { app.terminate() }
+        let window = app.windows.firstMatch
+        let overview = window.buttons["pulse-overview"].firstMatch
+        XCTAssertTrue(overview.waitForExistence(timeout: 12))
+        XCTAssertTrue(overview.isHittable)
+        overview.click()
+        let monthly = window.radioButtons["Monthly"].firstMatch
+        XCTAssertTrue(monthly.waitForExistence(timeout: 8))
+        monthly.click()
+        let month = window.descendants(matching: .any)["overview-month"].firstMatch
+        XCTAssertTrue(month.waitForExistence(timeout: 5))
+        overview.click()
+        XCTAssertTrue(month.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(window.radioButtons["All Time"].firstMatch.exists)
+    }
+
+    @MainActor
     func testCompatibleReaderKeepsOverviewAvailable() {
         continueAfterFailure = false
         let app = XCUIApplication()

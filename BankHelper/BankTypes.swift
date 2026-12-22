@@ -3,7 +3,7 @@ import Foundation
 /// Capability-limited IPC. Neither an endpoint, a product nor an arbitrary
 /// Plaid payload can be supplied by the UI.
 struct BankRequest: Codable, Sendable, CustomStringConvertible, CustomReflectable {
-    enum Action: String, Codable, Sendable { case start, finish, accounts, sync, status, trialRefresh, remove, rotate, forget }
+    enum Action: String, Codable, Sendable { case start, upgrade, confirmUpgrade, wealth, finish, accounts, sync, status, trialRefresh, remove, rotate, forget }
     let action: Action
     let environment: String
     let profile: UUID
@@ -23,7 +23,13 @@ struct BankRequest: Codable, Sendable, CustomStringConvertible, CustomReflectabl
               object.values.allSatisfy({ $0 is String }),
               let request = try? JSONDecoder().decode(Self.self, from: data),
               ["sandbox", "production"].contains(request.environment) else { throw BankFailure("BAD_REQUEST") }
-        if request.action == .trialRefresh {
+        if request.interaction == "trialDetails" {
+            guard [.start, .upgrade, .confirmUpgrade].contains(request.action), request.environment == "production" else { throw BankFailure("BAD_REQUEST") }
+        } else if request.action == .upgrade || request.action == .confirmUpgrade {
+            throw BankFailure("BAD_REQUEST")
+        } else if request.action == .wealth {
+            guard request.interaction == "silent", request.environment == "production" else { throw BankFailure("BAD_REQUEST") }
+        } else if request.action == .trialRefresh {
             guard request.environment == "production", request.interaction == "confirmedFreeTrial" else { throw BankFailure("BAD_REQUEST") }
         } else if request.interaction == "manualSync" {
             guard request.environment == "production", request.action == .status else { throw BankFailure("BAD_REQUEST") }

@@ -1,5 +1,6 @@
 import FinanceCore
 import FinanceIntelligence
+import FinanceIntegrations
 import Foundation
 @testable import Stashed
 
@@ -112,7 +113,35 @@ import Foundation
     try check(state.prepareExplanations(for: [cafe, purchase])?.prepared.request.items.isEmpty == true, "A merchant would be asked about twice")
     state.testChargeExplainer = nil
 
+    let position = try Position(id: "fund", accountID: "sample-position", symbol: "Fixture", currency: "USD",
+                                units: 2, price: 15, basis: 20, date: now).unwrapped("Invalid holding")
+    try check(state.updateRecords {
+        $0.positions = [position]
+        $0.taxTags[purchase.ledgerKey.rowKey] = "Education"
+        $0.scenarios["USD"] = RetirementScenario()
+    }, "Planning information was not saved")
+    let legacy = try JSONDecoder().decode(PlanningRecords.self, from: Data(#"{"cushion":7}"#.utf8))
+    try check(legacy.cushion == 7 && legacy.positions.isEmpty && legacy.scenarios.isEmpty, "Planning migration failed")
+    try check(QuickDestination(url: URL(string: "stashed://open/ask")!) == .ask &&
+              QuickDestination(url: URL(string: "stashed://open/ask?question=private")!) == nil, "Unexpected widget route")
+    let question = try PlanningQuestion(question: "What is my cash runway?").unwrapped("Runway question missing")
+    let answer = try question.answer(query: PulseQuery(state), analytics: state.analytics)
+    try check(answer.contains("90 days") && !answer.contains(checking.name), "Runway calculation lost its scope")
+    try check(PlanningQuestion(question: "How much do I owe on cards and loans in June?") == nil, "Ignored date qualifier")
+    let scenario = try PlanningQuestion(question: "How long would my cash last if I cut my spending by 15%?").unwrapped("Missing cash scenario")
+    try check(scenario.reduction == 15 && scenario.topic == .runway, "Changed the requested reduction")
+    try check(PlanningQuestion(question: "How long will my cash last if I cut spending by 150%?") == nil, "Accepted an impossible scenario")
+    try check(PlanningQuestion(question: "What are my realized gains in June?") == nil, "Ignored sales scope")
+    let exportSummary = ReviewSummary(year: 2026, currency: "USD", groups: ["Health"], rows: [food], tags: [food.ledgerKey.rowKey:"Health"])
+    let csv = String(decoding:exportSummary.data,as:UTF8.self)
+    try check(csv.contains("Health,63,0,63") && !csv.contains(food.merchant) && !csv.contains(food.id), "Review totals or privacy failed")
     // What the person entered survives a lock, and nothing of it stays in memory while locked.
+    let prices = try MarketHistory.csv(Data("date,symbol,currency,close\n2024-01-02,ABC,USD,9.50".utf8),currency:"USD")
+    try check(state.updateRecords {
+        $0.markets["fictional"] = prices
+        $0.saleBasis["sale"] = 10
+        $0.incompleteDetails.insert("fictional")
+    }, "Could not persist price history")
     let saved = state.records
     state.insightRequest = "private-finding"
     state.budgetRequest = UUID()
@@ -155,15 +184,105 @@ import Foundation
         row("foreign", day(12, 2), -80, currency: "EUR")
     ])
     let analytics = LedgerAnalytics(snapshot: ledger, currency: "USD", calendar: calendar)
-    let periods = PulseReport.periods(analytics, end: end)
+    let periods = PulseReport.periods(analytics, end: end, length: 6)
     try check(periods.count == 6 && periods.allSatisfy { $0.days == 16 }, "Pulse did not compare equal windows")
     try check(periods[2].value(1) == nil && periods[3].value(1) == nil, "Missing or transfer-only activity became zero")
     try check(periods[5].value(2) == (Decimal(48766) / 100) && periods[4].value(1) == -(Decimal(417) / 100), "Pulse included unrelated activity or lost a refund")
     try check(PulseReport.rolling(periods, index: 5, metric: 1) == nil,
               "A transfer-only month counted as zero spending in a comparison")
-    let matched = [periods[4], periods[5], periods[5]]
+    try check(PulseReport.rolling([periods[4], periods[5], periods[5]], index: 2, metric: 1) == nil,
+              "Sparse months with just a few transactions were treated as complete")
+    let feed = StatementInterval(accountID:"USD",firstDay:day(11,1),lastDay:end)
+    let covered = PulseReport.periods(analytics,end:end,evidence:analytics.spendingHistory(through:end,feeds:[feed]), length: 6)
+    let matched = [covered[4], covered[5], covered[5]]
     try check(PulseReport.rolling(matched, index: 2, metric: 1) == Decimal(2051) / 100 / 3,
               "A net refund was dropped from the rolling average")
+    // Independent calendar-year oracle. Include a posting at the last instant of the
+    // last day (February, DST changes and year rollover) plus a same-size non-income credit.
+    var annualRows = [LedgerTransaction]()
+    var expectedYear = Decimal.zero
+    for m in 1...12 {
+        let next = calendar.dateInterval(of: .month, for: day(m, 1))!.end
+        let amount = Decimal(10000 + m) / 100
+        annualRows.append(row("mid-\(m)", day(m, 15), amount, "Paycheck"))
+        annualRows.append(row("end-\(m)", next.previousLedgerInstant, amount, m.isMultiple(of: 2) ? "Wages" : "Paychecks"))
+        var transfer = row("other-\(m)", day(m, 20), amount, "Savings transfer")
+        transfer.merchant = "Move to savings"
+        annualRows.append(transfer)
+        annualRows.append(row("pending-\(m)", day(m, 23), amount, "Paycheck", pending: true))
+        expectedYear += 2 * amount
+    }
+    let annual = LedgerSnapshot(accounts: accounts, transactions: annualRows)
+    let annualJournal = EconomicLedger(snapshot: annual, calendar: calendar)
+    let yearEnd = calendar.dateInterval(of: .year, for: end)!.end.previousLedgerInstant
+    let annualAnalytics = LedgerAnalytics(journal: annualJournal, currency: "USD", calendar: calendar)
+    let yearBars = PulseReport.periods(annualAnalytics, end: yearEnd, calendarMonths: true)
+    try check(yearBars.count == 12 && yearBars.allSatisfy { $0.entries(0).count == 2 },
+              "The 12-month income chart missed a paycheck")
+    var total = Decimal.zero
+    for last in [day(6, 30), day(12, 31)] {
+        let cutoff = calendar.dateInterval(of: .day, for: last)!.end.previousLedgerInstant
+        let report = OverviewReport(snapshot: annualJournal.presented.snapshot, currency: "USD", ending: cutoff,
+                                    calendar: calendar, journal: annualJournal)
+        for period in report.months {
+            let m = calendar.component(.month, from: period.date)
+            let flow = report.cashFlows[period.date]
+            try check(flow?.netIncome == yearBars[m - 1].value(0) && flow?.netIncome == 2 * Decimal(10000 + m) / 100 &&
+                      flow?.transactions.filter(CashFlowFilter.income.includes).count == 2,
+                      "Monthly Overview lost or duplicated a paycheck in month \(m)")
+            total += flow?.netIncome ?? 0
+        }
+    }
+    try check(total == expectedYear && annualJournal.report(.init(currency: "USD", through: yearEnd, calendar: calendar)).flow.netIncome == total,
+              "Yearly income did not equal the sum of the twelve calendar months")
+    try check(PersonalLedgerVerification.verifyIncome(annual, edits: .init(), year: 2026, today: yearEnd, calendar: calendar) == "passed-income",
+              "The year verifier failed on properly classified wages")
+
+    var uncertain = row("uncertain", day(8, 15), 200, "Uncategorized")
+    uncertain.merchant = "Fixture Direct Deposit"
+    let salaries = LedgerSnapshot(accounts: accounts, transactions: [
+        uncertain,
+        row("sep", day(9, 30), 400, "Paycheck"),
+        row("early", day(10, 15), 200, "Paycheck"), row("late", day(10, 30), 201, "Paycheck"),
+        row("adjustment", day(10, 31), -2, "Paycheck"), row("interest", day(10, 31), Decimal(7) / 100, "Interest"),
+        row("refund", day(10, 20), 30), row("transfer", day(10, 24), 201, "Transfer"),
+        row("unposted", day(10, 29), 400, "Paycheck", pending: true),
+        row("foreign", day(10, 30), 201, "Paycheck", currency: "EUR"),
+        row("nov", day(11, 30), 401, "Salary"),
+        row("dec", day(12, 15), 200, "Paycheck"), row("future", day(12, 30), 201, "Paycheck")
+    ])
+    let journal = EconomicLedger(snapshot: salaries, calendar: calendar)
+    let visible = journal.presented.snapshot
+    let income = LedgerAnalytics(snapshot: visible, currency: "USD", calendar: calendar)
+    let salaryHistory = income.spendingHistory(through: end, feeds: [
+        StatementInterval(accountID: "USD", firstDay: day(9, 1), lastDay: end)
+    ])
+    let months = PulseReport.periods(income, end: end, evidence: salaryHistory, calendarMonths: true, length: 6)
+    let october = months[3]
+    let expected = Decimal(39907) / 100
+    let overview = OverviewReport(snapshot: visible, currency: "USD", ending: end, calendar: calendar, journal: journal)
+    try check(october.days == 31 && october.value(0) == expected && overview.cashFlows[october.id]?.netIncome == expected,
+              "Monthly income lost a late paycheck, adjustment or interest")
+    let review = overview.incomeDetails[months[1].id]
+    try check(review?.lines.first(where: { $0.id == .possiblePay })?.rows.map(\.id) == ["uncertain"] &&
+              review?.deposits == 0 && months[1].value(0) == nil,
+              "An ambiguous deposit should be inspectable without being counted as pay")
+    let breakdown = overview.incomeDetails[october.id]
+    try check(breakdown?.deposits == 3 &&
+              breakdown?.lines.filter(\.id.included).reduce(Decimal.zero) { $0 + $1.amount } == expected &&
+              breakdown?.lines.first(where: { $0.id == .pay })?.rows.count == 2 &&
+              breakdown?.lines.first(where: { $0.id == .transfers })?.amount == 201 &&
+              breakdown?.lines.first(where: { $0.id == .refunds })?.amount == 30,
+              "Income details mixed deposits with excluded credits")
+    try check(Set(october.entries(0).map(\.id)) == ["early", "late", "adjustment", "interest"] &&
+              october.entries(0).reduce(Decimal.zero) { $0 + $1.amount } == expected &&
+              october.entries(1).map(\.id) == ["refund"] && october.entries(2).count == 5,
+              "The selected period's evidence did not reconcile")
+    try check(PulseReport.periods(income, end: end, length: 6)[3].value(0) == 200 && months[5].value(0) == 200,
+              "Same-day comparisons or the current month included later postings")
+    try check(PulseReport.rolling(months, index: 4, metric: 0, calendarMonths: true) == (801 + expected) / 3 &&
+              PulseReport.rolling(months, index: 5, metric: 0, calendarMonths: true) == nil,
+              "A calendar average skipped a complete month or included a partial one")
     for rate in [-3, 0, 5, 8] {
         let monthly = Decimal(5329) / 100
         let path = PulseProjection.annualValues(monthly: monthly, years: 30, rate: rate)

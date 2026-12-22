@@ -90,11 +90,10 @@ public enum PaydayForecaster {
         }.sorted { ($0.nextDate, $0.accountID) < ($1.nextDate, $1.accountID) }
     }
 
-    static let payCategories: Set<String> = ["income", "paycheck", "paychecks", "salary", "wages", "pay"]
     static let payPattern = #"\b(PAYROLL|DIRECT ?DEP|DIR DEP|SALARY|PAYCHECK|WAGES|PENSION|SSA TREAS|SOC SEC)\b"#
 
     static func isPay(_ row: LedgerTransaction) -> Bool {
-        payCategories.contains(SpendingCategory.key(row.category)) ||
+        SpendingCategory.isPaycheck(row.category) || ["income", "pay"].contains(SpendingCategory.key(row.category)) ||
             row.merchant.uppercased().range(of: payPattern, options: .regularExpression) != nil
     }
 

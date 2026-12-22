@@ -74,6 +74,9 @@ struct OverviewView: View {
                             }.font(.role(.body)).padding(.bottom, Space.x3)
                         }
                         masthead(period, flow: flow, report: report).id(OverviewSection.top)
+                        if !allTime, let details = report.incomeDetails[selectedMonth], !details.lines.isEmpty {
+                            incomeBreakdown(details, flow: flow).padding(.top, Space.x3)
+                        }
                         LedgerHealthView(state: state).padding(.vertical, Space.x3)
                         if let financial = report.financial[selectedMonth] {
                             StatementCoverageView(report: financial, names: report.accountNames, coverage: state.plaidCoverage,
@@ -243,6 +246,48 @@ struct OverviewView: View {
             }.fixedSize(horizontal: false, vertical: true)
         }
         .padding(.top, Space.x6).padding(.bottom, Space.x2)
+    }
+
+    private func incomeBreakdown(_ details: OverviewReport.IncomeDetails, flow: MonthlyCashFlow) -> some View {
+        let month = selectedMonth.formatted(.dateTime.month(.wide).year())
+        return DisclosureGroup {
+            VStack(alignment: .leading, spacing: Space.x2) {
+                ForEach([true, false], id: \.self) { included in
+                    let lines = details.lines.filter { $0.id.included == included }
+                    if !lines.isEmpty {
+                        Rule()
+                        Caption(included ? "Counted in income" : "Other credits excluded from income")
+                        ForEach(lines) { line in
+                            Button {
+                                let selection = LedgerSelection(label: line.id.rawValue + ", " + month, rows: line.rows)
+                                state.openLedger(month: selectedMonth, selection: selection)
+                            } label: {
+                                HStack(spacing: Space.x2) {
+                                    Text(line.id.rawValue)
+                                    Caption("(\(line.rows.count))")
+                                    Spacer()
+                                    Text(money(line.amount, state.currency, cents: true)).monospacedDigit()
+                                    Image(systemName: "chevron.right").foregroundStyle(Color.textSecondary)
+                                }.contentShape(Rectangle())
+                            }.buttonStyle(.pressable)
+                        }
+                    }
+                }
+            }.padding(.top, Space.x2)
+        } label: {
+            HStack(spacing: Space.x3) {
+                Text("Income details").font(.role(.bodyStrong))
+                Caption(details.deposits == 1 ? "1 deposit" : "\(details.deposits) deposits")
+                Spacer()
+                if details.lines.contains(where: { $0.id == .possiblePay }) {
+                    Label("Check possible pay", systemImage: "questionmark.circle")
+                        .font(.role(.caption)).foregroundStyle(Color.attention)
+                }
+                if details.lines.contains(where: { $0.id.included }) {
+                    Text(money(flow.netIncome, state.currency, cents: true)).monospacedDigit()
+                }
+            }
+        }.font(.role(.body)).accessibilityIdentifier("overview-income-details")
     }
 
     private func coverage(_ flow: MonthlyCashFlow) -> String {
