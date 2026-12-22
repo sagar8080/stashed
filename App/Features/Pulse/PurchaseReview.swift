@@ -23,7 +23,7 @@ struct PurchaseReview: View {
     private func value(_ amount: Decimal) -> String { money(amount, state.currency, cents: true) }
     private func yearOf(_ row: LedgerTransaction) -> Int { calendar.component(.year, from: row.date) }
     var body: some View {
-        let tags = state.records.taxTags
+        let tags = state.tagBook.taxGroups
         let years = Set(rows.map(yearOf)).sorted(by: >)
         let selected = year == 0 ? years.first ?? calendar.component(.year, from: state.reference) : year
         let annual = rows.filter { yearOf($0) == selected }
@@ -96,9 +96,9 @@ struct PurchaseReview: View {
                             } else {
                                 Menu(tags[key] ?? "Tag for review") {
                                     ForEach(groups, id: \.self) { group in
-                                        Button(group) { state.updateRecords { $0.taxTags[key] = group } }
+                                        Button(group) { state.updateTags { $0.setTaxGroup(group, for: row.ledgerKey) } }
                                     }
-                                    if tags[key] != nil { Button("Remove tag") { state.updateRecords { $0.taxTags[key] = nil } } }
+                                    if tags[key] != nil { Button("Remove tag") { state.updateTags { $0.setTaxGroup(nil, for: row.ledgerKey) } } }
                                 }.frame(width: 160)
                             }
                         }

@@ -12,11 +12,11 @@ enum TransactionOrder: String, CaseIterable {
 }
 
 enum TransactionScope: String, CaseIterable {
-    case all = "All", inflows = "Money in", outflows = "Money out", transfer = "Transfers", pending = "Pending"
+    case all = "All", inflows = "Money in", outflows = "Money out", transfer = "Transfers", pending = "Pending", hidden = "Hidden"
 
     func accepts(_ entry: LedgerTransaction) -> Bool {
         switch self {
-        case .all: true
+        case .all, .hidden: true
         case .inflows: entry.amount > 0 && entry.contributesToEarningsOrSpending
         case .outflows: entry.amount < 0 && entry.contributesToEarningsOrSpending
         case .transfer: entry.isMovement
@@ -31,6 +31,7 @@ enum TransactionScope: String, CaseIterable {
         case .outflows: "debits"
         case .transfer: "transfers"
         case .pending: "pending"
+        case .hidden: "hidden"
         }
     }
 }
@@ -59,8 +60,13 @@ struct TransactionQuery: Equatable, Sendable {
     let day: Date?
     let budget: String?
     let cashFilter: CashFlowFilter?
+    /// Row keys of the transactions with the chosen tag. Nil when no tag is chosen.
+    var tagged: Set<String>? = nil
 
-    func evaluate(_ snapshot: LedgerSnapshot, placements: [String: String]) throws -> TransactionList {
+    /// `hidden` is what the person hid. It is listed only on its own and counts in nothing.
+    func evaluate(_ visible: LedgerSnapshot, hidden: [LedgerTransaction] = [], placements: [String: String]) throws -> TransactionList {
+        var snapshot = visible
+        if scope == .hidden { snapshot.transactions = hidden }
         let entries = AppState.entries(in: snapshot, currency: currency, month: month, through: through,
                                        allTime: allTime, selection: selection)
         let names = Dictionary(snapshot.accounts.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
@@ -79,6 +85,7 @@ struct TransactionQuery: Equatable, Sendable {
                   categoryKey.map({ $0 == SpendingCategory.key(CashTotals.expenseName(entry)) }) ?? true,
                   day.map({ calendar.isDate(entry.date, inSameDayAs: $0) }) ?? true,
                   budgetKeys?.contains(AppState.rowKey(entry)) ?? true,
+                  tagged?.contains(entry.ledgerKey.rowKey) ?? true,
                   merchantKey == nil || merchantKey == MerchantName.key(entry.merchant) else { return nil }
             let name = names[entry.accountID] ?? "Account"
             guard term.isEmpty || entry.merchant.localizedCaseInsensitiveContains(term) ||
@@ -96,7 +103,7 @@ struct TransactionQuery: Equatable, Sendable {
         try Task.checkCancellation()
         let activity = filtered.compactMap { item -> LedgerTransaction? in
             let row = item.transaction
-            return !row.isPending && !row.isMovement && row.contributesToEarningsOrSpending ? row : nil
+            return scope != .hidden && !row.isPending && !row.isMovement && row.contributesToEarningsOrSpending ? row : nil
         }
         return TransactionList(rows: filtered, categories: Set(entries.map(\.category)).sorted(),
                                totals: activity.isEmpty ? nil : CashTotals(activity).summary)
@@ -117,14 +124,29 @@ struct TransactionsView: View {
     @State private var scope = TransactionScope.all
     @State private var order = TransactionOrder.newest
     @State private var selectedID: String?
+    @State private var tag: String?
+    @State private var showTags = false
+    @State private var naming = false
+    /// A saved view in another currency, opened once the change of currency has cleared the filters.
+    @State private var opening: SavedView?
+    @State private var selecting = false
+    @State private var picked = RowSelection()
+    @State private var tagTotals: (id: String, totals: [TagTotal])?
     @FocusState private var searchFocused: Bool
+    @Environment(\.undoManager) private var undoManager
 
     private var accounts: [FinancialAccount] {
         state.snapshot.accounts.filter { $0.currency.caseInsensitiveCompare(state.currency) == .orderedSame }.sorted { $0.name < $1.name }
     }
     private var hasFilter: Bool {
         overviewSelection != nil || day != nil || budget != nil || cashFilter != nil || accountID != nil ||
-            category != nil || merchant != nil || !query.isEmpty || scope != .all
+            category != nil || merchant != nil || tag != nil || !query.isEmpty || scope != .all
+    }
+    /// Hidden entries have no details to open, so a press there always selects.
+    private var picking: Bool { selecting || scope == .hidden }
+    private var scopes: [TransactionScope] {
+        let accountIDs = Set(accounts.map(\.id))
+        return TransactionScope.allCases.filter { $0 != .hidden || scope == .hidden || state.hiddenTransactions.contains { accountIDs.contains($0.accountID) } }
     }
 
     @State private var loaded: TransactionQuery?
@@ -134,8 +156,10 @@ struct TransactionsView: View {
         TransactionQuery(revision: state.ledgerRevision, currency: state.currency, month: state.selectionDate,
                          periodEnd: state.periodEnd, through: state.throughToday, allTime: state.transactionsAllTime,
                          selection: overviewSelection, scope: scope, order: order, query: query, accountID: accountID,
-                         category: category, merchant: merchant, day: day, budget: budget, cashFilter: cashFilter)
+                         category: category, merchant: merchant, day: day, budget: budget, cashFilter: cashFilter,
+                         tagged: tag.map { id in Set(state.tagBook.rows.filter { $0.value.contains(id) }.keys) })
     }
+    private struct TagRequest: Equatable { let id: String?; let book: TagBook; let revision: UInt64 }
 
     var body: some View {
         let input = request
@@ -158,11 +182,15 @@ struct TransactionsView: View {
                     SpendingShapeSection(state: state, category: $category).padding(.top, Space.x3)
                 }.accessibilityIdentifier("ledger-breakdown")
             }
-            if !visible.isEmpty && !observed {
+            if let tag, let tagTotals, tagTotals.id == tag { tagLine(tagTotals.totals) }
+            if scope == .hidden, !visible.isEmpty {
+                Caption("Hidden entries count in no list or total. Restore them to bring them back.")
+            } else if !visible.isEmpty && !observed {
                 Caption("Only posted income, purchases and refunds through the selected period count toward these totals.")
             }
             Rule()
-            let scopes = TransactionScope.allCases
+            SavedViewsBar(state: state, undo: undoManager, current: currentView, open: open)
+            let scopes = scopes
             ViewThatFits(in: .horizontal) {
                 PulseTabs(labels: scopes.map(\.rawValue), value: Binding(
                     get: { scopes.firstIndex(of: scope) ?? 0 },
@@ -194,6 +222,8 @@ struct TransactionsView: View {
                     }
                 } label: { Label("Filter", systemImage: "line.3.horizontal.decrease") }
                     .fixedSize().accessibilityIdentifier("ledger-filter")
+                Button("Tags", systemImage: "number") { showTags = true }.fixedSize().accessibilityIdentifier("ledger-tags")
+                    .popover(isPresented: $showTags) { TagList(state: state, tag: $tag, undo: undoManager) { showTags = false }.buttonStyle(QuietButton()) }
                 Picker("Sort order", selection: $order) {
                     ForEach(TransactionOrder.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }.labelsHidden().pickerStyle(.menu).fixedSize().accessibilityIdentifier("ledger-sort")
@@ -216,12 +246,27 @@ struct TransactionsView: View {
                 if let budget { token(budget + " budget") { self.budget = nil } }
                 if let cashFilter { token(cashFilter.rawValue) { self.cashFilter = nil } }
                 if let merchant { token(merchant) { self.merchant = nil } }
+                if let tag { token(state.tagBook.tag(tag).map(state.label(for:)) ?? "Deleted tag") { self.tag = nil } }
+                if accountID != nil, !accounts.contains(where: { $0.id == accountID }) { token("Missing account") { accountID = nil } }
                 Spacer(minLength: 0)
+                if !picking, !visible.isEmpty {
+                    Button("Select") { selecting = true }.buttonStyle(.pressable).foregroundStyle(Color.textSecondary)
+                        .help("Change several at once. You can also Command-click or Shift-click entries.").accessibilityIdentifier("ledger-select")
+                }
+                if hasFilter, overviewSelection == nil, currentView == nil, scope != .hidden {
+                    Button("Save view") { naming = true }.buttonStyle(.pressable).foregroundStyle(Color.textSecondary)
+                        .accessibilityIdentifier("ledger-save-view")
+                        .popover(isPresented: $naming) { SaveViewPopover(suggestion: suggestedName, save: saveView).buttonStyle(QuietButton()).foregroundStyle(Color.text) }
+                }
                 if hasFilter {
                     Button("Clear filters", action: reset).buttonStyle(.pressable).foregroundStyle(Color.textSecondary)
                         .accessibilityIdentifier("ledger-clear-filters")
                 }
             }.font(.role(.caption))
+            if picking {
+                BulkBar(state: state, rows: visible.filter { picked.ids.contains($0.id) }.map(\.transaction), shown: visible.count, undo: undoManager,
+                        selectAll: { picked.select(visible.map(\.id)) }, clear: { picked.clear() }, done: stopPicking)
+            }
             if list == nil {
                 ProgressView("Loading transactions").controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if visible.isEmpty {
@@ -229,7 +274,7 @@ struct TransactionsView: View {
                 EmptyMessage(symbol: "list.bullet.rectangle", title: emptyPeriod ? "No transactions in this period" : "No matching entries",
                              detail: emptyPeriod ? "Try another period or check your bank connection." : "Change the scope, clear the search, or adjust the filters.")
             } else {
-                TransactionRows(visible: visible, currency: state.currency, selectedID: $selectedID)
+                TransactionRows(visible: visible, currency: state.currency, selectedID: $selectedID, picked: $picked, picking: picking, tags: tagLabels) { selecting = true }
             }
         }
         .foregroundStyle(Color.text)
@@ -237,12 +282,19 @@ struct TransactionsView: View {
             guard state.isReady, !state.isLocked, input == request, loaded != input else { return }
             if !input.query.isEmpty { try? await Task.sleep(for: .milliseconds(90)) }
             guard !Task.isCancelled, input == request else { return }
-            let snapshot = state.snapshot, placements = state.overlay.categoryGroups
+            let snapshot = state.snapshot, hidden = input.scope == .hidden ? state.hiddenTransactions : [], placements = state.overlay.categoryGroups
             guard let next = try? await state.screenReport(for: input, build: {
-                try input.evaluate(snapshot, placements: placements)
+                try input.evaluate(snapshot, hidden: hidden, placements: placements)
             }), !Task.isCancelled, input == request, !state.isLocked else { return }
             result = next
             loaded = input
+            picked.keep(Set(next.rows.map(\.id)))
+        }
+        .task(id: TagRequest(id: tag, book: state.tagBook, revision: state.ledgerRevision)) {
+            guard let tag else { tagTotals = nil; return }
+            let book = state.tagBook, ledger = state.snapshot, through = state.throughToday
+            let totals = try? await AppState.background { book.totals(for: tag, in: ledger, through: through) }
+            if !Task.isCancelled, let totals { tagTotals = (tag, totals) }
         }
         .background { Button("Find transactions") { searchFocused = true }.keyboardShortcut("f").hidden() }
         .sheet(isPresented: Binding(get: { selectedID != nil }, set: { if !$0 { selectedID = nil } })) {
@@ -259,13 +311,18 @@ struct TransactionsView: View {
             if state.ledgerRequest == nil { day = nil; overviewSelection = nil }
         }
         .onChange(of: state.isSample) { reset(); selectedID = nil }
-        .onChange(of: state.currency) { reset(); selectedID = nil }
+        .onChange(of: state.currency) {
+            reset(); selectedID = nil
+            if let view = opening { opening = nil; show(view) }
+        }
         .onChange(of: state.overlay.privateMerchants) { reset() }
+        .onChange(of: scope) { picked.clear() }
         .onChange(of: state.exportRequested, initial: true) { exportIfAsked(visible, ready: list != nil) }
         .onChange(of: list == nil) { exportIfAsked(visible, ready: list != nil) }
         .onChange(of: state.ledgerRequest?.id, initial: true) {
             guard let request = state.ledgerRequest else { return }
-            scope = .all; query = ""
+            scope = .all; query = ""; tag = nil
+            stopPicking()
             accountID = request.accountID; category = request.category; merchant = request.merchant
             state.transactionsAllTime = request.allTime
             day = request.day; budget = request.budget; cashFilter = request.flow
@@ -291,7 +348,81 @@ struct TransactionsView: View {
 
     private func reset() {
         query = ""; accountID = nil; category = nil; merchant = nil; day = nil; budget = nil
-        cashFilter = nil; overviewSelection = nil; scope = .all
+        cashFilter = nil; overviewSelection = nil; scope = .all; tag = nil
+        stopPicking()
+    }
+
+    private func stopPicking() {
+        selecting = false; picked.clear()
+        if scope == .hidden { scope = .all }
+    }
+
+    // MARK: Tags
+
+    private func tagLabels(_ row: LedgerTransaction) -> [String] { state.tagBook.tags(for: row.ledgerKey).map(state.label(for:)) }
+
+    /// The whole tag, whatever else is filtered, so it is never taken for the list's own total.
+    private func tagLine(_ totals: [TagTotal]) -> some View {
+        HStack(spacing: Space.x3) {
+            let count = totals.reduce(0) { $0 + $1.transactions }, leftOut = totals.reduce(0) { $0 + $1.leftOut }
+            Label("All time, \(AppState.count(count, "transaction"))", systemImage: "number").font(.role(.caption)).foregroundStyle(Color.textSecondary)
+            TagTotals(totals: totals)
+            if leftOut > 0 {
+                InfoSign("\(AppState.count(leftOut, "transfer or pending transaction")) with this tag \(leftOut == 1 ? "doesn’t" : "don’t") count.", about: "Tag total")
+            }
+        }.accessibilityElement(children: .contain).accessibilityIdentifier("ledger-tag-total")
+    }
+
+    // MARK: Saved views
+
+    private func view(named name: String, id: UUID = UUID()) -> SavedView {
+        var view = SavedView(id: id, name: name)
+        view.text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        view.scope = scope.rawValue; view.order = order.rawValue; view.flow = cashFilter?.rawValue; view.currency = state.currency
+        view.accountID = accountID; view.category = category; view.merchant = merchant; view.budget = budget; view.tagID = tag
+        view.day = day; view.allTime = state.transactionsAllTime
+        return view
+    }
+
+    /// The saved view that shows exactly what is on screen.
+    private var currentView: UUID? {
+        guard overviewSelection == nil else { return nil }
+        return state.savedViews.first { $0 == view(named: $0.name, id: $0.id) }?.id
+    }
+
+    private var suggestedName: String {
+        let account = accounts.first { $0.id == accountID }.map(state.label(for:))
+        let parts = [tag.flatMap { state.tagBook.tag($0) }.map(state.label(for:)), category, budget, merchant, query.isEmpty ? nil : query, account,
+                     scope == .all ? nil : scope.rawValue].compactMap { $0 }
+        return parts.prefix(2).joined(separator: ", ")
+    }
+
+    private func saveView(_ name: String) -> String? {
+        if let problem = state.save(view(named: name)) { return problem.message }
+        naming = false
+        return nil
+    }
+
+    private func open(_ view: SavedView) {
+        if view.id == currentView { reset(); return }
+        if let currency = view.currency, currency != state.currency {
+            guard state.currencies.contains(currency) else { return }
+            opening = view
+            state.currency = currency
+        } else { show(view) }
+    }
+
+    private func show(_ view: SavedView) {
+        reset()
+        query = view.text; accountID = view.accountID; category = view.category; merchant = view.merchant; budget = view.budget
+        scope = view.scope.flatMap(TransactionScope.init) ?? .all; order = view.order.flatMap(TransactionOrder.init) ?? .newest
+        cashFilter = view.flow.flatMap(CashFlowFilter.init); tag = view.tagID
+        // The month clears the day when it changes, so the day is set after it has.
+        if state.transactionsAllTime != view.allTime || view.day != nil {
+            state.transactionsAllTime = view.allTime
+            if let day = view.day { state.selectionDate = day }
+            Task { day = view.day }
+        }
     }
 }
 
@@ -301,6 +432,11 @@ struct TransactionRows: View {
     let currency: String
     @Binding var selectedID: String?
     var overview = false
+    /// Selecting several, in Transactions only.
+    var picked: Binding<RowSelection>? = nil
+    var picking = false
+    var tags: (LedgerTransaction) -> [String] = { _ in [] }
+    var pick: () -> Void = {}
     @State private var listWidth: CGFloat = 0
     private var showAccount: Bool { listWidth >= 820 }
 
@@ -322,12 +458,14 @@ struct TransactionRows: View {
             LazyVStack(spacing: Space.x1) {
                 ForEach(visible) { row in
                     let item = row.transaction
-                    Button { selectedID = row.id } label: {
+                    let isPicked = picking && picked?.wrappedValue.ids.contains(row.id) == true
+                    Button { press(row.id, in: visible) } label: {
                         HStack(spacing: Space.x3) {
+                            if picking { mark(isPicked) }
                             Image(systemName: CategoryStyle.symbol(for: item.category))
                                 .pulseSymbol(.category(item.category)).accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: Space.x1) {
-                                Text(item.displayName).font(PS.strong).lineLimit(1)
+                                HStack(spacing: Space.x2) { Text(item.displayName).font(PS.strong).lineLimit(1); marks(item) }
                                 Text(item.category + " • " + row.accountName)
                                     .font(PS.small).foregroundStyle(PS.secondary).lineLimit(1)
                             }
@@ -340,7 +478,7 @@ struct TransactionRows: View {
                             }.layoutPriority(1)
                         }.padding(.vertical, Space.x2).padding(.horizontal, Space.x1)
                             .contentShape(Rectangle())
-                    }.buttonStyle(.row)
+                    }.buttonStyle(.row).accessibilityAddTraits(isPicked ? .isSelected : [])
                     Rule()
                 }
             }
@@ -349,7 +487,15 @@ struct TransactionRows: View {
     }
 
     private func ledgerTable(_ visible: [LedgerRow]) -> some View {
-        Table(visible, selection: $selectedID) {
+        Table(visible, selection: tableSelection(visible)) {
+            if picking {
+                TableColumn("Selected") { row in
+                    let on = picked?.wrappedValue.ids.contains(row.id) == true
+                    Button { picked?.wrappedValue.click(row.id, in: visible.map(\.id), toggling: true, extending: false) } label: {
+                        mark(on).frame(width: 24, height: 24).contentShape(Rectangle())
+                    }.buttonStyle(.pressable).accessibilityLabel("Select \(row.transaction.displayName)").accessibilityAddTraits(on ? .isSelected : [])
+                }.width(28)
+            }
             TableColumn("Date") { row in
                 Text(row.transaction.date.formatted(.dateTime.month(.abbreviated).day().year())).monospacedDigit()
                     .foregroundStyle(Color.textSecondary)
@@ -357,6 +503,7 @@ struct TransactionRows: View {
             TableColumn("Merchant") { row in
                 HStack(spacing: Space.x2) {
                     Text(row.transaction.displayName).font(.role(.bodyStrong)).lineLimit(1)
+                    marks(row.transaction)
                     if row.transaction.isPending { Image(systemName: "clock").foregroundStyle(.textSecondary).help("Pending").accessibilityLabel("Pending") }
                 }.padding(.vertical, Space.x1)
             }.width(min: 100, ideal: 190)
@@ -376,6 +523,37 @@ struct TransactionRows: View {
          .background(PS.panel)
          .frame(height: min(overview ? 392 : 560, max(100, CGFloat(visible.count) * 34 + 38)))
      }
+
+    private func mark(_ on: Bool) -> some View {
+        Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.role(.heading)).foregroundStyle(on ? Color.accent : .textTertiary).accessibilityHidden(true)
+    }
+
+    /// Up to two of a transaction's tags beside its name.
+    @ViewBuilder private func marks(_ row: LedgerTransaction) -> some View {
+        let names = tags(row)
+        ForEach(names.prefix(2), id: \.self) { name in
+            Text(name).font(.role(.caption)).foregroundStyle(Color.accent).lineLimit(1).padding(.horizontal, Space.x2).padding(.vertical, Space.half)
+                .background(Color.accentWash, in: Capsule()).accessibilityLabel("Tag " + name)
+        }
+        if names.count > 2 { Text("+\(names.count - 2)").font(.role(.caption)).foregroundStyle(Color.textSecondary).help(names.joined(separator: ", ")) }
+    }
+
+    /// A plain press opens an entry. With Command or Shift, or while selecting, it selects.
+    private func press(_ id: String, in visible: [LedgerRow]) {
+        let keys = NSApp.currentEvent?.modifierFlags ?? [], several = keys.contains(.command) || keys.contains(.shift)
+        guard let picked, picking || several else { selectedID = id; return }
+        if !picking { pick() }
+        picked.wrappedValue.click(id, in: visible.map(\.id), toggling: !keys.contains(.shift), extending: keys.contains(.shift))
+    }
+
+    private func tableSelection(_ visible: [LedgerRow]) -> Binding<Set<String>> {
+        Binding(get: { picking ? picked?.wrappedValue.ids ?? [] : Set([selectedID].compactMap { $0 }) }, set: { next in
+            let keys = NSApp.currentEvent?.modifierFlags ?? [], several = keys.contains(.command) || keys.contains(.shift)
+            guard let picked, picking || several || next.count > 1 else { selectedID = next.first; return }
+            if !picking { pick() }
+            picked.wrappedValue = RowSelection(next)
+        })
+    }
 }
 
 extension EconomicKind {

@@ -571,7 +571,7 @@ private struct Chip: View {
 }
 
 /// Lays chips out in rows, wrapping to the next row when one is full.
-private struct ChipFlow: Layout {
+struct ChipFlow: Layout {
     var spacing: CGFloat = Space.x2
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

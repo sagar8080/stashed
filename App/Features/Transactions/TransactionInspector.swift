@@ -22,6 +22,8 @@ struct TransactionInspector: View {
     @State private var refundDays = 14
     @State private var editing = false
     @State private var confirmingDelete = false
+    @State private var splitting = false
+    @Environment(\.undoManager) private var undoManager
 
     var body: some View {
         let entry = row.transaction
@@ -33,6 +35,9 @@ struct TransactionInspector: View {
                 facts(entry)
                 Rule()
                 category(entry, masked: masked)
+                split(entry)
+                Rule()
+                TagEditor(state: state, row: entry)
                 if !masked {
                     Rule()
                     notes(entry)
@@ -51,7 +56,7 @@ struct TransactionInspector: View {
     }
 
     private func reset() {
-        custom = ""; offer = nil; ended = nil; renaming = false; refunding = false; refundDays = 14
+        custom = ""; offer = nil; ended = nil; renaming = false; refunding = false; refundDays = 14; splitting = false
         note = row.transaction.note ?? ""
         name = row.transaction.displayName
         refundAmount = NSDecimalNumber(decimal: abs(row.transaction.amount)).stringValue
@@ -199,6 +204,28 @@ struct TransactionInspector: View {
                 }
             }
         }.accessibilityElement(children: .contain).accessibilityIdentifier("transaction-rule-offer")
+    }
+
+    // MARK: Split
+
+    /// A matched transfer is one movement of money, so it has no parts to give a category.
+    @ViewBuilder private func split(_ entry: LedgerTransaction) -> some View {
+        let isSplit = state.overlay.splits[entry.ledgerKey] != nil
+        if splitting {
+            SplitEditor(state: state, row: entry, currency: state.currency) { splitting = false } save: { lines in
+                splitting = false
+                // The entry that was open is now several, so this one closes.
+                if state.decided(state.split(entry, into: lines), "Split Transaction", undoManager) { dismiss() }
+            }
+        } else if isSplit || entry.splitParentID == nil && entry.transferPeer == nil && !entry.isPending {
+            HStack(spacing: Space.x4) {
+                Button(isSplit ? "Change the split" : "Split between categories") { splitting = true }.accessibilityIdentifier("transaction-split")
+                if isSplit {
+                    Button("Make whole") { if state.decided(state.split(entry, into: nil), "Remove Split", undoManager) { dismiss() } }
+                        .accessibilityIdentifier("transaction-unsplit")
+                }
+            }.buttonStyle(.pressable).font(.role(.caption)).foregroundStyle(Color.accent)
+        }
     }
 
     // MARK: Notes

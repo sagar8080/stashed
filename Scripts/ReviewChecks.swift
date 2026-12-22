@@ -98,6 +98,130 @@ import Synchronization
     try check(old.pointValue == nil && old.creditsUsed == nil, "Older card terms gained a point value")
 }
 
+/// Tags, saved views, bulk changes, splits and the review queue: that they are saved in the encrypted ledger,
+/// leave memory on lock, can be undone, and never name a merchant made private.
+@MainActor private func checkActivity(_ state: AppState, relock: () async -> Void) async throws {
+    let day = Date()
+    let account = FinancialAccount(id: "csv:activity", name: "Activity card", institution: "Fixture bank", kind: .credit, currency: "USD", balance: -90, asOf: day)
+    func row(_ id: String, _ merchant: String, _ amount: Decimal, account: String = "csv:activity") -> LedgerTransaction {
+        LedgerTransaction(id: id, accountID: account, date: day, merchant: merchant, amount: amount, category: "Shopping")
+    }
+    let source = [row("act-1", "FIXTURE LODGE", -40), row("act-2", "FIXTURE FERRY", -30), row("act-3", "SECRETSHOP CLINIC", -20)]
+    let imported = await state.importData(origin: ImportSource(.statement, label: "activity.csv")) { LedgerSnapshot(accounts: [account], transactions: source) }
+    try check(imported, "The activity fixture did not import")
+    func shown(_ id: String) -> LedgerTransaction? { state.snapshot.transactions.first { $0.id == id } }
+    func mine() -> [LedgerTransaction] { state.snapshot.transactions.filter { $0.accountID == account.id }.sorted { $0.id < $1.id } }
+    let lodge = try shown("act-1").unwrapped("Missing a row"), clinic = try shown("act-3").unwrapped("Missing a row")
+
+    // Groups kept by an earlier version become tags, and nothing is lost before or after the first change.
+    try check(state.updateRecords { $0.taxTags = [lodge.ledgerKey.rowKey: "Education", "9:elsewhereold": "Health"] }, "Could not save an earlier group")
+    try check(state.tagBook.taxGroups == state.records.taxTags && state.records.features[TagBook.key] == nil, "Reading tags changed what was saved")
+    let trips = try state.addTag("Trips").unwrapped("Could not add a tag")
+    try check(state.records.taxTags.isEmpty && state.tagBook.taxGroups[lodge.ledgerKey.rowKey] == "Education" && state.tagBook.taxGroups.count == 2,
+              "An earlier group was lost when tags were first saved")
+
+    // One change to several, in one write, undone in one step.
+    let tagging = try state.apply(.tag(trips.id, adding: true), to: mine()).unwrapped("Could not tag several")
+    try check(tagging.summary == "Tagged 3 transactions Trips." && state.apply(.tag(trips.id, adding: true), to: mine()) == nil, "The tag count was wrong")
+    let parts = [SplitLine(category: "Travel", amount: -25), SplitLine(category: "Dining", amount: -15)]
+    let splitting = try state.split(lodge, into: parts).unwrapped("Could not split by hand")
+    try check(mine().count == 4 && mine().filter { $0.splitParentID == "act-1" }.allSatisfy { state.tagBook.ids(for: $0.ledgerKey).contains(trips.id) },
+              "The parts of a split lost its tags")
+    let totals = state.tagBook.totals(for: trips.id, in: state.snapshot, through: state.throughToday)
+    try check(totals.count == 1 && totals[0].moneyOut == 90 && totals[0].moneyIn == 0 && totals[0].transactions == 3, "A split counted twice in a tag's total")
+
+    let before = state.overlay
+    let one = mine().filter { $0.category != "Dining" }
+    let moved = try state.apply(.category("Gifts"), to: one).unwrapped("Could not recategorize several")
+    try check(moved.summary == "Put 3 entries in Gifts." && mine().map(\.category).sorted() == ["Dining", "Gifts", "Gifts", "Gifts"], "A bulk category reached the wrong rows")
+    state.undo(moved)
+    try check(state.overlay.edits == before.edits && state.overlay.splits.mapValues { $0.map(\.category) } == before.splits.mapValues { $0.map(\.category) },
+              "Undo left part of a bulk change behind")
+    try check(state.apply(.note("For the trip"), to: mine()) != nil && mine().allSatisfy { $0.note == "For the trip" }, "A bulk note missed a row")
+
+    // A file with every part's tags.
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: file) }
+    try state.exportCSV(mine(), to: file)
+    let csv = try String(contentsOf: file, encoding: .utf8)
+    try check(csv.contains(",Tags\r\n") && csv.components(separatedBy: "Trips").count == 5 && csv.contains("Tax: Education"), "The export left out tags")
+
+    // Views keep the filters and their order.
+    var view = SavedView(name: "Lodging"); view.text = "fixture"; view.tagID = trips.id
+    var secret = SavedView(name: "Checkups"); secret.text = "secretshop"
+    try check(state.save(view) == nil && state.save(secret) == nil && state.save(SavedView(name: "lodging")) == .taken, "Could not save views")
+    state.move(secret, by: -1)
+    try check(state.savedViews.map(\.name) == ["Checkups", "Lodging"], "Views did not keep the person's order")
+
+    // Making a merchant private closes every way to its name.
+    let revealing = try state.addTag("Secretshop Clinic").unwrapped("Could not add a tag")
+    try check(state.setPrivateMerchant(true, for: clinic), "Could not make a merchant private")
+    try check(state.savedViews.map(\.name) == ["Lodging"] && state.label(for: revealing) == LedgerOverlay.privateLabel &&
+              state.addTag("secretshop clinic") == nil && !state.renameTag(trips.id, to: "Secretshop Clinic"), "A tag or view named a private merchant")
+    var later = SavedView(name: "Other"); later.text = "secretsh"
+    try check(state.save(later) == .isPrivate && !state.namesPrivateMerchant("Shopping") && !state.namesPrivateMerchant("fixture"),
+              "A private search was saved, or an ordinary one refused")
+    let notes = state.plan(.note("New"), for: mine())
+    try check(notes.privateRows == 1 && notes.changed == 2 && notes.replaced == 2, "A bulk note opened a private merchant")
+    try state.exportCSV(mine(), to: file)
+    try check(!(try String(contentsOf: file, encoding: .utf8)).localizedCaseInsensitiveContains("secretshop"), "The export named a private merchant")
+
+    // Everything comes back after a lock, and none of it stays in memory.
+    let book = state.tagBook, views = state.feature(SavedViews.self)
+    state.lock()
+    try check(state.tagBook == TagBook() && state.savedViews.isEmpty && state.reviewQueue.isEmpty && state.lastDecision == nil && state.tagCache?.book.tags.isEmpty ?? true &&
+              state.privateNames == nil, "Tags, views or a decision outlived the lock")
+    await relock()
+    try check(state.personalReady && state.tagBook == book && state.feature(SavedViews.self) == views && state.savedViews.count == 1, "Tags or views did not come back")
+    try check(state.setPrivateMerchant(false, for: clinic) && state.savedViews.count == 2, "Showing a merchant again did not bring its view back")
+
+    // Hidden rows can be brought back, together.
+    let hiding = try state.apply(.hidden(true), to: mine()).unwrapped("Could not hide several")
+    let hidden = state.hiddenTransactions.filter { $0.accountID == account.id }
+    try check(hiding.summary == "Hid 3 transactions." && mine().isEmpty && hidden.count == 3 &&
+              state.tagBook.totals(for: trips.id, in: state.snapshot).isEmpty, "Hidden rows still counted")
+    try check(state.apply(.hidden(false), to: hidden)?.summary == "Restored 3 transactions." && mine().count == 4, "Hidden rows did not come back")
+    let removed = try state.removeTag(trips.id).unwrapped("Could not delete a tag")
+    try check(state.tagBook.ids(for: lodge.ledgerKey).count == 1, "A deleted tag stayed on a transaction")
+    state.undo(removed)
+    try check(state.tagBook == book, "Undo did not put the tag back where it was")
+
+    // The same statement again changes nothing; a merge takes tags along; deleting the account forgets them.
+    let again = await state.importData(origin: ImportSource(.statement, label: "activity-again.csv")) { LedgerSnapshot(accounts: [account], transactions: source) }
+    try check(again && state.tagBook == book, "Importing again lost tags")
+    let kept = FinancialAccount(id: "csv:activity-kept", name: "Activity kept", institution: "Fixture bank", kind: .credit, currency: "USD", balance: -90, asOf: day)
+    let second = await state.importData(origin: ImportSource(.statement, label: "activity-kept.csv")) {
+        LedgerSnapshot(accounts: [kept], transactions: [row("kept-1", "FIXTURE LODGE", -40, account: kept.id)])
+    }
+    try check(second, "The second account did not import")
+    try check(await state.mergeAccount(account.id, into: kept.id) != nil, "Could not merge the accounts")
+    let lodgeNow = TransactionKey(accountID: kept.id, transactionID: "kept-1"), ferryNow = TransactionKey(accountID: kept.id, transactionID: "act-2")
+    try check(state.tagBook.ids(for: lodgeNow).contains(trips.id) && state.tagBook.taxGroup(for: lodgeNow) == "Education" &&
+              state.tagBook.ids(for: ferryNow) == [trips.id] && state.tagBook.ids(for: lodge.ledgerKey).isEmpty, "Tags did not follow a merged account")
+    let merged = state.tagBook
+    await relock()
+    try check(state.tagBook == merged, "Merged tags were not saved")
+    try check(await state.deleteAccount(kept.id) && !state.tagBook.rows.keys.contains { $0.contains("activity-kept") }, "A deleted account left tags behind")
+
+    // Any item can wait. The count, the queue and Home agree, and it comes back on its day.
+    await state.prepareReview()
+    let queue = state.reviewQueue, count = state.reviewCount
+    try check(queue.count == count && Set(queue.map(\.id)).count == count && queue.count > 2, "The queue and the count disagree")
+    let urgent = queue.map { if case .problem(let problem) = $0 { problem.label.urgent } else { false } }
+    try check(urgent == urgent.sorted { $0 && !$1 }, "Something that can wait came before something that can't")
+    for item in queue.filter({ if case .problem = $0 { false } else { true } }).prefix(3) {
+        let waiting = try state.putOff(item, days: 1).unwrapped("Could not put an item off")
+        try check(state.reviewCount == count - 1 && state.reviewQueue.count == count - 1 && !state.reviewQueue.contains { $0.id == item.id } &&
+                  state.reviewCount == state.reviewGroupCount + state.transfersToReview.count + state.possibleProblems.count + state.recurringToReview.count,
+                  "An item put off still counted")
+        await relock()
+        try check(state.reviewCount == count - 1, "An item put off came back after locking")
+        state.undo(waiting)
+        try check(state.reviewCount == count && state.reviewQueue.map(\.id) == queue.map(\.id), "Undo did not put the item back in its place")
+    }
+    try check(state.updateFeature(SavedViews.self) { $0 = SavedViews() } && state.updateTags { $0 = TagBook() } && state.records.features[TagBook.key] == nil, "Could not clear up")
+}
+
 @MainActor func checkReview(state: AppState, relock: () async -> Void) async throws {
     try checkCardTerms()
     try check(state.personalReady, "Could not open the personal workspace for review")
@@ -356,6 +480,7 @@ import Synchronization
               "A confirmed charge is still waiting, or left Recurring")
     state.undo(confirmed)
     try check(state.recurringToReview.contains { $0.id == series.id }, "Undoing a confirmation did not bring the charge back")
+    try await checkActivity(state, relock: relock)
 
     // Preserve legacy workbook searches while new questions use conversations.
     let legacy = LedgerQuestion(reading: QuestionReading(intent: "spending", categories: ["Dining", "Bitcoin"],

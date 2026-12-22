@@ -74,6 +74,12 @@ public struct TagBook: Codable, Equatable, Sendable {
     /// The Receipts and taxes group a transaction is in.
     public func taxGroup(for key: TransactionKey) -> String? { tags(for: key).lazy.compactMap(\.taxGroup).first }
 
+    /// Every transaction's Receipts and taxes group, by row key.
+    public var taxGroups: [String: String] {
+        let groups = Dictionary(tags.compactMap { tag in tag.taxGroup.map { (tag.id, $0) } }, uniquingKeysWith: { first, _ in first })
+        return groups.isEmpty ? [:] : rows.compactMapValues { ids in ids.lazy.compactMap { groups[$0] }.first }
+    }
+
     // MARK: Tags
 
     public static func cleaned(_ name: String) -> String? {

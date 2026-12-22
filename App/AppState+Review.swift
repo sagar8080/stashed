@@ -53,6 +53,10 @@ struct LearnedCategorizer: Sendable {
     let groups: [ReviewGroup]
     /// Presented rows, indexed only for the transfers awaiting a decision.
     let transferRows: [TransactionKey: LedgerTransaction]
+    /// The middle size of a purchase or deposit in each currency.
+    let typical: [String: Decimal]
+    /// The categories used most for money out and money in, most used first.
+    let common: (out: [String], in: [String])
 }
 
 /// Uncategorized transactions from one merchant, in one direction and currency.
@@ -98,10 +102,15 @@ struct RuleOffer: Equatable {
 }
 
 /// What undoes one Review action, and the sentence that says what it did.
-struct ReviewUndo: Sendable {
+struct ReviewUndo: Identifiable, Sendable {
     enum Step: Sendable {
         case rules([CategoryRule])
         case edits([TransactionKey: TransactionEdit])
+        /// Edits and whole splits put back in one write. An empty split makes its transaction whole.
+        case entries([TransactionKey: TransactionEdit], splits: [TransactionKey: [SplitLine]])
+        case tags([String: Set<String>])
+        case tagRemoved(TagBook.Removed)
+        case viewRemoved(SavedView, at: Int)
         case transfer(TransferPair)
         case dismissed(String)
         case notProblem(String)
@@ -111,6 +120,7 @@ struct ReviewUndo: Sendable {
         case notRecurring(String)
     }
 
+    let id = UUID()
     let summary: String
     let steps: [Step]
 }
@@ -155,8 +165,9 @@ extension AppState {
 
     /// Merchant groups still waiting for a category, most transactions first.
     var reviewGroups: [ReviewGroup] {
-        learnedState.groups.compactMap { group in
-            guard !reviewDecisions.dismissed.contains(group.id) else { return nil }
+        let day = Calendar.current.startOfDay(for: throughToday)
+        return learnedState.groups.compactMap { group in
+            guard isWaiting(group, on: day) else { return nil }
             var group = group
             if let answer = modelSuggestions.answers[group.merchantKey], !LocalSpendingCategory.needsDetail(answer.category) {
                 group.model = answer
@@ -167,16 +178,33 @@ extension AppState {
 
     /// Counting groups needs neither the model's answers nor a copy of each group.
     var reviewGroupCount: Int {
-        let dismissed = reviewDecisions.dismissed
-        if dismissed.isEmpty { return learnedState.groups.count }
-        return learnedState.groups.count { !dismissed.contains($0.id) }
+        if reviewDecisions.dismissed.isEmpty, reviewDecisions.snoozed.isEmpty { return learnedState.groups.count }
+        let day = Calendar.current.startOfDay(for: throughToday)
+        return learnedState.groups.count { isWaiting($0, on: day) }
+    }
+
+    private func isWaiting(_ group: ReviewGroup, on day: Date) -> Bool {
+        !reviewDecisions.dismissed.contains(group.id) && !reviewDecisions.isPutOff(ReviewItem.id(of: group), on: day)
+    }
+
+    var typicalAmounts: [String: Decimal] { learnedState.typical }
+
+    /// The categories this person uses most in one direction, once Review is prepared.
+    func commonCategories(moneyIn: Bool) -> [String] {
+        guard let learned else { return [] }
+        return moneyIn ? learned.common.in : learned.common.out
+    }
+
+    /// Every category that says what a purchase or deposit was.
+    var assignableCategories: [String] {
+        visibleCategoryNames.filter { !SpendingCategory.isTransfer($0) && !LocalSpendingCategory.needsDetail($0) }
     }
 
     /// What the Review screen holds: merchant groups, suggested transfers, possible problems and
     /// recurring charges waiting for a decision.
     var reviewCount: Int {
         guard isReady, !isLocked else { return 0 }
-        return reviewGroupCount + suggestedTransfers.count + watchedLedger.reviewCount(decisions: reviewDecisions)
+        return reviewGroupCount + transfersToReview.count + watchedLedger.reviewCount(decisions: reviewDecisions)
     }
 
     private var learnedState: LearnedCategorizer {
@@ -205,7 +233,19 @@ extension AppState {
             for row in snapshot.transactions where keys.contains(row.ledgerKey) { transferRows[row.ledgerKey] = row }
         }
         let groups = Self.groups(snapshot: snapshot, raw: raw, overlay: overlay, currency: currency, model: model)
-        return LearnedCategorizer(revision: revision, model: model, groups: groups, transferRows: transferRows)
+        return LearnedCategorizer(revision: revision, model: model, groups: groups, transferRows: transferRows,
+                                  typical: ReviewOrder.typical(in: snapshot),
+                                  common: (commonCategories(snapshot, overlay) { $0.amount < 0 }, commonCategories(snapshot, overlay) { $0.amount > 0 }))
+    }
+
+    nonisolated private static func commonCategories(_ snapshot: LedgerSnapshot, _ overlay: LedgerOverlay,
+                                                     _ included: (LedgerTransaction) -> Bool) -> [String] {
+        var counts: [String: Int] = [:]
+        for row in snapshot.transactions where !row.isMovement && row.contributesToEarningsOrSpending && included(row) { counts[row.category, default: 0] += 1 }
+        return counts.filter { name, _ in
+            !SpendingCategory.isTransfer(name) && !LocalSpendingCategory.needsDetail(name) && !LocalSpendingCategory.isFallback(name) &&
+                overlay.hiddenCategories[SpendingCategory.key(name)] == nil
+        }.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(8).map(\.key)
     }
 
     nonisolated private static func groups(snapshot: LedgerSnapshot, raw: [TransactionKey: LedgerTransaction],
@@ -425,10 +465,16 @@ extension AppState {
     }
 
     func undo(_ action: ReviewUndo) {
+        if lastDecision?.id == action.id { lastDecision = nil }
+        if recentDecision?.id == action.id { recentDecision = nil }
         for step in action.steps.reversed() {
             switch step {
             case .rules(let rules): saveRules(rules)
             case .edits(let edits): setEdits(edits)
+            case .entries(let edits, let splits): setEdits(edits, splits: splits)
+            case .tags(let before): updateTags { $0.restore(before) }
+            case .tagRemoved(let removed): updateTags { $0.restore(removed) }
+            case .viewRemoved(let view, let position): updateFeature(SavedViews.self) { $0.restore(view, at: position) }
             case .transfer(let pair): forgetTransfer(pair)
             case .dismissed(let id): updateDecisions { $0.dismissed.remove(id) }
             case .notProblem(let id): updateDecisions { $0.notProblems.remove(id) }
