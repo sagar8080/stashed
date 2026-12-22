@@ -111,8 +111,8 @@ enum ColorRole: String, CaseIterable, Sendable {
 
 enum Palette {
     /// The anchor hue every neutral leans toward, so greys read as Stashed's and not a stock grey.
-    static let inkHue = 88.0
-    static let accentHue = 218.0
+    static let inkHue = 250.0
+    static let accentHue = 224.0
 
     static func value(_ role: ColorRole, _ appearance: Appearance) -> OKLCH {
         let h = inkHue, a = accentHue
@@ -151,9 +151,9 @@ enum Palette {
         case (.ruleStrong, .dark): return OKLCH(0.600, 0.010, h)
         case (.ruleStrong, .darkHighContrast): return OKLCH(0.720, 0.010, h)
 
-        case (.accent, .light): return OKLCH(0.470, 0.084, a)
+        case (.accent, .light): return OKLCH(0.475, 0.095, a)
         case (.accent, .lightHighContrast): return OKLCH(0.380, 0.070, a)
-        case (.accent, .dark): return OKLCH(0.760, 0.081, a)
+        case (.accent, .dark): return OKLCH(0.790, 0.105, a)
         case (.accent, .darkHighContrast): return OKLCH(0.840, 0.080, a)
 
         case (.accentWash, .light): return OKLCH(0.945, 0.022, a)
@@ -176,9 +176,9 @@ enum Palette {
         case (.positive, .dark): return OKLCH(0.780, 0.090, 165)
         case (.positive, .darkHighContrast): return OKLCH(0.860, 0.075, 165)
 
-        case (.gain, .light): return OKLCH(0.500, 0.105, 155)
+        case (.gain, .light): return OKLCH(0.520, 0.130, 155)
         case (.gain, .lightHighContrast): return OKLCH(0.420, 0.105, 155)
-        case (.gain, .dark): return OKLCH(0.770, 0.130, 155)
+        case (.gain, .dark): return OKLCH(0.800, 0.150, 155)
         case (.gain, .darkHighContrast): return OKLCH(0.850, 0.110, 155)
 
         case (.gainWash, .light): return OKLCH(0.955, 0.030, 155)
@@ -186,7 +186,7 @@ enum Palette {
         case (.gainWash, .dark): return OKLCH(0.290, 0.045, 155)
         case (.gainWash, .darkHighContrast): return OKLCH(0.320, 0.060, 155)
 
-        case (.loss, .light): return OKLCH(0.530, 0.160, 30)
+        case (.loss, .light): return OKLCH(0.545, 0.185, 27)
         case (.loss, .lightHighContrast): return OKLCH(0.440, 0.160, 30)
         case (.loss, .dark): return OKLCH(0.730, 0.140, 28)
         case (.loss, .darkHighContrast): return OKLCH(0.820, 0.110, 30)
@@ -251,22 +251,30 @@ enum Palette {
 
         var chroma: Double {
             switch self {
-            case .teal, .sky, .olive: 0.105
-            case .brown: 0.075
+            case .teal: 0.112
+            case .sky, .olive: 0.125
+            case .brown: 0.085
             case .slate: 0.025
-            default: 0.135
+            default: 0.160
             }
         }
     }
 
     static func category(_ hue: CategoryHue, _ appearance: Appearance) -> OKLCH {
         switch appearance {
-        case .light: OKLCH(0.600, hue.chroma, hue.angle)
+        case .light: OKLCH(0.615, hue.chroma, hue.angle)
         case .lightHighContrast: OKLCH(0.500, hue.chroma, hue.angle)
         case .dark: OKLCH(0.730, hue.chroma * 0.9, hue.angle)
         case .darkHighContrast: OKLCH(0.820, hue.chroma * 0.8, hue.angle)
         }
     }
+
+    /// The lead panel: deep petrol, lighter at the top left. Its content always uses the dark appearance's roles.
+    static let lead = (top: OKLCH(0.335, 0.062, 224), bottom: OKLCH(0.235, 0.045, 236))
+    /// Roles drawn on the lead panel, checked against its lighter end.
+    static let leadPromises: [(role: ColorRole, minimum: Double)] = [
+        (.text, 4.5), (.textSecondary, 4.5), (.accent, 4.5), (.gain, 4.5), (.loss, 3.0), (.caution, 4.5),
+    ]
 
     /// The text on a filled accent control. Checked against `accent` in every appearance.
     static func onAccent(_ appearance: Appearance) -> OKLCH {

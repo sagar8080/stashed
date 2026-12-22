@@ -162,7 +162,7 @@ private struct StatementDraftEditor: View {
                 Button("Add transactions") {
                     guard let account else { return }
                     Task { await state.resolveStatement(draft, account: account) }
-                }.buttonStyle(.borderedProminent)
+                }.buttonStyle(PulseAction(primary: true))
                     .disabled(account == nil || draft.rows.isEmpty || invalidRows || invalidBalances || (gap ?? 0) != 0)
                     .accessibilityIdentifier("review-post")
             }

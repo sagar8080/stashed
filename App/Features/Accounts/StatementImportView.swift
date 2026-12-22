@@ -118,7 +118,7 @@ struct StatementImportView: View {
                         Button("Done", action: finish).accessibilityIdentifier("import-batch-done")
                         Spacer()
                         Button("View history") { state.destination = .history; finish() }
-                            .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                            .buttonStyle(PulseAction(primary: true)).keyboardShortcut(.defaultAction)
                             .accessibilityIdentifier("import-view-history")
                     }
                 }
@@ -367,11 +367,11 @@ private struct StatementFileReview: View {
                             guard state.statementBatch.activeID == file.id, state.showingAddData, state.source == .file else { return }
                             if await state.saveForReview(draft) { finish(.queued, plan, nil, nil) }
                         }
-                    }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(saving || state.isBusy)
+                    }.buttonStyle(PulseAction(primary: true)).keyboardShortcut(.defaultAction).disabled(saving || state.isBusy)
                         .accessibilityIdentifier("import-for-review")
                 } else {
                     Button(state.statementBatch.isBatch ? "Import and continue" : "Import statement") { save() }
-                        .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                        .buttonStyle(PulseAction(primary: true)).keyboardShortcut(.defaultAction)
                         .accessibilityIdentifier("import-commit").disabled(!canSave || state.statementBatch.automatic != nil)
                 }
             }

@@ -38,6 +38,15 @@ for appearance in Appearance.allCases {
     else if verbose { print(String(format: "%-18@ onAccent on accent %5.2f:1", "\(appearance)" as NSString, onAccent)) }
 }
 
+// The lead panel is petrol in every appearance, and its content takes the dark roles.
+for contrast in [Appearance.dark, .darkHighContrast] {
+    for promise in Palette.leadPromises {
+        let ratio = Palette.value(promise.role, contrast).contrast(with: Palette.lead.top)
+        let line = String(format: "lead panel %-14@ %5.2f:1 (needs %.1f)", promise.role.rawValue as NSString, ratio, promise.minimum)
+        if ratio < promise.minimum { failures.append(line) } else if verbose { print(line) }
+    }
+}
+
 if failures.isEmpty {
     print("Palette: every promised pairing meets its contrast minimum in light, dark and both Increase Contrast appearances.")
 } else {

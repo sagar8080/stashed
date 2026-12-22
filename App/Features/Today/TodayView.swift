@@ -41,11 +41,12 @@ struct TodayView: View {
     @State private var trial: Decimal?
     @State private var trialText = ""
     @State private var showingTrial = false
-    @State private var showingReserves = false
+    @State private var showingReserves = true
     @State private var cushionText = ""
     @State private var showingCushion = false
     @State private var width: CGFloat = 1000
     @State private var scroll = ScrollPosition()
+    @Environment(\.colorScheme) private var scheme
 
     private struct Request: Equatable, Sendable {
         var revision: UInt64
@@ -74,16 +75,16 @@ struct TodayView: View {
     var body: some View {
         let query = request
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: Metrics.sectionGap) {
+            LazyVStack(alignment: .leading, spacing: PS.gap) {
                 header
                 if state.snapshot.accounts.isEmpty {
                     firstAccount
                 } else if let report {
                     LedgerHealthView(state: state)
-                    lead(report).reportSurface()
+                    lead(report)
                     lists(report).reportSurface()
                     recap
-                    if !report.budgets.isEmpty { budgetStrip(report.budgets) }
+                    if !report.budgets.isEmpty { budgetStrip(report.budgets).reportSurface() }
                     HomeWorth(history: report.worthHistory, currency: currency) { state.selectionDate = today; state.destination = .accounts }.reportSurface()
                     TodayInsights(state: state, events: report.base?.events, wide: wide)
                     if report.recent != nil { recent(report).reportSurface() }
@@ -196,7 +197,7 @@ struct TodayView: View {
         EmptyMessage(symbol: "building.columns", title: "Your first account",
                      detail: "Connect your accounts to see what is safe to spend, what is due and what needs a look.") {
             HStack {
-                Button("Connect a bank") { state.add(.plaid) }.buttonStyle(.borderedProminent)
+                Button("Connect a bank") { state.add(.plaid) }.buttonStyle(PulseAction(primary: true))
                 Button("Import a statement") { state.add(.file) }
                 Button("Add a balance") { state.add(.manual) }
             }
@@ -209,7 +210,7 @@ struct TodayView: View {
            let recap = state.recap(of: last) {
             VStack(alignment: .leading, spacing: Space.x3) {
                 SectionHeader(last.formatted(.dateTime.month(.wide)) + " in review") {
-                    Button("Open the month") { state.showOverview(month: last) }.buttonStyle(.link)
+                    Button("Open the month") { state.showOverview(month: last) }.buttonStyle(TextLink())
                 }
                 ForEach(recap.lines.prefix(4), id: \.self) { Text($0).fixedSize(horizontal: false, vertical: true) }
             }.reportSurface().accessibilityElement(children: .contain).accessibilityIdentifier("home-recap")
@@ -240,17 +241,20 @@ struct TodayView: View {
                 TodayForecastChart(forecast: forecast, past: report.past, now: state.reference, currency: currency)
                     .padding(.top, Space.x4).id(safe.accountID)
             }
-            if wide {
-                HStack(alignment: .top, spacing: Space.x10) {
-                    safeColumn(safe, pay: pay).frame(width: min(420, max(320, width * 0.35)))
-                    chart
+            Group {
+                if wide {
+                    HStack(alignment: .top, spacing: Space.x10) {
+                        safeColumn(safe, pay: pay).frame(width: min(400, max(320, width * 0.32)))
+                        chart
+                    }.fixedSize(horizontal: false, vertical: true)
+                } else {
+                    VStack(alignment: .leading, spacing: Space.x8) { safeColumn(safe, pay: pay); chart }
                 }
-            } else {
-                VStack(alignment: .leading, spacing: Space.x8) { safeColumn(safe, pay: pay); chart }
-            }
+            }.leadSurface()
         } else {
             EmptyMessage(symbol: "calendar.badge.clock", title: "No forecast yet",
                          detail: "Safe to spend needs a checking or savings account with a balance from the last \(CashForecaster.oldestBalance) days and 13 weeks of transactions before it.")
+                .reportSurface()
         }
     }
 
@@ -263,9 +267,8 @@ struct TodayView: View {
             HStack(spacing: Space.x3) {
                 VStack(alignment: .leading, spacing: Space.x1) {
                     Text(short ? "Shortfall \(period)" : "Safe to spend \(period)").font(.role(.heading))
-                    Text((estimate ? "~" : "") + money(abs(safe.available), currency)).font(.role(.figureLead))
+                    MoneyFigure((estimate ? "~" : "") + money(abs(safe.available), currency), .display)
                         .foregroundStyle(short ? Color.loss : Color.text)
-                        .lineLimit(1).minimumScaleFactor(0.7)
                         .accessibilityIdentifier("today-safe")
                 }
                 Spacer(minLength: Space.x1)
@@ -308,6 +311,7 @@ struct TodayView: View {
                 .padding(.top, Space.x2)
             }
             .font(.role(.bodyStrong)).padding(.vertical, Space.x1)
+            Spacer(minLength: 0)
             Rule()
             let range = safe.afterUsualSpending
             if range.lowerBound == safe.available && range.upperBound == safe.available {
@@ -337,22 +341,20 @@ struct TodayView: View {
                     showingCushion = true
                 }
                 .controlSize(.small).accessibilityIdentifier("today-cushion")
-                .popover(isPresented: $showingCushion, arrowEdge: .bottom) { cushionForm }
+                .popover(isPresented: $showingCushion, arrowEdge: .bottom) { cushionForm.environment(\.colorScheme, scheme) }
                 if safe.setAside > 0 {
-                    Button("Savings goals") { state.destination = .savings }.buttonStyle(.link)
+                    Button("Savings goals") { state.destination = .savings }.buttonStyle(TextLink())
                 }
             }
             .padding(.top, Space.x1)
         }
-        .padding(Space.x5)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.well, in: RoundedRectangle(cornerRadius: Radius.container))
     }
 
     private func budgetStrip(_ budgets: [BudgetSnapshot]) -> some View {
         VStack(alignment: .leading, spacing: Space.x3) {
             SectionHeader(today.formatted(.dateTime.month(.wide)) + " budgets") {
-                Button("All budgets") { openBudget(nil) }.buttonStyle(.link)
+                Button("All budgets") { openBudget(nil) }.buttonStyle(TextLink())
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Space.x4), count: min(wide ? 3 : 2, budgets.count)),
                       spacing: Space.x3) {
@@ -370,8 +372,6 @@ struct TodayView: View {
                                   marker: budget.activity.finished ? nil : budget.activity.elapsedFraction)
                             Caption(money(budget.activity.spent, currency) + " of " + money(budget.limit.limit, currency) + " spent")
                         }
-                        .padding(Space.x3)
-                        .background(Color.well, in: RoundedRectangle(cornerRadius: Radius.element))
                         .contentShape(Rectangle())
                         .accessibilityElement(children: .combine)
                     }
@@ -414,7 +414,7 @@ struct TodayView: View {
             HStack {
                 Button("No cushion") { applyCushion(0) }
                 Spacer()
-                Button("Save", action: saveCushion).buttonStyle(.borderedProminent).disabled(amount(cushionText) == nil)
+                Button("Save", action: saveCushion).buttonStyle(PulseAction(primary: true)).disabled(amount(cushionText) == nil)
             }
         }
         .padding(Space.x4).frame(width: 280)
@@ -448,7 +448,7 @@ struct TodayView: View {
             HStack {
                 Button("Clear") { trial = nil; trialText = ""; showingTrial = false }.disabled(trial == nil)
                 Spacer()
-                Button("Show", action: saveTrial).buttonStyle(.borderedProminent).disabled(amount(trialText) == nil)
+                Button("Show", action: saveTrial).buttonStyle(PulseAction(primary: true)).disabled(amount(trialText) == nil)
             }
         }
         .padding(Space.x4).frame(width: 300)
@@ -490,7 +490,7 @@ struct TodayView: View {
             SectionHeader("Needs attention") {
                 if report.reviewCount > 0 {
                     Button("Show all \(report.reviewCount)") { state.destination = .review }
-                        .buttonStyle(.link).accessibilityIdentifier("today-review-all")
+                        .buttonStyle(TextLink()).accessibilityIdentifier("today-review-all")
                 }
             }
             if report.reviewCount == 0 {
@@ -552,7 +552,7 @@ struct TodayView: View {
         let shown = Array(events.prefix(8))
         return VStack(alignment: .leading, spacing: Space.x3) {
             SectionHeader(hasPay ? "Before payday" : "Due in the next \(safe.days) days") {
-                Button("All recurring") { state.destination = .recurring }.buttonStyle(.link)
+                Button("All recurring") { state.destination = .recurring }.buttonStyle(TextLink())
             }
             if events.contains(where: { $0.kind == .pay && $0.date == today }) {
                 Caption("Pay expected today is excluded from safe to spend until it posts.")

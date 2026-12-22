@@ -102,7 +102,7 @@ struct AddDataView: View {
             Label("Stored on this Mac", systemImage: "lock").font(.role(.caption)).foregroundStyle(Color.textSecondary)
             Spacer()
             if state.isBusy { ProgressView().controlSize(.small) }
-            Button(title, action: action).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+            Button(title, action: action).buttonStyle(PulseAction(primary: true)).keyboardShortcut(.defaultAction)
                 .disabled(disabled || state.isBusy)
         }.padding(.top, Space.x2)
     }

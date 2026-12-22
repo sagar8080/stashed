@@ -38,7 +38,7 @@ struct LockedWorkspaceView: View {
                 Button(useRecovery ? "Use Touch ID" : "Use recovery key…") {
                     recoveryText = ""
                     useRecovery.toggle()
-                }.buttonStyle(.link).disabled(state.isBusy)
+                }.buttonStyle(TextLink()).disabled(state.isBusy)
             case .recoveryRequired:
                 EmptyMessage(symbol: "key", title: "Enter your recovery key",
                              detail: "This Mac can’t unlock your records automatically. This happens after moving to a new Mac or restoring its files. Enter the recovery key you saved when you set up Stashed.")
@@ -48,7 +48,7 @@ struct LockedWorkspaceView: View {
                              detail: "Stashed can’t find the key to your saved records. Restore a backup with its recovery key.")
             }
             Button("Restore from Backup…") { state.showingRestore = true }
-                .buttonStyle(.link).disabled(state.isBusy)
+                .buttonStyle(TextLink()).disabled(state.isBusy)
                 .accessibilityIdentifier("restore-backup")
         }
         .reportSurface().frame(maxWidth: 520)

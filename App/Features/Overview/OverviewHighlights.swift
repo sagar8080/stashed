@@ -18,7 +18,6 @@ struct OverviewHighlights: View {
                           : AnyLayout(VStackLayout(alignment: .leading, spacing: Space.x4))
         layout {
             if months.contains(where: { $0.hasCashActivity || $0.displayBalance != nil }) {
-                Panel {
                     VStack(alignment: .leading, spacing: Space.x3) {
                         HStack {
                             Text("Monthly trends").font(.role(.heading))
@@ -39,18 +38,17 @@ struct OverviewHighlights: View {
                             VStack(alignment: .leading, spacing: Space.x2) {
                                 Caption("Latest balance across all accounts")
                                 if let value = values.last { Text(money(value, flow.currency)).font(.role(.figure)) }
-                                Button("View assets and debts", action: openWorth).buttonStyle(.link)
+                                Button("View assets and debts", action: openWorth).buttonStyle(TextLink())
                             }.frame(maxWidth: .infinity, minHeight: 200, alignment: .leading)
                         } else if !balance && !months.contains(where: \.hasCashActivity) {
                             Caption("No posted income or spending in this period.").frame(minHeight: 200)
                         } else {
                             MonthTrend(values: months, currency: flow.currency, balance: balance, open: openMonth)
                         }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                }
+                    }.pulseCard()
             }
             if !flow.categories.isEmpty {
-                Panel { SpendingMix(flow: flow, inspect: inspect) }
+                SpendingMix(flow: flow, inspect: inspect).pulseCard()
             }
         }
     }
@@ -95,10 +93,10 @@ private struct MonthTrend: View {
                 if balance, let total = point.displayBalance {
                     AreaMark(x: .value("Month", index), yStart: .value("Base", axis.domain.lowerBound),
                              yEnd: .value("Balance", amountValue(total)), series: .value("Segment", segments[index]))
-                        .foregroundStyle(Color.accent.opacity(0.12)).accessibilityHidden(true)
+                        .foregroundStyle(Color.accent.fade).accessibilityHidden(true)
                     LineMark(x: .value("Month", index), y: .value("Balance", amountValue(total)),
                              series: .value("Segment", segments[index]))
-                        .foregroundStyle(Color.accent).lineStyle(.init(lineWidth: 2)).accessibilityHidden(true)
+                        .foregroundStyle(Color.accent).lineStyle(.init(lineWidth: 2.5, lineCap: .round, lineJoin: .round)).accessibilityHidden(true)
                     PointMark(x: .value("Month", index), y: .value("Balance", amountValue(total)))
                         .symbol(point.isEstimated ? .diamond : .circle)
                         .foregroundStyle(Color.accent).symbolSize(32)
@@ -108,12 +106,12 @@ private struct MonthTrend: View {
                     if let income = point.income { RectangleMark(xStart: .value("Start", Double(index) - 0.35), xEnd: .value("End", Double(index) - 0.03),
                                   yStart: .value("Lower", min(0, amountValue(income))),
                                   yEnd: .value("Upper", max(0, amountValue(income))))
-                        .foregroundStyle(Color.gain).cornerRadius(2)
+                        .foregroundStyle(Color.gain).cornerRadius(4)
                         .accessibilityLabel("Income, " + month).accessibilityValue(money(income, currency)) }
                     RectangleMark(xStart: .value("Start", Double(index) + 0.03), xEnd: .value("End", Double(index) + 0.35),
                                   yStart: .value("Lower", min(0, amountValue(spending))),
                                   yEnd: .value("Upper", max(0, amountValue(spending))))
-                        .foregroundStyle(Color.accent).cornerRadius(2)
+                        .foregroundStyle(Color.accent).cornerRadius(4)
                         .accessibilityLabel("Spending, " + month).accessibilityValue(money(spending, currency))
                 }
             }
@@ -130,7 +128,7 @@ private struct MonthTrend: View {
         }
         .chartYAxis {
             AxisMarks(position: .leading, values: axis.ticks) { mark in
-                AxisGridLine()
+                AxisGridLine().foregroundStyle(Color.rule)
                 if let value = mark.as(Double.self) { AxisValueLabel { Text(axis.label(value)) } }
             }
         }
@@ -145,7 +143,7 @@ private struct MonthTrend: View {
                 }
             }
         }
-        .frame(height: 170)
+        .frame(height: 220)
         .accessibilityIdentifier("overview-monthly-chart")
     }
 
@@ -197,9 +195,9 @@ private struct SpendingMix: View {
             }
             HStack(spacing: Space.x4) {
                 Chart(parts) { part in
-                    SectorMark(angle: .value("Spent", amountValue(part.amount)), innerRadius: .ratio(pie ? 0 : 0.68),
-                               angularInset: parts.count > 1 ? 1 : 0)
-                        .foregroundStyle(part.tint)
+                    SectorMark(angle: .value("Spent", amountValue(part.amount)), innerRadius: .ratio(pie ? 0 : 0.74),
+                               angularInset: parts.count > 1 ? 1.5 : 0)
+                        .cornerRadius(4).foregroundStyle(part.tint)
                 }
                 .chartLegend(.hidden)
                 .chartOverlay { proxy in
@@ -210,7 +208,7 @@ private struct SpendingMix: View {
                             let x = location.x - frame.midX, y = location.y - frame.midY
                             let radius = min(frame.width, frame.height) / 2
                             let distance = hypot(x, y)
-                            guard distance <= radius, pie || distance >= radius * 0.68 else { return }
+                            guard distance <= radius, pie || distance >= radius * 0.74 else { return }
                             let turn = atan2(x, -y) / (2 * Double.pi)
                             let target = (turn < 0 ? 1 + turn : turn) * amountValue(flow.spent)
                             var total = 0.0

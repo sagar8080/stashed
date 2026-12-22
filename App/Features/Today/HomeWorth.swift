@@ -15,13 +15,15 @@ struct HomeWorth: View {
         let runs = shown.reduce(into: [Int]()) { runs, month in runs.append((runs.last ?? 0) + (month.displayBalance == nil ? 1 : 0)) }
         let known = shown.filter { $0.displayBalance != nil }
         let latest = history.last?.displayBalance
+        let totals = known.compactMap { $0.displayBalance.map(amountValue) }
+        let low = totals.min() ?? 0, high = totals.max() ?? 1, room = max((high - low) * 0.2, abs(high) * 0.02, 1), base = low - room
         VStack(alignment: .leading, spacing: Space.x3) {
             SectionHeader("Net worth") {
                 HStack(spacing: Space.x3) {
                     if history.count > 3 {
                         PulseTabs(labels: ["3M", "6M", "1Y", "All"], value: $range, identifier: { "home-worth-\($0)" })
                     }
-                    Button("Accounts", action: open).buttonStyle(.link).accessibilityIdentifier("home-worth-open")
+                    Button("Accounts", action: open).buttonStyle(TextLink()).accessibilityIdentifier("home-worth-open")
                 }
             }
             Figure(label: history.last?.isEstimated == true ? "Estimated" : "Latest balances", value: latest.map { money($0, currency, cents: true) } ?? "—",
@@ -31,6 +33,8 @@ struct HomeWorth: View {
                 Chart {
                     ForEach(shown.indices, id: \.self) { index in
                         if let amount = shown[index].displayBalance {
+                            AreaMark(x: .value("Month", shown[index].date), yStart: .value("Base", base), yEnd: .value("Balance", amountValue(amount)), series: .value("Run", runs[index]))
+                                .foregroundStyle(Color.accent.fade).accessibilityHidden(true)
                             LineMark(x: .value("Month", shown[index].date), y: .value("Balance", amountValue(amount)), series: .value("Run", runs[index]))
                                 .foregroundStyle(Color.accent).lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
                             PointMark(x: .value("Month", shown[index].date), y: .value("Balance", amountValue(amount)))
@@ -40,7 +44,12 @@ struct HomeWorth: View {
                                 .accessibilityValue((shown[index].isEstimated ? "Estimated " : "") + money(amount, currency, cents: true))
                         }
                     }
-                }.chartYScale(domain: .automatic(includesZero: false)).frame(height: 160)
+                }.chartYScale(domain: base...(high + room)).frame(height: 190)
+                    .chartXAxis { AxisMarks { _ in AxisValueLabel().foregroundStyle(Color.textSecondary) } }
+                    .chartYAxis { AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { tick in
+                        AxisGridLine().foregroundStyle(Color.rule)
+                        if let value = tick.as(Double.self) { AxisValueLabel { Text(axisMoney(Decimal(value), currency)).foregroundStyle(Color.textSecondary) } }
+                    } }
                 if known.contains(where: \.isEstimated) { Caption("Diamonds are estimates from a reported balance and posted transactions.") }
             } else {
                 Caption("The trend appears after another monthly balance.")

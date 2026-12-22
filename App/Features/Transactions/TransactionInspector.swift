@@ -194,7 +194,7 @@ struct TransactionInspector: View {
                     Button("Create rule") {
                         state.acceptRuleOffer(offer)
                         self.offer = nil
-                    }.buttonStyle(.borderedProminent).accessibilityIdentifier("transaction-create-rule")
+                    }.buttonStyle(PulseAction(primary: true)).accessibilityIdentifier("transaction-create-rule")
                     Button("Not now") { self.offer = nil }.accessibilityIdentifier("transaction-skip-rule")
                 }
             }

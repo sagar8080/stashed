@@ -640,7 +640,7 @@ private struct WorkbookContent: View {
                     guard pendingChat?.id == item.id else { return }
                     sendChat(item)
                 }
-                .buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command)
+                .buttonStyle(PulseAction(primary: true)).keyboardShortcut(.return, modifiers: .command)
                 .accessibilityIdentifier("ask-send")
             }
         }

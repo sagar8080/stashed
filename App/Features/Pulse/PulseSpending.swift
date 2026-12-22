@@ -10,15 +10,21 @@ extension PulseContent {
                     PulseHeading("Where your money went") { rows(report.now.expenses,"Spending, " + report.now.rangeLabel) }
                     HStack(spacing:Space.x6) {
                         if !mix.isEmpty {
-                            PulseRing(slices:mix,center:value(report.now.flow.spent),caption:"Categories").frame(width:206,height:206)
+                            PulseRing(slices:mix,center:value(report.now.flow.spent),caption:"Spent").frame(width:226,height:226)
                         }
                         VStack(alignment:.leading,spacing:Space.x3) {
                             if report.now.observed {
-                                Text(value(report.now.flow.netSpending)).pulseMetric()
-                                PulseNote(report.now.days == report.now.monthDays ? "Net spending in " + report.now.rangeLabel : "Net spending, " + report.now.rangeLabel)
+                                // The ring already prints this total unless refunds reduce it.
+                                if mix.isEmpty || report.now.flow.netSpending != report.now.flow.spent {
+                                    Text(value(report.now.flow.netSpending)).pulseMetric()
+                                    PulseNote("Net spending, " + report.now.rangeLabel)
+                                }
+                                VStack(spacing:Space.x2) {
+                                    ForEach(mix) { PulseLegend($0.name,$0.color,value($0.amount)) }
+                                }
                                 if report.now.flow.refunds>0 { PulseNote("Reduced by "+value(report.now.flow.refunds)+" in refunds beyond purchases in the same category.") }
                                 if let item = report.increases.first {
-                                    Text(item.name+" rose "+value(item.delta)).font(PS.heading)
+                                    Text(item.name+" rose "+value(item.delta)).font(PS.strong).padding(.top,Space.x1)
                                     PulseNote(compareDates)
                                 }
                             } else { PulseNote("No income or spending recorded for this period.") }
@@ -35,7 +41,10 @@ extension PulseContent {
                             HStack(spacing:Space.x4) {
                                 Image(systemName:CategoryStyle.symbol(for:item.name)).pulseSymbol(tone(item.name))
                                 VStack(spacing:Space.x2) {
-                                    PulseLegend(item.name,tone(item.name),value(item.amount))
+                                    HStack {
+                                        Text(item.name).font(.role(.bodyStrong)); Spacer()
+                                        Text(value(item.amount)).font(.role(.amountStrong))
+                                    }
                                     PulseBar(fraction:largest>0 ? amountValue(abs(item.amount)/largest) : 0,tone:tone(item.name))
                                 }
                                 if report.comparable {
@@ -133,10 +142,11 @@ extension PulseContent {
                             .position(by:.value("Measure","Income")).foregroundStyle(PS.sea).cornerRadius(4)
                     }
                     BarMark(x:.value("Period",p.label),y:.value("Spending",amountValue(p.flow.netSpending)))
-                        .position(by:.value("Measure","Spending")).foregroundStyle(PS.peach).cornerRadius(4)
+                        .position(by:.value("Measure","Spending")).foregroundStyle(PS.accent).cornerRadius(4)
                 }
-            }.chartXScale(domain:report.calendarPeriods.suffix(6).map(\.label)).chartYAxis(.hidden).frame(height:96)
-            HStack { PulseLegend("Income",PS.sea); PulseLegend("Spending",PS.peach); PulseNote(report.now.rangeLabel) }
+            }.chartXScale(domain:report.calendarPeriods.suffix(6).map(\.label)).chartYAxis(.hidden)
+                .chartXAxis { AxisMarks { _ in AxisValueLabel().foregroundStyle(Color.textSecondary) } }.frame(height:130)
+            HStack { PulseLegend("Income",PS.sea); PulseLegend("Spending",PS.accent) }
         }.pulseCard()
     }
 }

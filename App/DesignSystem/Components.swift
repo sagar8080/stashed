@@ -54,9 +54,7 @@ struct Figure: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.x1) {
             Caption(label)
-            Text(value)
-                .font(.role(lead ? .figureLead : .figure)).foregroundStyle(tint)
-                .lineLimit(1).minimumScaleFactor(0.7).figureMotion(value)
+            MoneyFigure(value, lead ? .figureLead : .figure).foregroundStyle(tint).figureMotion(value)
             if let change { ChangeLabel(change) }
             if let detail {
                 Text(detail).font(.role(.caption)).foregroundStyle(.textSecondary).lineLimit(1)
@@ -162,9 +160,7 @@ struct StatCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.x1) {
             Caption(label)
-            Text(value)
-                .font(.role(lead ? .figureLead : .figure)).foregroundStyle(tint)
-                .lineLimit(1).minimumScaleFactor(0.6).figureMotion(value)
+            MoneyFigure(value, lead ? .figureLead : .title).foregroundStyle(tint).figureMotion(value)
             // One line, kept even when empty, so figures and trends line up across a row of cards.
             Group {
                 if let change { ChangeLabel(change, oneLine: true) }
@@ -172,16 +168,23 @@ struct StatCard: View {
             }.frame(height: 18, alignment: .leading)
             Spacer(minLength: Space.x2)
             if trend.compactMap({ $0 }).count > 1 {
-                Sparkline(points: trend, tint: trendTint, showsZero: trendCrossesZero).frame(height: 30)
+                Sparkline(points: trend, tint: trendTint, showsZero: trendCrossesZero).frame(height: 44)
             }
         }
-        .padding(Space.x4)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(.well, in: RoundedRectangle(cornerRadius: Radius.element))
+        .modifier(StatSurface(lead: lead))
         .help(explanation ?? "")
         .accessibilityElement(children: .combine)
         .accessibilityHint(explanation ?? "")
         .accessibilityIdentifier(identifier ?? "")
+    }
+}
+
+/// The figure a screen is about sits on the lead panel; the ones beside it on white.
+private struct StatSurface: ViewModifier {
+    let lead: Bool
+    func body(content: Content) -> some View {
+        if lead { content.leadSurface(inset: Space.x5) } else { content.padding(Space.x5).cardSurface() }
     }
 }
 
@@ -227,8 +230,10 @@ struct Sparkline: View {
                 area.addLine(to: CGPoint(x: segment.last!.x, y: floor))
                 area.addLine(to: CGPoint(x: segment.first!.x, y: floor))
                 area.closeSubpath()
-                context.fill(area, with: .color(tint.opacity(0.1)))
-                context.stroke(line, with: .color(tint), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                let top = segment.map(\.y).min() ?? 0
+                context.fill(area, with: .linearGradient(.init(colors: [tint.opacity(0.28), tint.opacity(0.02)]),
+                                                         startPoint: CGPoint(x: 0, y: top), endPoint: CGPoint(x: 0, y: max(top + 1, floor))))
+                context.stroke(line, with: .color(tint), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
             }
             if let last = points.last, let last {
                 let end = position(points.count - 1, amountValue(last))
@@ -239,7 +244,7 @@ struct Sparkline: View {
     }
 }
 
-/// A category's symbol in its colour on a pale square of the same colour. The same square
+/// A category's symbol cut out of a solid tile in its colour. The same square
 /// marks the category in a ledger row, a cash-flow band and a budget line.
 struct CategoryIcon: View {
     let category: String
@@ -249,9 +254,9 @@ struct CategoryIcon: View {
         let tint = Color.category(category)
         Image(systemName: CategoryStyle.symbol(for: category))
             .font(.system(size: size * 0.52, weight: .semibold))
-            .foregroundStyle(tint)
+            .foregroundStyle(.canvas)
             .frame(width: size, height: size)
-            .background(tint.opacity(0.15), in: RoundedRectangle(cornerRadius: size * 0.27))
+            .background(tint, in: RoundedRectangle(cornerRadius: size * 0.29, style: .continuous))
             .accessibilityHidden(true)
     }
 }
@@ -279,8 +284,9 @@ struct RowDisclosure: View {
 /// A hairline between rows or sections.
 struct Rule: View {
     var axis: Axis = .horizontal
+    @Environment(\.onLead) private var onLead
     var body: some View {
-        Rectangle().fill(.rule)
+        Rectangle().fill(onLead ? PS.leadRule : Color.rule)
             .frame(width: axis == .vertical ? Metrics.hairline : nil, height: axis == .horizontal ? Metrics.hairline : nil)
             .accessibilityHidden(true)
     }
@@ -301,14 +307,16 @@ struct Meter: View {
 
     private var isOver: Bool { fraction > 1 }
 
+    @Environment(\.onLead) private var onLead
+
     var body: some View {
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: Radius.inner).fill(.dataContext)
-                    .frame(height: 6)
+                RoundedRectangle(cornerRadius: Radius.inner).fill(onLead ? PS.leadRule : Color.dataContext.opacity(0.6))
+                    .frame(height: 8)
                 RoundedRectangle(cornerRadius: Radius.inner)
                     .fill(isOver && overIsAttention ? Color.attention : tint)
-                    .frame(width: proxy.size.width * min(max(fraction, 0), 1), height: 6)
+                    .frame(width: proxy.size.width * min(max(fraction, 0), 1), height: 8)
                     .motion(.value, value: fraction)
                 if let marker, marker < 1 {
                     // A hairline taller than the bar, with a gap of canvas either side so it reads on any fill.
@@ -423,5 +431,64 @@ struct MonthStepper: View {
         .disabled(next < earliest || next > start(latest))
         .accessibilityLabel(offset < 0 ? "Previous month" : "Next month")
         .accessibilityIdentifier(offset < 0 ? "month-previous" : "month-next")
+    }
+}
+
+/// An amount changed in place: nudge it a step, or type it exactly. It saves on Return, on a nudge, or when the field loses focus.
+struct AmountStepper: View {
+    let label: String
+    let value: Decimal
+    let currency: String
+    var step: Decimal = 5
+    let identifier: String
+    /// Whether the amount was kept.
+    let save: (Decimal) -> Bool
+    @State private var text = ""
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        HStack(spacing: 0) {
+            nudge("minus", -step)
+            HStack(spacing: Space.half) {
+                Text(money(0, currency).replacingOccurrences(of: "0", with: "")).foregroundStyle(PS.secondary).accessibilityHidden(true)
+                TextField(label, text: $text)
+                    .textFieldStyle(.plain).labelsHidden().fixedSize().focused($typing).onSubmit(commit)
+                    .accessibilityLabel(label + ", " + currency).accessibilityIdentifier(identifier)
+            }
+            .font(.role(.amountStrong)).frame(minWidth: 72).contentShape(Rectangle()).onTapGesture { typing = true }
+            nudge("plus", step)
+        }
+        .background(PS.ink.opacity(0.05), in: RoundedRectangle(cornerRadius: Radius.element, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.element, style: .continuous).strokeBorder(PS.ink.opacity(0.12)))
+        .onAppear { reset() }
+        .onChange(of: value) { reset() }
+        .onChange(of: typing) { if !typing { commit() } }
+    }
+
+    private func nudge(_ symbol: String, _ change: Decimal) -> some View {
+        Button { let next = value + change; if next > 0 { _ = save(next) } } label: {
+            Image(systemName: symbol).frame(width: 30, height: 30).contentShape(Rectangle())
+        }
+        .buttonStyle(.pressable).foregroundStyle(PS.accent).disabled(value + change <= 0)
+        .accessibilityLabel((change < 0 ? "Lower " : "Raise ") + label.lowercased() + " by " + money(abs(change), currency))
+        .accessibilityIdentifier(identifier + (change < 0 ? "-lower" : "-raise"))
+    }
+
+    private func reset() { text = NSDecimalNumber(decimal: value).stringValue }
+    private func commit() {
+        guard let amount = parsedMoney(text, currency: currency), amount > 0 else { reset(); return }
+        if amount != value, !save(amount) { reset() }
+    }
+}
+
+/// The handle on a chart that can be dragged.
+struct ChartKnob: View {
+    var tint: Color = .accent
+    var active = false
+    var body: some View {
+        Circle().fill(PS.bright).overlay(Circle().strokeBorder(tint, lineWidth: 4))
+            .frame(width: 18, height: 18)
+            .background(Circle().fill(tint.opacity(active ? 0.35 : 0.18)).frame(width: active ? 38 : 30, height: active ? 38 : 30))
+            .frame(width: 40, height: 40).contentShape(Circle())
     }
 }

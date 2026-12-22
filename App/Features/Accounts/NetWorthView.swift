@@ -56,13 +56,13 @@ private struct WorthHistoryChart: View {
                         let x = Double(slot.id)
                         AreaMark(x: .value("Month", x), yStart: .value("Floor", low - pad),
                                  yEnd: .value("Net worth", amountValue(value)), series: .value("Run", slot.series))
-                            .foregroundStyle(Color.accentWash)
+                            .foregroundStyle(Color.accent.fade)
                         LineMark(x: .value("Month", x), y: .value("Net worth", amountValue(value)),
                                  series: .value("Run", slot.series))
                             .foregroundStyle(Color.accent).lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
                         if slot.date == focus {
                             RuleMark(x: .value("Selected month", x))
-                                .foregroundStyle(Color.ruleStrong).lineStyle(StrokeStyle(dash: [3, 4]))
+                                .foregroundStyle(PS.bright.opacity(0.35)).lineStyle(StrokeStyle(dash: [3, 4]))
                         }
                         PointMark(x: .value("Month", x), y: .value("Net worth", amountValue(value)))
                             .symbol(slot.estimated ? .diamond : .circle)
@@ -76,7 +76,7 @@ private struct WorthHistoryChart: View {
             .chartXAxis(.hidden)
             .chartYAxis {
                 AxisMarks(position: .trailing, values: ticks.map(amountValue)) { tick in
-                    AxisGridLine(stroke: StrokeStyle(lineWidth: Metrics.hairline, dash: [3, 4])).foregroundStyle(Color.rule)
+                    AxisGridLine(stroke: StrokeStyle(lineWidth: Metrics.hairline, dash: [3, 4])).foregroundStyle(PS.leadRule)
                     if let value = tick.as(Double.self) {
                         AxisValueLabel {
                             Text(compactTicks ? axisMoney(Decimal(value), currency) : money(Decimal(value), currency, cents: true))
@@ -118,7 +118,7 @@ private struct WorthHistoryChart: View {
                             .font(.role(.caption)).fontWeight(active ? .semibold : .regular)
                             .foregroundStyle(active ? Color.accent : Color.textSecondary)
                             .frame(maxWidth: .infinity, minHeight: Metrics.minimumTarget)
-                            .background(active ? Color.accentWash : Color.clear, in: RoundedRectangle(cornerRadius: Radius.inner))
+                            .background(active ? PS.glass : Color.clear, in: RoundedRectangle(cornerRadius: Radius.inner))
                             .contentShape(Rectangle())
                     }.buttonStyle(.row).disabled(slot.value == nil)
                         .accessibilityLabel(slot.date.formatted(.dateTime.month(.wide).year()))
@@ -235,7 +235,8 @@ private struct WorthExplorer: View {
             let index = readings.firstIndex { $0.date == focus } ?? readings.count - 1
             let current = readings[index]
             let window = visible(through: end ?? latest.date)
-            VStack(alignment: .leading, spacing: Space.x5) {
+            VStack(alignment: .leading, spacing: PS.gap) {
+                VStack(alignment: .leading, spacing: Space.x5) {
                 controls(index: index)
                 heading(index: index)
                 let plotting = window.compactMap(\.total).count > 1
@@ -246,7 +247,8 @@ private struct WorthExplorer: View {
                     Label("~ Estimated from a reported balance and posted transactions." + (plotting ? " Diamonds mark months with estimates." : ""),
                           systemImage: "diamond").font(.role(.caption)).foregroundStyle(Color.textSecondary)
                 }
-                Rule()
+                }.leadSurface()
+                VStack(alignment: .leading, spacing: Space.x5) {
                 if current.position.assets > 0 || current.position.liabilities > 0 {
                     BalanceComposition(position: current.position, currency: currency) { account in
                         state.openLedger(accountID: account.id, month: account.asOf)
@@ -261,6 +263,7 @@ private struct WorthExplorer: View {
                     Spacer()
                     Caption("\(current.position.accounts.count) of \(current.position.accounts.count + current.position.missing.count) accounts")
                 }.accessibilityIdentifier("worth-details")
+                }.reportSurface()
             }
         }
     }

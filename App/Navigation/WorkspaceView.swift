@@ -77,7 +77,8 @@ struct WorkspaceView: View {
                                     }
                                 }
                             }
-                            if state.destination == .recurring {
+                            // These lay out their own cards.
+                            if [.recurring, .accounts, .budgets, .savings, .cards, .insights].contains(state.destination) {
                                 detail
                             } else {
                                 detail.reportSurface()
@@ -89,7 +90,7 @@ struct WorkspaceView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .foregroundStyle(PS.ink).tint(PS.accent)
+            .foregroundStyle(PS.ink).tint(PS.accent).buttonStyle(QuietButton()).menuStyle(.button)
             .background(PS.canvas.ignoresSafeArea())
             .sheet(item: vaultSheet) { sheet in
                 switch sheet {

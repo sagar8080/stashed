@@ -99,7 +99,7 @@ struct OverviewView: View {
                                 state.selectionDate = state.reference
                                 state.destination = .accounts
                             })
-                            .reportSurface().padding(.top, Space.x5).id(OverviewSection.balance)
+                            .padding(.top, Space.x5).id(OverviewSection.balance)
                         }
                         let partial = report.priorToDate.flatMap { $0.month == selectedMonth ? $0 : nil }
                         let prior = partial?.flow ?? calendar.date(byAdding: .month, value: -1, to: selectedMonth).flatMap { report.cashFlows[$0] }
@@ -197,7 +197,7 @@ struct OverviewView: View {
         EmptyMessage(symbol: "building.columns", title: "Your first account",
                      detail: "Connect a bank or import a statement to see your cash flow. You can also record an account balance yourself.") {
             HStack {
-                Button("Connect SimpleFIN") { state.add(.bank) }.buttonStyle(.borderedProminent)
+                Button("Connect SimpleFIN") { state.add(.bank) }.buttonStyle(PulseAction(primary: true))
                 Button("Import a statement") { state.add(.file) }
                 Button("Add a balance") { state.add(.manual) }
             }
@@ -362,16 +362,20 @@ private struct OverviewCards {
                 guard let first = months.used.first, months.leftOut > 0 else { return nil }
                 return "Since " + first.formatted(.dateTime.month(.abbreviated).year()) + ", " + AppState.count(months.leftOut, "month") + " left out"
             }
+            // The month under way would always dip at the end, so the line stops at the last whole month.
+            let whole = report.trend.filter { calendar.dateInterval(of: .month, for: $0.date).map { $0.end <= state.throughToday.addingTimeInterval(1) } ?? false }
             func total(_ label: String, _ value: Decimal, _ explanation: String, _ id: String, signed: Bool = false,
-                       needsIncome: Bool = true) -> StatCard {
+                       needsIncome: Bool = true, trend: [Decimal?] = [], tint: Color = .accent) -> StatCard {
                 let observed = observed && (knowsIncome || !needsIncome)
                 return StatCard(label: label, value: observed ? (signed ? signedMoney(value, currency) : money(value, currency)) : "—",
                          tint: signed ? .change(value) : .text, change: nil, note: observed ? since : (flow.transactions.isEmpty ? "No posted activity" : "Income not recorded"),
-                         explanation: explanation + (since == nil ? "" : ". Months without income records are left out"), identifier: id)
+                         explanation: explanation + (since == nil ? "" : ". Months without income records are left out"),
+                         trend: trend, trendTint: tint, trendCrossesZero: true, identifier: id)
             }
-            income = total("Income", flow.netIncome, "Posted income after reversals", "overview-income")
-            spending = total("Spending", flow.netSpending, "Purchases after refunds, excluding transfers", "overview-spending", needsIncome: false)
-            net = total(netLabel, flow.netSavings, "Income less spending before transfers", "overview-net", signed: true)
+            income = total("Income", flow.netIncome, "Posted income after reversals", "overview-income", trend: whole.map(\.income), tint: .gain)
+            spending = total("Spending", flow.netSpending, "Purchases after refunds, excluding transfers", "overview-spending", needsIncome: false, trend: whole.map(\.spending))
+            net = total(netLabel, flow.netSavings, "Income less spending before transfers", "overview-net", signed: true,
+                        trend: whole.map { month in month.income.flatMap { income in month.spending.map { income - $0 } } }, tint: .gain)
             return
         }
         let history = report.months.filter { $0.date <= period.date }

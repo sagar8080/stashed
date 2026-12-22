@@ -19,7 +19,8 @@ struct InsightWorkspace: View {
         let query = Query(revision: state.ledgerRevision, currency: state.currency, period: state.selectionDate,
                           cutoffDay: Calendar.current.startOfDay(for: state.periodEnd), excludedBills: state.reviewDecisions.notBills, preferences: state.preferences)
         let goals = state.preferences.goals.filter { $0.currency.caseInsensitiveCompare(state.currency) == .orderedSame && Calendar.current.isDate(state.reference, equalTo: state.selectionDate, toGranularity: .month) }
-        VStack(alignment: .leading, spacing: Space.x5) {
+        VStack(alignment: .leading, spacing: Metrics.sectionGap) {
+            VStack(alignment: .leading, spacing: Space.x5) {
             PlanningHeading(title: "Financial review") {
                 if ready { Text(insights.count.formatted() + (insights.count == 1 ? " finding" : " findings")).font(.role(.body)).foregroundStyle(Color.textSecondary) }
             }
@@ -75,6 +76,7 @@ struct InsightWorkspace: View {
                 Text("Try another month to compare bills, rewards and progress toward your goals.")
                     .foregroundStyle(Color.textSecondary)
             }
+            }.reportSurface()
             SpendingPatternsSection(state: state)
         }.task(id: query) {
             ready = false

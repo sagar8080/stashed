@@ -25,6 +25,14 @@ struct PaceChart: View {
     var limit: Decimal?
     var tint: Color = .accent
     var height: CGFloat = 180
+    /// When set, the limit line can be dragged; the new amount arrives on release. Returns whether it was kept.
+    var onLimit: ((Decimal) -> Bool)?
+    /// The limit under the pointer, and the scale it was picked up on, which must not move while dragging.
+    @State private var draft: Decimal?
+    @State private var held: Double?
+
+    /// Drags settle on multiples of 5; an exact amount can be typed beside the chart.
+    static let step: Decimal = 5
 
     private struct Point: Identifiable { let id: Int; let day: Int; let amount: Double }
     private func points(_ values: [Decimal]) -> [Point] {
@@ -33,7 +41,10 @@ struct PaceChart: View {
 
     var body: some View {
         let current = points(pace.current), previous = points(pace.previous)
+        let limit = draft ?? self.limit
         let over = limit.map { pace.spent > $0 } ?? false
+        let amounts = (current + previous).map(\.amount) + [amountValue(self.limit ?? 0)]
+        let low = min(0, amounts.min() ?? 0), high = held ?? max(1, amounts.max() ?? 1) * (onLimit == nil ? 1.12 : 1.35)
         VStack(alignment: .leading, spacing: Space.x2) {
             Chart {
                 ForEach(previous) { point in
@@ -42,7 +53,7 @@ struct PaceChart: View {
                 }
                 ForEach(current) { point in
                     AreaMark(x: .value("Day", point.day), y: .value("Spent", point.amount))
-                        .foregroundStyle((over ? Color.attention : tint).opacity(0.12))
+                        .foregroundStyle((over ? Color.attention : tint).fade)
                 }
                 ForEach(current) { point in
                     LineMark(x: .value("Day", point.day), y: .value("Spent", point.amount), series: .value("Month", "This month"))
@@ -50,19 +61,28 @@ struct PaceChart: View {
                 }
                 if let limit, limit > 0 {
                     RuleMark(y: .value("Limit", amountValue(limit)))
-                        .foregroundStyle(Color.ruleStrong).lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 4]))
-                        .annotation(position: .top, alignment: .leading, spacing: Space.x1) { Caption("Limit, " + money(limit, currency)) }
+                        .foregroundStyle(onLimit == nil ? Color.ruleStrong : Color.text)
+                        .lineStyle(StrokeStyle(lineWidth: onLimit == nil ? 1 : 1.5, dash: onLimit == nil ? [2, 4] : []))
+                        .annotation(position: .top, alignment: .leading, spacing: Space.x1,
+                                    overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
+                            Text("Limit, " + money(limit, currency) + (draft == nil ? "" : pace.spent > limit
+                                ? ", " + money(pace.spent - limit, currency) + " over" : ", " + money(limit - pace.spent, currency) + " left"))
+                                .font(.role(draft == nil ? .caption : .bodyStrong)).foregroundStyle(draft == nil ? Color.textSecondary : Color.text)
+                        }
                 }
                 if let last = current.last, last.day > 0 {
                     PointMark(x: .value("Day", last.day), y: .value("Spent", last.amount))
                         .foregroundStyle(over ? Color.attention : tint).symbolSize(50)
                         .annotation(position: last.day > pace.daysInMonth * 3 / 4 ? .topLeading : .topTrailing, spacing: Space.x1,
                                     overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
-                            Text(money(pace.spent, currency)).font(.role(.bodyStrong)).foregroundStyle(over ? Color.attention : Color.text)
+                            // Beside a limit that can be dragged the handle needs the room, and the amount is written next to the chart.
+                            if onLimit == nil { Text(money(pace.spent, currency)).font(.role(.bodyStrong)).foregroundStyle(over ? Color.attention : Color.text) }
                         }
                 }
             }
             .chartXScale(domain: 0...max(1, pace.daysInMonth, pace.previous.count))
+            .chartYScale(domain: low...high)
+            .chartOverlay { proxy in if onLimit != nil, let limit { knob(proxy, limit: limit, high: high) } }
             .chartXAxis {
                 AxisMarks(values: [1, 8, 15, 22, pace.daysInMonth].filter { $0 <= pace.daysInMonth }) { value in
                     AxisGridLine().foregroundStyle(Color.rule)
@@ -89,8 +109,29 @@ struct PaceChart: View {
                         HStack(spacing: 3) { ForEach(0..<3, id: \.self) { _ in Rectangle().fill(Color.dataNeutral).frame(width: 4, height: 1.5) } }
                     }
                 }
+                if onLimit != nil { Spacer(minLength: 0); Caption("Drag the line to change the limit") }
             }.accessibilityHidden(true)
         }
+        .onChange(of: self.limit) { draft = nil; held = nil }
+    }
+
+    private func knob(_ proxy: ChartProxy, limit: Decimal, high: Double) -> some View {
+        GeometryReader { geometry in
+            if let anchor = proxy.plotFrame, let y = proxy.position(forY: amountValue(limit)) {
+                let plot = geometry[anchor]
+                ChartKnob(tint: pace.spent > limit ? .attention : tint, active: draft != nil)
+                    .position(x: plot.maxX - 14, y: plot.minY + y)
+                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named("pace")).onChanged { drag in
+                        guard let value: Double = proxy.value(atY: min(max(drag.location.y, plot.minY), plot.maxY) - plot.minY), value.isFinite else { return }
+                        held = high
+                        draft = max(Self.step, Decimal(Int((value / amountValue(Self.step)).rounded())) * Self.step)
+                    }.onEnded { _ in
+                        if let next = draft, next != self.limit, onLimit?(next) == true { return }
+                        draft = nil; held = nil
+                    })
+                    .pointerStyle(.rowResize)
+            }
+        }.coordinateSpace(.named("pace"))
     }
 }
 
@@ -198,6 +239,7 @@ struct TrendTile: View {
                 }
                 HStack(alignment: .firstTextBaseline, spacing: Space.x2) {
                     Text(trend.hasCurrentRecords ? money(trend.latest, currency) : "—").font(.role(.figure)).monospacedDigit()
+                        .lineLimit(1).fixedSize()
                     if !trend.hasCurrentRecords {
                         Caption("No records")
                     } else if !trend.hasUsual {
@@ -216,8 +258,8 @@ struct TrendTile: View {
                 .frame(height: 44)
                 .accessibilityHidden(true)
             }
-            .padding(Space.x3).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.well, in: RoundedRectangle(cornerRadius: Radius.element))
+            .padding(Space.x4).frame(maxWidth: .infinity, alignment: .leading)
+            .cardSurface()
             .contentShape(Rectangle())
         }
         .buttonStyle(.row).allowsHitTesting(action != nil)
@@ -733,7 +775,7 @@ struct MiniBars: View {
             for (index, value) in numbers.enumerated() {
                 let barHeight = max(2, size.height * value / top)
                 let rect = CGRect(x: CGFloat(index) * (width + gap), y: size.height - barHeight, width: width, height: barHeight)
-                context.fill(Path(roundedRect: rect, cornerRadius: 2), with: .color(tint.opacity(index == numbers.count - 1 ? 1 : 0.4)))
+                context.fill(Path(roundedRect: rect, cornerRadius: 3), with: .color(tint.opacity(index == numbers.count - 1 ? 1 : 0.35)))
             }
         }
         .growsIn(from: .bottom)

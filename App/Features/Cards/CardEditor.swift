@@ -203,7 +203,7 @@ struct CardEditor: View {
                 ForEach(template.notes, id: \.self) { Caption($0) }
                 HStack(spacing: Space.x3) {
                     Link("Open the issuer’s page", destination: template.source)
-                    Button("I checked these today") { draft.checkedOn = state.reference }.buttonStyle(.link)
+                    Button("I checked these today") { draft.checkedOn = state.reference }.buttonStyle(TextLink())
                 }.font(.role(.caption))
             }
         }

@@ -36,26 +36,13 @@ enum Destination: String, CaseIterable, Identifiable {
         }
     }
 
-    var subtitle: String {
+    /// Only where the title does not already say what the screen is for.
+    var subtitle: String? {
         switch self {
-        case .today: "What is safe to spend, what needs attention and what is due"
-        case .overview: "Your financial snapshot"
-        case .transactions: "Find a payment or change its category"
         case .review: "Confirm payments, transfers and categories"
-        case .categories: "Organize how you track your spending"
-        case .spend: "Where your money went"
-        case .flow: "Follow the money"
-        case .charts: "Trends and comparisons"
-        case .insights: "Spot changes in bills and spending"
-        case .history: "See how your money changed over time"
-        case .budgets: "Monthly limits and spending by category"
-        case .savings: "Track progress toward your savings goals"
-        case .recurring: "Plan for upcoming bills and subscriptions"
+        case .cards: "The best card for each purchase"
         case .opportunities: "A monthly plan you can adjust"
-        case .cards: "The best card for each purchase, and what each one earns"
-        case .accounts: "What you own, what you owe and how it changed"
-        case .portfolio: "Holdings, debt and long-term plans"
-        case .workbook: "Ask about your money and explore the numbers"
+        default: nil
         }
     }
 }

@@ -105,6 +105,18 @@ private func row(_ id: String, _ amount: Decimal, on date: Date, accountID: Stri
         .projectedDate(from: date(1, 1), calendar: calendar) == date(1, 1))
     #expect(SavingsGoal(name: "Trip", target: 1000, saved: 1, monthlyContribution: 0)
         .projectedDate(from: date(1, 1), calendar: calendar) == nil)
+    // The contribution for a chosen finish: whole when it can be, never short, never later than asked.
+    let trip = SavingsGoal(name: "Trip", target: 15_000, saved: 10_800, monthlyContribution: 0)
+    #expect(trip.contribution(finishingIn: 10) == 420)
+    #expect(trip.contribution(finishingIn: 9) == 467)
+    #expect(trip.contribution(finishingIn: 0) == nil)
+    #expect(SavingsGoal(name: "Trip", target: 100, saved: 100, monthlyContribution: 5).contribution(finishingIn: 3) == nil)
+    #expect(SavingsGoal(name: "Small", target: 10, saved: 0, monthlyContribution: 0).contribution(finishingIn: 9) == Decimal(string: "1.12"))
+    for months in 1...120 {
+        let amount = trip.contribution(finishingIn: months)!
+        #expect(amount * Decimal(months) >= 4_200)
+        #expect(SavingsGoal(name: "Trip", target: 15_000, saved: 10_800, monthlyContribution: amount).months! <= months)
+    }
 }
 
 @Test func sampleReconcilesAndIncludesObservedTrends() throws {

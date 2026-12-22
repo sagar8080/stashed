@@ -10,7 +10,7 @@ Where the app still diverges is tracked in [docs/design/audit.md](docs/design/au
 
 ## Every window
 
-Use the same warm canvas, paper panels, petrol selection, type scale and spacing in Pulse, detailed tools, setup, settings and Ask. Lead with the purpose of the screen. Keep the next action close to the answer. Let headers wrap their controls below the title on smaller windows. Use native controls for forms and menus. Respect Increase Contrast and make disabled actions visibly different.
+Use the same cool canvas, white cards, one petrol lead panel, petrol selection, type scale and spacing in Pulse, detailed tools, setup, settings and Ask. Lead with the purpose of the screen. Keep the next action close to the answer. Let headers wrap their controls below the title on smaller windows. Use native controls for forms and menus. Respect Increase Contrast and make disabled actions visibly different.
 
 Explain sharing in ordinary language. Show the reviewed question, recipient, context and local alternative before sending. Keep saved answers readable without exposing model instructions, serialized requests or diagnostic codes. Make a copy of the prepared details available only on explicit request. A saved failure describes a past attempt. Every waiting state needs a way out.
 
@@ -48,8 +48,9 @@ Use [the Insights prototype](Design/Mockups/stashed-insights.html) as the visual
 ## System
 
 - **Idea.** A ledger you can read at a glance: the answer first, the reason beside it, the record one click away.
-- **Look.** Paper and ink. A warm near-white canvas, charcoal greys, and one deep petrol
-  accent used the way a pen is used: for what you are looking at and what you can do. Money speaks in the
+- **Look.** Calm white, one deep note. A cool, very light canvas, white cards, and one rich petrol panel per
+  screen that holds the figure the screen is about, set large, with its own chart. Petrol is also the accent,
+  used the way a pen is used: for what you are looking at and what you can do. Money speaks in the
   colours every finance app uses, green for gain and red for loss, in Stashed's own forest and rust shades,
   and each spending category keeps one colour and one symbol everywhere it appears.
 - **Platform.** A native macOS 27 app. System sidebar, toolbar, controls, menus and materials; the identity
@@ -58,37 +59,41 @@ Use [the Insights prototype](Design/Mockups/stashed-insights.html) as the visual
 
 ## Colour
 
-`App/DesignSystem/Palette.swift` holds the source values in OKLCH, neutral hue 88 and accent hue 218. Every role resolves per
+`App/DesignSystem/Palette.swift` holds the source values in OKLCH, neutral hue 250 and accent hue 224. Every role resolves per
 appearance: light, dark, and both Increase Contrast variants. Dark is re-derived from the same hues, not inverted.
 `Scripts/design-check.sh` fails the build if any promised pairing drops below its WCAG minimum.
 
 | Role | Job | Light | Dark |
 | --- | --- | --- | --- |
-| `canvas` | The reading surface | `#FDFCFB` | `#181714` |
-| `well` | A quiet fill that groups without a border | `#F4F2EE` | `#24231F` |
-| `text` | Body text and figures | `#201E18` | `#EDEBE7` |
-| `textSecondary` | Labels, captions, supporting text | `#646058` | `#B4B1AA` |
-| `textTertiary` | Placeholder and disabled only; never carries information alone | `#8F8C85` | `#7D7A74` |
-| `rule` | Hairlines between rows (decorative, below 3:1 on purpose) | `#E1DFDB` | `#34332E` |
-| `ruleStrong` | Edges that carry meaning: a zero line, a selection marker | `#89867F` | `#83807A` |
-| `accent` | The selection, links, the primary action, the spending series | `#02667A` | `#72BED3` |
-| `accentWash` | Behind selected content | `#DDF1F7` | `#1F3136` |
-| `gain` | Money in, and any move in the good direction | `#247448` | `#68CD8F` |
+| `canvas` | The reading surface | `#FBFCFE` | `#15171A` |
+| `well` | A quiet fill that groups without a border | `#EFF3F6` | `#202327` |
+| `text` | Body text and figures | `#1A1F24` | `#E8EBEF` |
+| `textSecondary` | Labels, captions, supporting text | `#5B6168` | `#ACB2B7` |
+| `textTertiary` | Placeholder and disabled only; never carries information alone | `#888D92` | `#767B80` |
+| `rule` | Hairlines between rows (decorative, below 3:1 on purpose) | `#DDE0E3` | `#303337` |
+| `ruleStrong` | Edges that carry meaning: a zero line, a selection marker | `#82878C` | `#7C8186` |
+| `accent` | The selection, links, the primary action, the spending series | `#006784` | `#66C9EC` |
+| `accentWash` | Behind selected content | `#DEF0F8` | `#203137` |
+| `gain` | Money in, and any move in the good direction | `#007E46` | `#61DA92` |
 | `gainWash` | Behind a gain: a surplus band, a rising candle's body | `#E1F7E7` | `#173221` |
-| `loss` | Any move in the bad direction | `#B63C2E` | `#F38275` |
+| `loss` | Any move in the bad direction | `#C5312E` | `#F38275` |
 | `lossWash` | Behind a loss: a deficit band | `#FFEBE7` | `#3F221E` |
 | `caution` | A budget ahead of its pace: at this rate it ends over. Always with words and a symbol | `#985C00` | `#E9B452` |
 | `attention` | Needs action now. Always with words or a symbol | `#AE4022` | `#EC9979` |
 | `attentionWash` | Behind a message about it | `#FDECE7` | `#3D241D` |
 | `positive` | Done or settled. Always with words or a symbol | `#2A7257` | `#7ECAA9` |
-| `dataNeutral` | Chart marks that are data but carry no direction or category | `#89867E` | `#89867E` |
-| `dataContext` | Reference marks behind the data: last month, a range, a target | `#D3D1CB` | `#45423C` |
+| `dataNeutral` | Chart marks that are data but carry no direction or category | `#81878D` | `#81878D` |
+| `dataContext` | Reference marks behind the data: last month, a range, a target | `#CDD1D6` | `#3E4348` |
 
 Category colours are ten hues at one lightness (`Palette.CategoryHue`), each at least 3:1 on `canvas` and `well`
-in every appearance: Housing blue `#2686CB`, Groceries teal `#009490`, Dining orange `#BD6526`, Shopping magenta
-`#B75C92`, Transport amber `#A57800`, Subscriptions violet `#9369C0`, Utilities sky `#158EAB`, Health olive
-`#7B893A`, Travel brown `#A7715E`, and slate `#798090` for Other and transfers (light values; dark, high-contrast
+in every appearance: Housing blue `#008BDD`, Groceries teal `#009996`, Dining orange `#CC6200`, Shopping magenta
+`#C5579A`, Transport amber `#B07A00`, Subscriptions violet `#9B67D1`, Utilities sky `#0095B8`, Health olive
+`#7E8E29`, Travel brown `#B1735D`, and slate `#7D8594` for Other and transfers (light values; dark, high-contrast
 and the rest are in `Scripts/design-check.sh --table`). Any other category name gets a stable hue from its letters.
+
+The window itself uses `PS.canvas` (`#F3F5F7`, `#0F1215`) behind `PS.panel` cards (`#FFFFFF`, `#191D21`).
+The lead panel runs from `Palette.lead.top` to `Palette.lead.bottom` in every appearance and its content always takes
+the dark roles; `Palette.leadPromises` lists the pairings that are checked on it. Lines on it use `PS.leadRule`.
 
 Rules:
 
@@ -114,7 +119,8 @@ Rules:
 
 ## Type
 
-SF Pro throughout, two weights (regular and semibold), six sizes on a 1.2 ratio from the macOS body size of 13 pt.
+SF Pro throughout, two weights (regular and semibold), six sizes on a 1.2 ratio from the macOS body size of 13 pt, and one display size.
+`MoneyFigure` sets the cents of a large amount smaller, so it reads at a glance and stays exact.
 Numeric roles use tabular digits so columns align.
 
 | Role | Size | Weight | Use |
@@ -126,7 +132,8 @@ Numeric roles use tabular digits so columns align.
 | `heading` | 16 | semibold | A section inside a screen, a sheet title |
 | `figure` | 19 | semibold | A supporting figure |
 | `title` | 22 | semibold | The screen's name |
-| `figureLead` | 32 | semibold | The one figure the screen is about; at most one per screen |
+| `figureLead` | 32 | semibold | The one figure the screen is about, when it has no lead panel |
+| `display` | 50 | semibold | The figure on a lead panel, and the amount being typed in a sheet |
 | `code` | 16 mono | regular | Text copied character by character (a recovery key) |
 
 Labels are sentence case and never tracked or set in capitals. No size below 11 pt. macOS has no Dynamic Type,
@@ -136,11 +143,13 @@ so sizes are fixed and the system text-size setting governs only the sidebar.
 
 - **Space** is a 4 pt grid: `Space.x1` 4, `x2` 8, `x3` 12, `x4` 16, `x5` 20, `x6` 24, `x8` 32, `x10` 40, `x12` 48.
 - **Radius**, one per nesting level: `Radius.inner` 4 (marks inside content), `element` 8 (wells, fields), `container` 12 (sheets the app draws).
-- **Layout.** Content is capped at `Metrics.contentWidth` (1480 pt) with `Metrics.screenInset` (32 pt) margins; wider windows add margin, not line length. Sections are `Metrics.sectionGap` (40 pt) apart and separated by space or a `Rule`, not by boxes.
+- **Layout.** Content is capped at `Metrics.contentWidth` (1480 pt) with `Metrics.screenInset` (32 pt) margins; wider windows add margin, not line length. Cards are `PS.gap` (20 pt) apart; inside a card, sections are separated by space or a `Rule`, not by more boxes.
 - **Targets.** Icon-only controls are at least `Metrics.minimumTarget` (28 pt). Whole rows are the target, never just the chevron.
 
 ## Structure
 
+- **One lead panel per screen** (`leadSurface()`), at the top, only where one figure or answer is the point: Home, Overview,
+  Accounts, Budgets, Goals and Cards. Everything else is a white card (`reportSurface()`, `pulseCard()`).
 - **One lead figure per screen** (`lead: true`), with up to three supporting figures beside it. A dashboard
   opens with them as `StatCard`s: the lead card wider, each card with its change against the prior period
   (`ChangeLabel`) and its recent trend (`Sparkline`), as most finance dashboards do. Lists of records are never cards.
@@ -148,10 +157,14 @@ so sizes are fixed and the system text-size setting governs only the sidebar.
 - **One level of disclosure.** Row → inspector or ledger. Deeper detail opens a sheet, not a third column.
 - **Four states per region.** Every region that loads data defines loading, empty (`EmptyMessage` with the one action that fills it), error (words in `attention` with what to do) and filled.
 - **Budgets lead with what is left** ("$247 left", "$688 left for 17 days"); spent is the supporting line.
-  Each meter takes its status colour, `gain` on track, `caution` ahead of pace, `attention` over, with a today
+  A category's meter keeps its category colour on track and turns `caution` ahead of pace and `attention` over, with a today
   marker where spending would be at an even pace, and a `BudgetStatusLabel` in words and a symbol beside it.
   A running month compares with the same days of the month before ("vs Oct 1–14"), never with a whole month;
   on its last day it compares with the whole month before.
+- **Change it where you see it.** A limit is dragged on its own chart, a goal's finish date on its projection. Beside every
+  handle (`ChartKnob`) an `AmountStepper` takes the exact amount by keyboard, and Undo puts the old one back. Sheets
+  are for creating and deleting; they lead with the amount, set large, and say what it comes to as it is typed.
+- **Subtitles** only where the title does not already say what the screen is for.
 - **Sidebar** lists the eight areas. Show Imports only when statements wait for a decision. Expanding Accounts reveals exact
   balances in the selected currency, grouped by type. Selecting an account opens its transactions.
   Debt keeps its minus sign and stays neutral. Keep the searchable All screens button above the footer.
@@ -195,7 +208,7 @@ Implemented in `App/DesignSystem/Money.swift`. Always format through `money`, `s
 - **What is due** (`DueTimeline`): stems along a line of dates, pay above in `gain`, bills below in `accent`, taller for larger.
 - **Insight lives where the person already is.** Today carries the month's charts and findings; other screens draw their own subject. No finding is only reachable from the Insights screen.
 - **Position before length before area.** Aligned bars and lines on a shared baseline; bars start at zero; one y-axis.
-- **No gradients, shadows or 3D in marks.** Translucency only where marks overlap.
+- **No shadows or 3D in marks.** The area under a line fades from its own colour to nothing (`Color.fade`); no other gradient. Bars are solid, with the current period at full strength and earlier ones lighter where one period is selected.
 - **A second cue besides colour** for every series a chart distinguishes: line style (income solid, spending
   dashed), point shape (circle, diamond), fill (hollow, filled), or a label in words.
 - **The title or caption states the message** ("For every $100 earned, about $41 remained"), and every chart has a key in words.
@@ -243,6 +256,8 @@ One way to show each of these. Use the component, never a local version.
 | `PeriodControl` | The month a screen shows, with All time where offered | On the right of `ScreenHeader`. Shared by every screen that follows the selected month |
 | `AttentionRow` | One problem: a word for its kind, what happened, why it matters and what to do | A symbol joins the word when it is urgent. One main action |
 | `StatCard` | One figure with one change line and an optional trend | Every card in a row has the same height and lines up, with or without a change or trend |
+| `AmountStepper` | One amount changed in place | Saves on Return, on a nudge or when the field loses focus. An invalid amount goes back to the saved one |
+| `QuietButton`, `PulseAction`, `TextLink` | The three buttons | Quiet is the window's default. One `PulseAction(primary: true)` per region. `TextLink` for going somewhere |
 | `TransactionInspector` | One transaction | Always in this order: name, facts, category, note, transfer, refund, receipt, corrections, privacy |
 
 ## The Floor, for SwiftUI
@@ -252,9 +267,9 @@ Not waivable. `Scripts/design-check.sh` enforces the mechanical ones outside `Ap
 1. No literal colours: no `Color(red:…)`, `Color(hue:…)`, `.white`, `.black`, `.red`, `.green` etc. Name a role.
 2. No literal fonts: no `.system(size:)`, no `.font(.caption)` text styles. Use `.role(_)`.
 3. No `.tracking`, no `.textCase(.uppercase)`, no tracked or capitalised labels.
-4. No gradients anywhere in content.
+4. No gradients in feature code. The only two are in the design system: the lead panel and the fade under a line.
 5. No middle-dot strings, no arrows glued to link text, no decorative dots. Join metadata with commas or put it in columns.
-6. No card inside a card, no border-plus-shadow boxes, no Liquid Glass in the content layer.
+6. No card inside a card, no Liquid Glass in the content layer. A card has one recipe, `cardSurface()`: a hairline and a soft lift.
 7. Every interactive element is reachable by keyboard and has an accessibility label; selected state is exposed with `.isSelected`.
 8. Every animation goes through the motion tokens and respects Reduce Motion.
 9. No invented figures. Sample data is labelled as sample.

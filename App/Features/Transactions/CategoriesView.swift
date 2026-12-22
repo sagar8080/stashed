@@ -97,7 +97,7 @@ struct CategoriesView: View {
                     }
                     HStack(spacing: Space.x3) {
                         Button("Update " + AppState.count(changes.count, "transaction")) { Task { _ = await state.refreshCategories() } }
-                            .buttonStyle(.borderedProminent).disabled(state.isBusy || state.isLocked)
+                            .buttonStyle(PulseAction(primary: true)).disabled(state.isBusy || state.isLocked)
                             .accessibilityIdentifier("category-refresh")
                         if moves.count > 6 {
                             Button(showingMoves ? "Show fewer" : "Show all \(moves.count) changes") { showingMoves.toggle() }
@@ -173,7 +173,7 @@ struct CategoriesView: View {
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel, action: cancel).keyboardShortcut(.cancelAction)
-                Button(action, action: commit).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                Button(action, action: commit).buttonStyle(PulseAction(primary: true)).keyboardShortcut(.defaultAction)
                     .disabled(text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }.padding(Space.x5).frame(width: 380).background(Color.canvas).foregroundStyle(Color.text)

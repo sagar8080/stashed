@@ -42,6 +42,14 @@ struct PerformancePanel: View {
     func amount(_ n: Decimal) -> String { money(n, report.currency, cents: true) }
     func percent(_ n: Decimal?) -> String { n?.formatted(.percent.precision(.fractionLength(2))) ?? "—" }
 
+    /// Always holds zero, and stays a real range when every return is zero.
+    private func scale(_ periods: [InvestmentPeriod]) -> ClosedRange<Double> {
+        let rates = periods.flatMap { [$0.returnRate(calendar: .current), market?.returnRate(from: $0.start.date, to: $0.id, calendar: .current)] }
+            .compactMap { $0.map { amountValue($0 * 100) } }
+        let low = min(0, rates.min() ?? 0), high = max(0, rates.max() ?? 0), room = max((high - low) * 0.1, high == low ? 1 : 0)
+        return (low < 0 || high == low ? low - room : 0)...(high > 0 || high == low ? high + room : 0)
+    }
+
     var body: some View {
         let periods = report.performance[account.id] ?? []
         VStack(alignment: .leading, spacing: Space.x3) {
@@ -50,13 +58,24 @@ struct PerformancePanel: View {
                 Chart(periods) { period in
                     if let rate = period.returnRate(calendar: .current) {
                         BarMark(x: .value("Date", period.id), y: .value("Return (%)", amountValue(rate * 100)))
-                            .foregroundStyle(PS.accent.opacity(current.id == period.id ? 1 : 0.45))
+                            .foregroundStyle(PS.accent.opacity(current.id == period.id ? 1 : 0.35)).cornerRadius(Radius.inner)
+                        // A return of exactly zero has no bar to draw, so it gets a point on the line.
+                        if rate == 0 {
+                            PointMark(x: .value("Date", period.id), y: .value("Return (%)", 0.0))
+                                .foregroundStyle(PS.accent.opacity(current.id == period.id ? 1 : 0.35))
+                        }
                     }
                     if let rate = market?.returnRate(from: period.start.date, to: period.id, calendar: .current) {
                         PointMark(x: .value("Date", period.id), y: .value("Price change (%)", amountValue(rate * 100)))
-                            .foregroundStyle(PS.peach)
+                            .symbol(.diamond).foregroundStyle(PS.peach)
                     }
-                }.frame(height: 185).chartXSelection(value: $selection)
+                    RuleMark(y: .value("Return (%)", 0.0)).foregroundStyle(PS.rule).lineStyle(StrokeStyle(lineWidth: Metrics.hairline))
+                }
+                .chartYAxis { AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { tick in
+                    AxisGridLine().foregroundStyle(Color.rule)
+                    if let value = tick.as(Double.self) { AxisValueLabel { Text(value.formatted(.number.precision(.fractionLength(0...1))) + "%") } }
+                } }
+                .chartYScale(domain: scale(periods)).frame(height: 185).chartXSelection(value: $selection)
                 HStack {
                     Picker("Period ending", selection: Binding(get: { current.id }, set: { selection = $0 })) {
                         ForEach(periods) { Text($0.id.formatted(date: .abbreviated, time: .omitted)).tag($0.id) }
@@ -73,7 +92,9 @@ struct PerformancePanel: View {
                         state.openLedger(selection: LedgerSelection(label: "Investment transfers", rows: current.flows), allTime: true)
                     }.buttonStyle(PulseAction())
                 }
-                PulseNote("Bars estimate returns with Modified Dietz, weighting recorded transfers by days invested. Missing transfers can distort returns. Unresolved entries suppress the estimate. Dots show price changes between matching dates only, excluding dividends and split adjustments.")
+                DisclosureGroup("How returns are estimated") {
+                    PulseNote("Bars estimate returns with Modified Dietz, weighting recorded transfers by days invested. A dot on the line is a return of zero. Missing transfers can distort returns. Unresolved entries suppress the estimate. Diamonds show price changes between matching dates only, excluding dividends and split adjustments.")
+                }
             } else {
                 PulseNote("Returns need two monthly balance reports. You can track a benchmark or check a holding’s price now.")
             }

@@ -48,25 +48,38 @@ struct PlanEditorView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.x5) {
             Text(editor.title).font(PlanningType.title).foregroundStyle(PS.ink)
-            Form {
-                switch editor {
-                case .budget:
-                    categoryPicker
-                    TextField("Monthly limit (\(state.currency))", text: $value).accessibilityIdentifier("plan-value")
-                case .goal:
-                    TextField("Goal name", text: $name).accessibilityIdentifier("plan-name")
-                    TextField("Target (\(state.currency))", text: $value).accessibilityIdentifier("plan-value")
-                    TextField("Saved so far", text: $second).accessibilityIdentifier("plan-second")
-                    TextField("Monthly contribution", text: $third).accessibilityIdentifier("plan-third")
+            switch editor {
+            case .budget:
+                HStack(spacing: Space.x3) {
+                    CategoryIcon(category: category, size: 32)
+                    categoryPicker.labelsHidden().accessibilityLabel("Category")
                 }
-            }.textFieldStyle(.roundedBorder)
+                bigAmount("Each month", field: "Monthly limit (\(state.currency))")
+                if let usual = state.budgetSuggestions.first(where: { SpendingCategory.key($0.category) == SpendingCategory.key(category) }) {
+                    HStack(spacing: Space.x2) {
+                        Text("Usually about " + money(usual.typical, state.currency)).foregroundStyle(Color.textSecondary)
+                        Button("Use " + money(usual.suggested, state.currency)) { value = NSDecimalNumber(decimal: usual.suggested).stringValue }
+                            .controlSize(.small).accessibilityIdentifier("plan-usual")
+                    }.font(.role(.body))
+                }
+            case .goal:
+                TextField("Goal name", text: $name, prompt: Text("What are you saving for?")).textFieldStyle(.plain)
+                    .font(.role(.title)).accessibilityIdentifier("plan-name")
+                Rule()
+                bigAmount("Target", field: "Target (\(state.currency))")
+                HStack(spacing: Space.x4) {
+                    small("Saved so far", text: $second, id: "plan-second")
+                    small("Monthly contribution", text: $third, id: "plan-third")
+                }
+                Text(outlook).font(.role(.body)).foregroundStyle(Color.textSecondary).accessibilityIdentifier("plan-outlook")
+            }
             HStack {
                 if editing {
                     Button("Delete…", role: .destructive) { confirmDelete = true }.accessibilityIdentifier("plan-delete")
                 }
                 Spacer()
                 Button("Cancel") { dismiss() }.accessibilityIdentifier("plan-cancel").keyboardShortcut(.cancelAction)
-                Button("Save") { save() }.accessibilityIdentifier("plan-save").keyboardShortcut(.defaultAction).disabled(!valid)
+                Button("Save") { save() }.buttonStyle(PulseAction(primary: true)).accessibilityIdentifier("plan-save").keyboardShortcut(.defaultAction).disabled(!valid)
             }
         }.padding(Space.x6).frame(width: 440).background(PS.panel).tint(PS.accent)
         .onAppear { populate() }
@@ -74,6 +87,34 @@ struct PlanEditorView: View {
             Button("Delete", role: .destructive) { delete() }.accessibilityIdentifier("plan-confirm-delete")
             Button("Cancel", role: .cancel) {}
         }
+    }
+
+    private func bigAmount(_ label: String, field: String) -> some View {
+        VStack(alignment: .leading, spacing: Space.x1) {
+            Caption(label)
+            HStack(alignment: .firstTextBaseline, spacing: Space.x1) {
+                Text(money(0, state.currency).replacingOccurrences(of: "0", with: "")).foregroundStyle(Color.textSecondary).accessibilityHidden(true)
+                TextField(field, text: $value, prompt: Text("0")).textFieldStyle(.plain).accessibilityIdentifier("plan-value")
+            }.font(.role(.display))
+        }
+    }
+
+    private func small(_ label: String, text: Binding<String>, id: String) -> some View {
+        VStack(alignment: .leading, spacing: Space.x1) {
+            Caption(label)
+            TextField(label, text: text).labelsHidden().textFieldStyle(.roundedBorder).font(.role(.amount)).accessibilityIdentifier(id)
+        }
+    }
+
+    /// What the amounts so far come to, as they are typed.
+    private var outlook: String {
+        guard let target = parsedMoney(value, currency: state.currency), target > 0, let saved = parsedMoney(second, currency: state.currency),
+              let monthly = parsedMoney(third, currency: state.currency) else { return "Enter a target to see when you could reach it." }
+        if saved >= target { return "Already reached." }
+        guard let date = SavingsGoal(name: name, target: target, saved: saved, monthlyContribution: monthly).projectedDate(from: state.reference) else {
+            return "Leave the monthly amount at 0 and drag the finish date on the chart later."
+        }
+        return "Reached around " + date.formatted(.dateTime.month(.wide).year()) + ", with no interest."
     }
 
     private var categoryPicker: some View {

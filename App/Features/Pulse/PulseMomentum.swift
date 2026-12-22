@@ -18,28 +18,18 @@ struct PulseRing: View {
         let total = slices.reduce(Decimal.zero) { $0 + max(0,$1.amount) }
         GeometryReader { box in
             let size = min(box.size.width, box.size.height * (gauge ? 1.9 : 1))
-            let radius = size * 0.405
+            let radius = size * 0.44
             let middle = CGPoint(x: box.size.width/2, y: gauge ? size/2 : box.size.height/2)
             ZStack {
                 Canvas { ctx, _ in
                     var start = gauge ? 180.0 : 270.0
                     for slice in slices where slice.amount > 0 {
                         let end = start + (gauge ? 180 : 360) * amountValue(slice.amount / total)
-                        let gap = min(0.9, (end-start)/4)
+                        let gap = min(1.2, (end-start)/4)
                         var path = Path()
                         path.addArc(center: middle, radius: radius, startAngle: .degrees(start+gap), endAngle: .degrees(end-gap), clockwise: false)
                         ctx.stroke(path, with: .color(slice.color), lineWidth: size * 0.105)
                         start = end
-                    }
-                    if gauge {
-                        for i in 0...50 {
-                            let t = Double(i) * .pi / 50
-                            var p = Path()
-                            let a = size * 0.47, b = size * (i%5 == 0 ? 0.5 : 0.487)
-                            p.move(to: CGPoint(x: middle.x + cos(t)*a, y: middle.y - sin(t)*a))
-                            p.addLine(to: CGPoint(x: middle.x + cos(t)*b, y: middle.y - sin(t)*b))
-                            ctx.stroke(p, with: .color(PS.secondary.opacity(0.65)), lineWidth: 1)
-                        }
                     }
                 }
                 VStack(spacing: Space.x1) {
@@ -136,7 +126,7 @@ extension PulseContent {
                         } else {
                             RectangleMark(xStart: .value("Start", x - 0.29), xEnd: .value("End", x + 0.29),
                                           yStart: .value("Lower", min(0, y)), yEnd: .value("Upper", max(0, y)))
-                                .foregroundStyle(color.opacity(i == index ? 1 : 0.50)).cornerRadius(4)
+                                .foregroundStyle(color.opacity(i == index ? 1 : 0.35)).cornerRadius(5)
                                 .accessibilityLabel(point.rangeLabel).accessibilityValue(value(amount))
                         }
                     }
@@ -241,7 +231,7 @@ extension PulseContent {
                                 if rect.height > 35 { Text(item.name).font(PS.strong).lineLimit(1) }
                                 if rect.height > 62 { Text(value(item.amount)).pulseMetric(PS.strong) }
                             }.padding(Space.x2).frame(width: max(0,rect.width-4),height: max(0,rect.height-4), alignment: .bottomLeading)
-                                .background(item.color.opacity(0.32),in: RoundedRectangle(cornerRadius: 12)).clipped()
+                                .foregroundStyle(Color.canvas).background(item.color,in: RoundedRectangle(cornerRadius: 10)).clipped()
                         }.buttonStyle(.pressable).help(item.name+" "+value(item.amount)).position(x: rect.midX,y: rect.midY)
                     }
                 }.frame(height: 199)

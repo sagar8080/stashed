@@ -32,14 +32,35 @@ public struct SavingsGoal: Sendable, Codable, Equatable {
 
     /// Assumes one fixed contribution per month, with no investment return.
     public func projectedDate(from date: Date, calendar: Calendar = .current) -> Date? {
+        months.flatMap { calendar.date(byAdding: .month, value: $0, to: date) }
+    }
+
+    /// Contributions still needed, zero once the target is met. Nil without a target or a contribution.
+    public var months: Int? {
         guard target > 0 else { return nil }
-        if saved >= target { return date }
+        if saved >= target { return 0 }
         guard monthlyContribution > 0 else { return nil }
         var quotient = (target - saved) / monthlyContribution
         var months: Decimal = 0
         NSDecimalRound(&months, &quotient, 0, .up)
         guard months <= Decimal(Int32.max) else { return nil }
-        return calendar.date(byAdding: .month, value: NSDecimalNumber(decimal: months).intValue, to: date)
+        return NSDecimalNumber(decimal: months).intValue
+    }
+
+    /// The smallest contribution that reaches the target within `months`: a whole amount when that
+    /// still takes exactly `months`, otherwise to the currency's smallest unit. Always rounded up, never short.
+    public func contribution(finishingIn months: Int, digits: Int = 2) -> Decimal? {
+        guard target > saved, months > 0 else { return nil }
+        func rounded(_ digits: Int) -> Decimal {
+            var exact = (target - saved) / Decimal(months), result: Decimal = 0
+            NSDecimalRound(&result, &exact, digits, .up)
+            // A repeating fraction is cut off at 38 digits, so check that the rounded amount covers it.
+            while result * Decimal(months) < target - saved { result += Decimal(sign: .plus, exponent: -digits, significand: 1) }
+            return result
+        }
+        let whole = rounded(0)
+        let plan = SavingsGoal(name: name, target: target, saved: saved, monthlyContribution: whole)
+        return plan.months == months ? whole : rounded(digits)
     }
 }
 

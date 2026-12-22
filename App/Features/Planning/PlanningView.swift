@@ -78,14 +78,14 @@ struct PlanningEntry: View {
             state.openLedger(transaction: row)
         } label: {
             HStack(spacing: Space.x2) {
-                Text(row.date.formatted(.dateTime.month(.abbreviated).day())).font(.role(.caption)).foregroundStyle(Color.textSecondary)
+                Text(row.date.formatted(.dateTime.month(.abbreviated).day())).font(.role(.caption)).foregroundStyle(Color.textSecondary).fixedSize()
                 CategoryIcon(category: row.category)
                 VStack(alignment: .leading, spacing: Space.x1) {
-                    Text(row.displayName).lineLimit(2)
-                    Text(row.category).font(.role(.caption)).foregroundStyle(Color.textSecondary)
-                }
+                    Text(row.displayName).lineLimit(1)
+                    Text(row.category).font(.role(.caption)).foregroundStyle(Color.textSecondary).lineLimit(1)
+                }.layoutPriority(1)
                 Spacer(minLength: 7)
-                Text(signedMoney(row.amount, state.currency, cents: true)).font(.role(.amount))
+                Text(signedMoney(row.amount, state.currency, cents: true)).font(.role(.amount)).lineLimit(1).fixedSize()
                     .foregroundStyle(Color.amount(row.amount, category: row.category))
                 RowDisclosure()
             }.contentShape(Rectangle())

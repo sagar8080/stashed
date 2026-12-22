@@ -124,7 +124,7 @@ struct ReviewView: View {
             HStack(spacing: Space.x2) {
                 if let guess = group.suggestion {
                     Button("Put in \(guess.category)") { perform(state.categorize(group, as: guess.category)) }
-                        .buttonStyle(.borderedProminent).accessibilityIdentifier("review-accept")
+                        .buttonStyle(PulseAction(primary: true)).accessibilityIdentifier("review-accept")
                 }
                 Menu(group.suggestion == nil ? "Choose category" : "Another category") {
                     if group.guesses.count > 1 {

@@ -70,8 +70,7 @@ struct BalanceHeadline: View {
         VStack(alignment: .leading, spacing: Space.x1) {
             Caption((position.missing.isEmpty ? title : "Reported subtotal") + " as of " +
                     position.asOf.formatted(.dateTime.month(.abbreviated).day().year()))
-            Text(position.amount(position.assets - position.liabilities, currency: currency, estimated: !position.estimated.isEmpty))
-                .font(.role(.figureLead)).lineLimit(1).minimumScaleFactor(0.65)
+            MoneyFigure(position.amount(position.assets - position.liabilities, currency: currency, estimated: !position.estimated.isEmpty), .display)
                 .accessibilityIdentifier(identifier ?? "accounts-net-balance")
             if let change {
                 Text(change).font(.role(.amount)).foregroundStyle(tint)

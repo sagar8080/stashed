@@ -136,6 +136,8 @@ enum TypeRole: CaseIterable {
     case figure
     /// The one figure a screen is about. At most one per screen.
     case figureLead
+    /// The figure on a lead panel. One per screen, never elsewhere.
+    case display
     /// Text a person copies character by character, such as a recovery key. The only monospaced role.
     case code
 
@@ -150,19 +152,20 @@ enum TypeRole: CaseIterable {
         case .figure: 19
         case .title: 22
         case .figureLead: 32
+        case .display: 50
         }
     }
 
     var weight: Font.Weight {
         switch self {
         case .caption, .body, .amount, .code: .regular
-        case .bodyStrong, .amountStrong, .heading, .title, .figure, .figureLead: .semibold
+        case .bodyStrong, .amountStrong, .heading, .title, .figure, .figureLead, .display: .semibold
         }
     }
 
     var isNumeric: Bool {
         switch self {
-        case .amount, .amountStrong, .figure, .figureLead: true
+        case .amount, .amountStrong, .figure, .figureLead, .display: true
         default: false
         }
     }

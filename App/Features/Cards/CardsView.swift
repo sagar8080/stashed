@@ -28,15 +28,15 @@ struct CardsView: View {
                             fees: Dictionary(input.cards.compactMap { card in card.program?.feeDue.map { (card.id.uuidString, $0) } }, uniquingKeysWith: { first, _ in first }),
                             through: through, digits: digits)
         } content: { plan in
-            VStack(alignment: .leading, spacing: Metrics.sectionGap) {
-                if !plan.reminders.isEmpty { reminders(plan) }
-                if saved.isEmpty { start(plan) }
-                if !unlinked.isEmpty { setup }
+            VStack(alignment: .leading, spacing: PS.gap) {
+                if !plan.reminders.isEmpty { reminders(plan).reportSurface() }
+                if saved.isEmpty { start(plan).reportSurface() }
+                if !unlinked.isEmpty { setup.reportSurface() }
                 if !saved.isEmpty {
-                    picks(plan)
-                    results(plan)
-                    reviews(plan, saved: saved)
-                    PurchaseCalculator(state: state, plan: plan)
+                    picks(plan).leadSurface()
+                    results(plan).reportSurface()
+                    reviews(plan, saved: saved).reportSurface()
+                    PurchaseCalculator(state: state, plan: plan).reportSurface()
                 }
             }
         }
@@ -138,7 +138,7 @@ struct CardsView: View {
 
     private func picks(_ plan: CardPlan) -> some View {
         VStack(alignment: .leading, spacing: Space.x4) {
-            SectionHeader("Use this card for", detail: "Best cashback on your next purchase today, for the categories you pay by card.") {
+            SectionHeader("Use this card for", detail: "Best cashback on your next purchase today") {
                 Button("Add card") { editor = CardDraft(account: nil) }.accessibilityIdentifier("card-new")
             }
             VStack(spacing: 0) {
@@ -170,7 +170,7 @@ struct CardsView: View {
                 if !notes.isEmpty { Caption(notes.joined(separator: ". ")) }
             }
             Spacer(minLength: Space.x2)
-            Text(rateText(pick.rate)).font(.role(.amountStrong))
+            Text(rateText(pick.rate)).font(.role(.figure))
         }.padding(.vertical, Space.x3).accessibilityElement(children: .combine)
     }
 

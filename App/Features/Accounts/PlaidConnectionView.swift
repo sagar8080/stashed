@@ -131,7 +131,7 @@ struct PlaidConnectionView: View {
             if directory.banks.allSatisfy(\.connected) {
                 if directory.server == nil { optionalDetails }
                 Button("Link another institution", systemImage: "plus") { start() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(PulseAction(primary: true))
             }
         } else {
             Label("Read-only bank access", systemImage: "lock.shield")
@@ -229,7 +229,7 @@ struct PlaidConnectionView: View {
                 Button(preview.connected ? "Refresh preview" : "I’ve finished") {
                     state.errorMessage = nil
                     Task { await state.sandboxAction() }
-                }.buttonStyle(.borderedProminent)
+                }.buttonStyle(PulseAction(primary: true))
                 Button("End test") {
                     state.errorMessage = nil
                     Task { await state.sandboxAction(remove: true) }
@@ -281,7 +281,7 @@ struct PlaidConnectionView: View {
             }
             HStack {
                 Button(environment == .sandbox ? "Open Sandbox Link" : "Continue to Plaid") { start() }
-                    .buttonStyle(.borderedProminent).disabled(incomplete)
+                    .buttonStyle(PulseAction(primary: true)).disabled(incomplete)
                     .accessibilityIdentifier("plaid-continue")
                 Link("Find my keys", destination: URL(string: "https://dashboard.plaid.com/developers/keys")!)
             }
@@ -344,7 +344,7 @@ private struct PlaidMatchForm: View {
                 let mapping = choices
                 state.errorMessage = nil
                 Task { await state.refreshPlaid(bank.id, mapping: mapping) }
-            }.buttonStyle(.borderedProminent)
+            }.buttonStyle(PulseAction(primary: true))
                 .disabled(review.unmapped.contains { (choices[$0.id] ?? "").isEmpty } || Set(choices.values).count != review.unmapped.count)
         }
     }

@@ -80,7 +80,7 @@ struct ChatGPTConnectionSheet: View {
                     .keyboardShortcut(.cancelAction).accessibilityIdentifier("chatgpt-check-close")
                 if operation == nil && result == nil {
                     Button("Run test", action: run).disabled(preview.isEmpty || state.chatGPTSelection != plan)
-                        .buttonStyle(.borderedProminent).accessibilityIdentifier("chatgpt-check-run")
+                        .buttonStyle(PulseAction(primary: true)).accessibilityIdentifier("chatgpt-check-run")
                 }
             }
         }

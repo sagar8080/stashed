@@ -43,7 +43,7 @@ struct SpendingShapeSection: View {
                         Caption("Shares exclude " + money(summary.excessRefunds, state.currency) + " in refunds beyond purchases. Net spending includes them.")
                     }
                     if expanded && spending.count > 7 {
-                        Button("Show fewer categories") { expanded = false }.buttonStyle(.link)
+                        Button("Show fewer categories") { expanded = false }.buttonStyle(TextLink())
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -86,6 +86,7 @@ struct SpendingShapeSection: View {
 struct SpendingPatternsSection: View {
     let state: AppState
     @State private var showAllTrends = false
+    @State private var narrow = false
 
     private struct Patterns: Sendable {
         let trends: [CategoryTrend]
@@ -114,13 +115,14 @@ struct SpendingPatternsSection: View {
                                 .buttonStyle(.pressable).font(.role(.caption)).foregroundStyle(Color.accent)
                         }
                     }
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Space.x3), count: 4), spacing: Space.x3) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Space.x3), count: narrow ? 2 : 4), spacing: Space.x3) {
                         ForEach(showAllTrends ? trends : Array(trends.prefix(8))) { trend in
                             TrendTile(trend: trend, currency: state.currency) {
                                 state.openLedger(category: trend.category, month: state.selectionDate, flow: .spending)
                             }
                         }
                     }
+                    .onGeometryChange(for: Bool.self) { $0.size.width < 760 } action: { narrow = $0 }
                     HStack(spacing: Space.x4) {
                         ChartKey("A month, the latest at full strength") { RoundedRectangle(cornerRadius: 2).fill(Color.dataNeutral).frame(width: 8, height: 12) }
                         ChartKey("Usual level, the average of the earlier months") {
@@ -129,18 +131,18 @@ struct SpendingPatternsSection: View {
                     }.accessibilityHidden(true)
                 }
                 .accessibilityIdentifier("insight-trends")
-                HStack(alignment: .top, spacing: Space.x8) {
+                HStack(alignment: .top, spacing: PS.gap) {
                     if !merchants.isEmpty {
                         VStack(alignment: .leading, spacing: Space.x3) {
                             SectionHeader("Where it went", detail: merchantMessage(merchants))
                             RankBars(items: merchants.map {
                                 RankItem(name: $0.merchant, amount: $0.amount, color: .category($0.category),
                                          detail: $0.count == 1 ? $0.category : $0.category + ", \($0.count) entries", symbolCategory: $0.category)
-                            }, currency: state.currency, labelWidth: 190) { item in
+                            }, currency: state.currency, labelWidth: 170) { item in
                                 state.openLedger(merchant: item.name, month: state.selectionDate, flow: .spending)
                             }
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .pulseCard()
                         .accessibilityIdentifier("insight-merchants")
                     }
                     if weekdays.contains(where: { $0.average != 0 }) {
@@ -148,7 +150,7 @@ struct SpendingPatternsSection: View {
                             SectionHeader("Days money goes out", detail: weekdayMessage(weekdays))
                             WeekdayColumns(days: weekdays, currency: state.currency, height: 170)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .pulseCard()
                         .accessibilityIdentifier("insight-weekdays")
                     }
                 }

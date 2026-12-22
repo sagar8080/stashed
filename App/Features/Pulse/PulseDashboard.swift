@@ -61,9 +61,8 @@ struct PulseDashboard: View {
     var cur: String { state.currency }
     var lens: Int { session.lens }
     var title: String { state.destination.navigationTitle }
-    var subtitle: String {
+    var subtitle: String? {
         switch state.destination {
-        case .charts: ["How are income and spending changing?", "What changed since last month?", "When does my money move?", "How could my choices add up?"][lens]
         case .spend, .flow: "Through " + lastDay.formatted(.dateTime.month(.wide).day().year())
         default: state.destination.subtitle
         }
@@ -116,8 +115,8 @@ struct PulseDashboard: View {
         let tabs = PulseTabs(labels: ["Trends","Changes","Calendar","What if"], value: $ui.lens)
         HStack(spacing: Space.x3) {
             VStack(alignment: .leading, spacing: Space.x1) {
-                Text(title).font(PS.title).accessibilityAddTraits(.isHeader)
-                PulseNote(subtitle)
+                Text(title).font(PS.title).lineLimit(1).fixedSize().accessibilityAddTraits(.isHeader)
+                if let subtitle { PulseNote(subtitle) }
             }
             Spacer(minLength: 0)
             if isChart && mainWidth > 1100 { tabs }
@@ -126,7 +125,9 @@ struct PulseDashboard: View {
                               months: state.months, latest: state.reference)
             }
             if state.destination == .spend {
-                Button("Receipts and taxes") { review = true }.buttonStyle(PulseAction())
+                Button { review = true } label: {
+                    if mainWidth > 760 { Text("Receipts and taxes") } else { Image(systemName: "doc.text") }
+                }.buttonStyle(PulseAction()).accessibilityLabel("Receipts and taxes").help("Receipts and taxes")
             } else if !isChart && mainWidth > 900 {
                 Button { show(.charts, state.destination == .flow ? 0 : 3) } label: {
                     Label("Explore insights",systemImage: "chart.bar")

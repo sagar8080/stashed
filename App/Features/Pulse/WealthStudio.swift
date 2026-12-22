@@ -32,6 +32,8 @@ private struct HoldingsPanel: View {
     @State private var date = Date.now
     @State private var issue = false
     @State private var editing: String?
+    /// The form stays closed until it is wanted.
+    @State private var adding = false
     func value(_ amount: Decimal) -> String { money(amount, report.currency, cents: true) }
 
     var body: some View {
@@ -92,8 +94,15 @@ private struct HoldingsPanel: View {
             }
             if !positions.contains(where: \.linked) {
                 VStack(alignment: .leading, spacing: Space.x3) {
-                    PulseHeading(editing == nil ? "Add a holding" : "Update holding")
-                    PulseNote("Use the latest price in \(report.currency). This breakdown leaves your account balance unchanged.")
+                    HStack {
+                        PulseHeading(editing == nil ? "Add a holding" : "Update holding")
+                        if editing == nil {
+                            Button(adding ? "Close" : "Add", systemImage: adding ? "xmark" : "plus") { adding.toggle() }
+                                .accessibilityIdentifier("holding-add")
+                        }
+                    }
+                    if adding || editing != nil {
+                    PulseNote("Use the latest price in \(report.currency). Your account balance stays the same.")
                     HStack {
                         TextField("Ticker or name", text: $symbol)
                         TextField("Units", text: $quantity)
@@ -107,6 +116,7 @@ private struct HoldingsPanel: View {
                         Button("Save holding") { save(account, positions) }.buttonStyle(PulseAction(primary: true))
                     }
                     if issue { PulseNote("Check the name, units, price and cost. Edit an existing holding to change it.") }
+                    }
                 }.reportSurface()
             }
         } else {

@@ -97,11 +97,11 @@ struct AccountsView: View {
     @ViewBuilder private func content(_ report: AccountSummary) -> some View {
         let accounts = report.position.accounts
         let groups = Dictionary(grouping: accounts.filter(scope.includes)) { $0.institution }
-        VStack(alignment: .leading, spacing: Space.x5) {
+        VStack(alignment: .leading, spacing: PS.gap) {
             if !accounts.isEmpty {
                 NetWorthView(state: state)
             }
-            Rule()
+            VStack(alignment: .leading, spacing: Space.x5) {
             ViewThatFits(in: .horizontal) {
                 HStack { Text("Accounts by institution").font(.role(.heading)).fixedSize(); Spacer(); scopePicker }
                 VStack(alignment: .leading, spacing: Space.x2) { Text("Accounts by institution").font(.role(.heading)); scopePicker }
@@ -150,6 +150,7 @@ struct AccountsView: View {
             }
             AccountMatchesView(state: state, merge: $merge)
             ImportHistoryView(state: state)
+            }.reportSurface()
         }.foregroundStyle(Color.text)
         .alert("Rename account", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { account in
             TextField("Account name", text: $newName)

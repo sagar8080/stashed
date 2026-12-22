@@ -53,26 +53,34 @@ struct TodayForecastChart: View {
 
     var body: some View {
         let selected = selectedDay
+        let values = soFar.map(\.middle) + ahead.flatMap { [$0.low, $0.high] } + [amountValue(forecast.floor)]
+        // Money lines start at zero unless the balance goes below it.
+        let bottom = min(0, values.min() ?? 0), top = max(values.max() ?? 1, bottom + 1)
+        let floor = bottom < 0 ? bottom - (top - bottom) * 0.06 : 0, ceiling = top + (top - bottom) * 0.08
         VStack(alignment: .leading, spacing: Space.x2) {
             Chart {
                 ForEach(ahead) { point in
-                    AreaMark(x: .value("Day", point.date), yStart: .value("Low", point.low), yEnd: .value("High", point.high))
-                        .foregroundStyle(Color.dataContext)
+                    AreaMark(x: .value("Day", point.date), yStart: .value("Low", point.low), yEnd: .value("High", point.high), series: .value("Band", "Range"))
+                        .foregroundStyle(Color.accent.opacity(0.18))
+                }
+                ForEach(soFar) { point in
+                    AreaMark(x: .value("Day", point.date), yStart: .value("Base", floor), yEnd: .value("Balance", point.middle), series: .value("Band", "So far"))
+                        .foregroundStyle(Color.text.fade.opacity(0.6))
                 }
                 ForEach(soFar) { point in
                     LineMark(x: .value("Day", point.date), y: .value("Balance", point.middle), series: .value("Line", "So far"))
-                        .foregroundStyle(Color.text).lineStyle(StrokeStyle(lineWidth: 2, lineJoin: .round))
+                        .foregroundStyle(Color.text).lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
                 }
                 ForEach(ahead) { point in
                     LineMark(x: .value("Day", point.date), y: .value("Balance", point.middle), series: .value("Line", "Expected"))
-                        .foregroundStyle(Color.accent).lineStyle(StrokeStyle(lineWidth: 2, lineJoin: .round, dash: [5, 4]))
+                        .foregroundStyle(Color.accent).lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round, dash: [5, 6]))
                 }
                 RuleMark(x: .value("Today", todayMark))
-                    .foregroundStyle(Color.ruleStrong).lineStyle(StrokeStyle(lineWidth: Metrics.hairline))
+                    .foregroundStyle(PS.bright.opacity(0.35)).lineStyle(StrokeStyle(lineWidth: Metrics.hairline))
                     .annotation(position: .top, alignment: .leading, spacing: Space.x1) { Caption("Today") }
                 if forecast.floor > 0 {
                     RuleMark(y: .value("Cushion", amountValue(forecast.floor)))
-                        .foregroundStyle(Color.ruleStrong).lineStyle(StrokeStyle(lineWidth: Metrics.hairline, dash: [2, 4]))
+                        .foregroundStyle(PS.bright.opacity(0.35)).lineStyle(StrokeStyle(lineWidth: Metrics.hairline, dash: [2, 4]))
                         .annotation(position: .bottom, alignment: .trailing, spacing: Space.x1) {
                             Caption("Your cushion, " + money(forecast.floor, currency))
                         }
@@ -95,20 +103,21 @@ struct TodayForecastChart: View {
             }
             .chartXAxis {
                 AxisMarks(values: .stride(by: .day, count: forecast.days.count > 45 ? 14 : 7)) { _ in
-                    AxisGridLine().foregroundStyle(Color.rule)
+                    AxisGridLine().foregroundStyle(PS.leadRule)
                     AxisValueLabel(format: .dateTime.month(.abbreviated).day()).foregroundStyle(Color.textSecondary)
                 }
             }
             .chartYAxis {
                 AxisMarks(position: .leading) { value in
-                    AxisGridLine().foregroundStyle(value.as(Double.self) == 0 ? Color.ruleStrong : Color.rule)
+                    AxisGridLine().foregroundStyle(value.as(Double.self) == 0 ? PS.bright.opacity(0.35) : PS.leadRule)
                     AxisValueLabel {
                         if let amount = value.as(Double.self) { Text(axisMoney(Decimal(amount), currency)).foregroundStyle(Color.textSecondary) }
                     }
                 }
             }
             .chartLegend(.hidden)
-            .frame(height: 176)
+            .chartYScale(domain: floor...ceiling)
+            .frame(height: 210)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(summary)
             .accessibilityIdentifier("today-forecast")
@@ -118,8 +127,10 @@ struct TodayForecastChart: View {
                 key("Expected") {
                     HStack(spacing: Space.x1) { ForEach(0..<3, id: \.self) { _ in Rectangle().fill(Color.accent).frame(width: 5, height: 2) } }
                 }
-                key("Estimated range") {
-                    RoundedRectangle(cornerRadius: Radius.inner).fill(Color.dataContext).frame(width: 20, height: 10)
+                if ahead.contains(where: { $0.low != $0.high }) {
+                    key("Estimated range") {
+                        RoundedRectangle(cornerRadius: Radius.inner).fill(Color.accent.opacity(0.25)).frame(width: 20, height: 10)
+                    }
                 }
             }
             .accessibilityHidden(true)
@@ -153,7 +164,7 @@ struct TodayForecastChart: View {
             Caption(events.isEmpty ? (forecast.dailySpending.upperBound > 0 ? "Usual spending only" : "No expected activity") : events)
         }
         .padding(Space.x3)
-        .background(Color.well, in: RoundedRectangle(cornerRadius: Radius.element))
+        .background(PS.glass, in: RoundedRectangle(cornerRadius: Radius.element))
     }
 
     private func stepButton(_ day: ForecastDay, offset: Int) -> some View {
