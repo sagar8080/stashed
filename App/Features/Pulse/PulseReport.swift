@@ -46,10 +46,12 @@ struct PulsePeriod: Identifiable, Sendable {
     let monthDays: Int
     let covered: Bool
     let flow: MonthlyCashFlow
+    /// False when no account that receives income has a record this month, so its cash flow is unknown.
+    let incomeRecorded: Bool
     var observed: Bool { !flow.transactions.isEmpty }
     var label: String { id.formatted(.dateTime.month(.abbreviated)) }
     func value(_ metric: Int) -> Decimal? {
-        guard observed else { return nil }
+        guard observed, metric == 1 || incomeRecorded else { return nil }
         return metric == 0 ? flow.netIncome : metric == 1 ? flow.netSpending : flow.netSavings
     }
     var expenses: [LedgerTransaction] { flow.transactions.filter { !CashTotals.isIncome($0) } }
@@ -133,7 +135,8 @@ struct PulseReport: Sendable {
         guard index >= 2, periods.indices.contains(index) else { return nil }
         let window = periods[(index - 2)...index]
         guard window.allSatisfy({ $0.comparable(to: periods[index], calendarMonths: calendarMonths) }) else { return nil }
-        return window.compactMap { $0.value(metric) }.reduce(0, +) / 3
+        let values = window.compactMap { $0.value(metric) }
+        return values.count == 3 ? values.reduce(0, +) / 3 : nil
     }
 
     static func periods(_ analytics: LedgerAnalytics, end: Date, evidence: [SpendingPoint]? = nil,
@@ -144,6 +147,7 @@ struct PulseReport: Sendable {
         let anchor = cal.dateInterval(of: .month, for: end)?.start ?? end
         let count = cal.component(.day, from: end)
         guard length > 0 else { return [] }
+        let cash = analytics.cashCoverage(through: end)
         return ((1 - length)...0).map { offset in
             let date = cal.date(byAdding: .month, value: offset, to: anchor) ?? anchor
             let monthDays = cal.range(of: .day, in: .month, for: date)?.count ?? count
@@ -151,7 +155,8 @@ struct PulseReport: Sendable {
             let next = cal.date(byAdding: .day, value: n, to: date) ?? end
             let flow = analytics.cashFlow(containing: date, through: min(end, next.previousLedgerInstant))
             let last = cal.startOfDay(for: min(end, next.previousLedgerInstant))
-            return PulsePeriod(id: date, days: n, monthDays: monthDays, covered: (covered[last] ?? 0) >= n, flow: flow)
+            return PulsePeriod(id: date, days: n, monthDays: monthDays, covered: (covered[last] ?? 0) >= n, flow: flow,
+                               incomeRecorded: cash.recordsIncome(in: date))
         }
     }
 

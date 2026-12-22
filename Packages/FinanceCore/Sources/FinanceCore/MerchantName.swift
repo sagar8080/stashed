@@ -13,6 +13,24 @@ public enum MerchantName {
         return words.map(titleCase).joined(separator: " ")
     }
 
+    /// The name as given, without the codes banks wrap around it: "ACME CORP DES:PAYROLL ID:4471 INDN:JANE DOE CO ID:9001 PPD"
+    /// becomes "Acme Corp Payroll". Anything without such codes, including a name someone typed, is returned as it is.
+    public static func readable(_ raw: String) -> String {
+        guard raw.contains(":"), raw.range(of: #"\b(DES|INDN|ID)\s*:"#, options: [.regularExpression, .caseInsensitive]) != nil else { return raw }
+        var text = raw
+        for pattern in codes { text = text.replacingOccurrences(of: pattern, with: " ", options: [.regularExpression, .caseInsensitive]) }
+        let name = display(text)
+        return name.isEmpty ? raw : name
+    }
+
+    /// In removal order. The recipient's name ends where the next code begins.
+    private static let codes = [
+        #"\bINDN\s*:.*?(?=\b((CO|ORIG|IND|PPD|WEB|CCD)\s+)?ID\s*:|\bDES\s*:|\b(PPD|CCD|WEB|TEL|TRACE)\b|$)"#,
+        #"\b((CO|ORIG|IND|PPD|WEB|CCD)\s+)?ID\s*:\s*[A-Z0-9*-]*"#,
+        #"\bDES\s*:"#,
+        #"\b(PPD|CCD|WEB|TEL)\s*$"#,
+    ]
+
     /// The grouping key: lowercased, punctuation folded. An online merchant groups by its
     /// domain, which is the one part of its descriptor that never changes.
     public static func key(_ raw: String) -> String {
@@ -145,4 +163,9 @@ public enum MerchantName {
             index == 0 ? part.prefix(1).uppercased() + part.dropFirst() : String(part)
         }.joined(separator: "'")
     }
+}
+
+extension LedgerTransaction {
+    /// The merchant as people should read it. `merchant` keeps the bank's text or the person's own name.
+    public var displayName: String { MerchantName.readable(merchant) }
 }

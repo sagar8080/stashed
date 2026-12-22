@@ -104,12 +104,12 @@ private struct MonthTrend: View {
                         .foregroundStyle(Color.accent).symbolSize(32)
                         .accessibilityLabel(month + (point.isEstimated ? ", estimated" : ", reported"))
                         .accessibilityValue(money(total, currency))
-                } else if !balance, let income = point.income, let spending = point.spending {
-                    RectangleMark(xStart: .value("Start", Double(index) - 0.35), xEnd: .value("End", Double(index) - 0.03),
+                } else if !balance, let spending = point.spending {
+                    if let income = point.income { RectangleMark(xStart: .value("Start", Double(index) - 0.35), xEnd: .value("End", Double(index) - 0.03),
                                   yStart: .value("Lower", min(0, amountValue(income))),
                                   yEnd: .value("Upper", max(0, amountValue(income))))
                         .foregroundStyle(Color.gain).cornerRadius(2)
-                        .accessibilityLabel("Income, " + month).accessibilityValue(money(income, currency))
+                        .accessibilityLabel("Income, " + month).accessibilityValue(money(income, currency)) }
                     RectangleMark(xStart: .value("Start", Double(index) + 0.03), xEnd: .value("End", Double(index) + 0.35),
                                   yStart: .value("Lower", min(0, amountValue(spending))),
                                   yEnd: .value("Upper", max(0, amountValue(spending))))

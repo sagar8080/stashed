@@ -442,3 +442,85 @@ private func row(_ id: String, _ date: Date, _ merchant: String, _ amount: Decim
     #expect(flow.transactions(for: "Shopping").map(\.id) == ["refund", "purchase"])
     #expect(analytics.cashFlow(containing: day(11, 1)).netSpending == -25)
 }
+
+// MARK: Records that don't cover everything
+
+/// A card from June, checking from September: June to August have spending and no pay.
+private func lateChecking() -> LedgerSnapshot {
+    var rows = (6...11).map { row("card\($0)", "card", day($0, 12), "North Books", -100) }
+    rows += (9...11).map { row("pay\($0)", "bank", day($0, 3), "Harbor Payroll", 1000, "Salary") }
+    rows += (9...11).map { row("rent\($0)", "bank", day($0, 5), "Elm Street Rent", -400, "Rent") }
+    // A savings account that only earns interest says nothing about pay.
+    rows += (6...11).map { row("interest\($0)", "save", day($0, 28), "Interest", 2, "Interest") }
+    return LedgerSnapshot(accounts: [account("card", .credit, balance: -100), account("bank", balance: 1800), account("save", .savings, balance: 500)],
+                          transactions: rows)
+}
+
+@Test func spendingBeforeCheckingRecordsIsNotADeficit() throws {
+    let analytics = LedgerAnalytics(snapshot: lateChecking(), calendar: calendar)
+    let months = analytics.history(ending: day(11, 30), months: 6)
+    #expect(months.map(\.spending) == [100, 100, 100, 500, 500, 500])
+    #expect(months.map(\.income) == [nil, nil, nil, 1002, 1002, 1002])
+    #expect(months.map(\.netCashFlow) == [nil, nil, nil, 502, 502, 502])
+    #expect(months.map(\.incomeRecorded) == [false, false, false, true, true, true])
+}
+
+@Test func allTimeCashFlowUsesOnlyMonthsWithBothSides() throws {
+    let analytics = LedgerAnalytics(snapshot: lateChecking(), calendar: calendar)
+    let used = try #require(analytics.cashCoverage(through: day(11, 30)).comparable)
+    #expect(used == [day(9, 1), day(10, 1), day(11, 1)])
+    let whole = analytics.cashFlow(through: day(11, 30))
+    #expect(whole.netSavings == 1212)
+    let limited = whole.limited(to: used, calendar: calendar)
+    #expect(limited.netIncome == 3006 && limited.netSpending == 1500 && limited.netSavings == 1506)
+}
+
+@Test func aGapInTheMiddleOfCheckingRecordsIsNotADeficitEither() {
+    var ledger = lateChecking()
+    ledger.transactions.removeAll { $0.accountID == "bank" && $0.date >= day(10, 1) && $0.date < day(11, 1) }
+    let analytics = LedgerAnalytics(snapshot: ledger, calendar: calendar)
+    let months = analytics.history(ending: day(11, 30), months: 3)
+    #expect(months.map(\.netCashFlow) == [502, nil, 502])
+    // A statement for the quiet month proves nothing arrived.
+    ledger.statementIntervals = [StatementInterval(accountID: "bank", firstDay: day(10, 1), lastDay: day(10, 31))]
+    let covered = LedgerAnalytics(snapshot: ledger, calendar: calendar).history(ending: day(11, 30), months: 3)
+    #expect(covered.map(\.netCashFlow) == [502, -98, 502])
+}
+
+@Test func aNewMonthBeforePaydayStaysRecordedWhenCheckingIsUpToDate() {
+    var ledger = lateChecking()
+    ledger.transactions.append(row("card12", "card", day(12, 2), "North Books", -30))
+    let stale = LedgerAnalytics(snapshot: ledger, calendar: calendar).cashCoverage(through: day(12, 3))
+    #expect(!stale.recordsIncome(in: day(12, 3)))
+    ledger.accounts[1].asOf = day(12, 3)
+    let synced = LedgerAnalytics(snapshot: ledger, calendar: calendar).cashCoverage(through: day(12, 3))
+    #expect(synced.recordsIncome(in: day(12, 3)))
+}
+
+@Test func cardsAloneAreLeftAsRecorded() {
+    let ledger = LedgerSnapshot(accounts: [account("card", .credit)], transactions: [row("a", "card", day(11, 4), "North Books", -40)])
+    let coverage = LedgerAnalytics(snapshot: ledger, calendar: calendar).cashCoverage(through: day(11, 30))
+    #expect(coverage.recordsIncome(in: day(11, 4)) && coverage.comparable == nil)
+}
+
+@Test func coverageIsKeptForEachAccount() throws {
+    var ledger = lateChecking()
+    ledger.statementIntervals = [StatementInterval(accountID: "bank", firstDay: day(9, 1), lastDay: day(9, 30)),
+                                 StatementInterval(accountID: "save", firstDay: day(5, 1), lastDay: day(5, 31))]
+    let coverage = LedgerAnalytics(snapshot: ledger, calendar: calendar).accountCoverage(through: day(11, 30))
+    let bank = try #require(coverage.first { $0.id == "bank" }), save = try #require(coverage.first { $0.id == "save" })
+    #expect(bank.record(in: day(8, 1)) == .missing && bank.start == day(9, 1))
+    #expect(bank.record(in: day(9, 1)) == .entries(2, wholeMonth: true))
+    #expect(bank.record(in: day(10, 1)) == .entries(2, wholeMonth: false))
+    #expect(save.record(in: day(5, 1)) == .quiet && save.record(in: day(6, 1)) == .entries(1, wholeMonth: false))
+}
+
+@Test func aCorrectedAccountTypeChangesTransfersAndTotalsButNotTheBankRecord() {
+    let ledger = LedgerSnapshot(accounts: [account("bank"), account("broker", .savings)], transactions: [
+        row("out", "bank", day(11, 3), "Transfer to broker", -250, "Transfer"), row("in", "broker", day(11, 3), "Transfer from bank", 250, "Transfer")])
+    var overlay = LedgerOverlay()
+    overlay.accountKinds = ["broker": .investment]
+    let shown = EconomicLedger(snapshot: ledger, overlay: overlay, calendar: calendar).presented.snapshot
+    #expect(shown.accounts.first { $0.id == "broker" }?.kind == .investment)
+    #expect(ledger.accounts[1].kind == .savings)
+}

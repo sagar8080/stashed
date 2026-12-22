@@ -53,7 +53,7 @@ struct TransactionInspector: View {
     private func reset() {
         custom = ""; offer = nil; ended = nil; renaming = false; refunding = false; refundDays = 14
         note = row.transaction.note ?? ""
-        name = row.transaction.merchant
+        name = row.transaction.displayName
         refundAmount = NSDecimalNumber(decimal: abs(row.transaction.amount)).stringValue
     }
 
@@ -71,14 +71,14 @@ struct TransactionInspector: View {
                 HStack {
                     TextField("Merchant name", text: $name).onSubmit { rename(entry) }.accessibilityIdentifier("transaction-name")
                     Button("Save") { rename(entry) }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    Button("Cancel") { renaming = false; name = entry.merchant }
+                    Button("Cancel") { renaming = false; name = entry.displayName }
                 }
             } else {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(entry.merchant).font(.role(.heading)).textSelection(.enabled).accessibilityIdentifier("transaction-merchant")
+                    Text(entry.displayName).font(.role(.heading)).textSelection(.enabled).accessibilityIdentifier("transaction-merchant")
                     Spacer(minLength: Space.x2)
                     if !masked {
-                        Button("Rename") { name = entry.merchant; renaming = true }.buttonStyle(.pressable)
+                        Button("Rename") { name = entry.displayName; renaming = true }.buttonStyle(.pressable)
                             .font(.role(.caption)).foregroundStyle(Color.accent).accessibilityIdentifier("transaction-rename")
                     }
                 }
@@ -117,10 +117,13 @@ struct TransactionInspector: View {
         LabeledContent("Date", value: entry.date.formatted(date: .abbreviated, time: .omitted))
         LabeledContent("Account", value: state.snapshot.accounts.first { $0.id == entry.accountID }.map(state.label(for:)) ?? row.accountName)
         LabeledContent("Status", value: entry.isPending ? "Pending" : "Posted")
-        if state.edit(for: entry).merchant != nil, let original = state.importedMerchant(of: entry) {
-            LabeledContent("Name from your bank") { Text(original).textSelection(.enabled) }
-            Button("Use the bank’s name") { state.renameMerchant(nil, for: entry) }
-                .buttonStyle(.pressable).font(.role(.caption)).foregroundStyle(Color.accent)
+        if let original = state.importedMerchant(of: entry), original != entry.displayName {
+            LabeledContent("Text from your bank") { Text(original).textSelection(.enabled) }
+                .accessibilityIdentifier("transaction-original")
+            if state.edit(for: entry).merchant != nil {
+                Button("Use the bank’s name") { state.renameMerchant(nil, for: entry) }
+                    .buttonStyle(.pressable).font(.role(.caption)).foregroundStyle(Color.accent)
+            }
         }
         if let kind = entry.economicKind {
             if entry.transferPeer == nil {

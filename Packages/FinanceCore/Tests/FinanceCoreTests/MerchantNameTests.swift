@@ -35,6 +35,16 @@ func bankDescriptorsBecomeReadableNames(raw: String, expected: String) {
     #expect(MerchantName.core("ONLINE TRANSFER REF #IB0423XYZ TO SAVINGS").contains("IB0423XYZ") == false)
 }
 
+@Test(arguments: [
+    ("ACME CORP DES:PAYROLL ID:4471882 INDN:JANE DOE CO ID:9001234567 PPD", "Acme Corp Payroll"),
+    ("HARBOR UTILITIES DES:BILLPAY ID: INDN:JANE DOE CO ID:XXXXX12345 WEB", "Harbor Utilities Billpay"),
+    ("Joe's: the diner", "Joe's: the diner"),
+    ("NORTH BOOKS SEATTLE WA", "NORTH BOOKS SEATTLE WA"),
+])
+func bankCodesAreLeftOutOfReadableNames(raw: String, expected: String) {
+    #expect(MerchantName.readable(raw) == expected)
+}
+
 @Test func emptyOrNumericDescriptorsFallBackToTheirText() {
     #expect(MerchantName.display("  ") == "")
     #expect(MerchantName.key("12345").isEmpty == false)

@@ -172,12 +172,14 @@ extension PulseContent {
     var miniFlow: some View {
         VStack(alignment:.leading,spacing:Space.x3) {
             PulseHeading("Cash flow") { show(.flow) }
-            Text(report.now.observed ? signedMoney(report.now.flow.netSavings,cur) : "—").pulseMetric()
-            PulseNote("Income less spending, month to date")
+            Text(report.now.value(2).map { signedMoney($0,cur) } ?? "—").pulseMetric()
+            PulseNote(report.now.observed && !report.now.incomeRecorded ? "Income not recorded this month" : "Income less spending, month to date")
             Chart(report.calendarPeriods.suffix(6)) { p in
                 if p.observed {
-                    BarMark(x:.value("Period",p.label), y:.value("Income",amountValue(p.flow.netIncome)))
-                        .position(by:.value("Measure","Income")).foregroundStyle(PS.sea).cornerRadius(4)
+                    if p.incomeRecorded {
+                        BarMark(x:.value("Period",p.label), y:.value("Income",amountValue(p.flow.netIncome)))
+                            .position(by:.value("Measure","Income")).foregroundStyle(PS.sea).cornerRadius(4)
+                    }
                     BarMark(x:.value("Period",p.label),y:.value("Spending",amountValue(p.flow.netSpending)))
                         .position(by:.value("Measure","Spending")).foregroundStyle(PS.peach).cornerRadius(4)
                 }

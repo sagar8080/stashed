@@ -219,7 +219,7 @@ struct AccountsView: View {
                     HStack(spacing: Space.x3) {
                         Text(row.date.formatted(.dateTime.month(.abbreviated).day())).font(.role(.caption)).foregroundStyle(Color.textSecondary)
                             .frame(width: 46, alignment: .leading)
-                        Text(row.merchant).lineLimit(1)
+                        Text(row.displayName).lineLimit(1)
                         Spacer()
                         Text(money(row.amount, account.currency, cents: true)).monospacedDigit()
                         RowDisclosure()
@@ -245,6 +245,14 @@ struct AccountsView: View {
         Button("Rename") { newName = account.name; renaming = account }
             .buttonStyle(.pressable).font(.role(.body)).foregroundStyle(Color.textSecondary)
             .accessibilityIdentifier("account-rename")
+        let reported = state.rawSnapshot.accounts.first { $0.id == account.id }?.kind ?? account.kind
+        Menu("Type: " + account.kind.title) {
+            ForEach(AccountKind.allCases, id: \.self) { kind in
+                Button(kind.title + (kind == reported ? " (from your bank)" : "")) { state.setAccountKind(kind, for: account.id) }
+                    .disabled(kind == account.kind)
+            }
+        }.menuStyle(.borderlessButton).fixedSize().accessibilityIdentifier("account-kind")
+            .help("Correct the account type. Your choice stays when the account syncs.")
         let others = state.snapshot.accounts.filter {
             $0.id != account.id && $0.currency.caseInsensitiveCompare(account.currency) == .orderedSame &&
             (AppState.isStatementAccount($0) || AppState.isStatementAccount(account))

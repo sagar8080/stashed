@@ -13,10 +13,12 @@ public struct HistoryMonth: Identifiable, Sendable, Equatable {
         !postingAccounts.isEmpty && postingAccounts == other.postingAccounts
     }
     public let transferCount: Int
-    public var hasCashActivity: Bool { income != nil }
+    public var hasCashActivity: Bool { spending != nil }
+    /// False when no account that receives income has a record this month. Income and cash flow are then unknown, not zero.
+    public let incomeRecorded: Bool
     public let balanceAccountCount: Int
     public let accountCount: Int
-    /// Signed income and expenses. Nil means there were no posted non-transfer entries.
+    /// Signed income and expenses. Nil means there were no posted non-transfer entries, or for income that none was recorded.
     public let income: Decimal?
     public let spending: Decimal?
     public var netCashFlow: Decimal? {
@@ -43,6 +45,9 @@ public struct LedgerHistory: Sendable {
     public let observedMonths: [Date]
     public let currency: String
     public let accountCount: Int
+    /// Each account's own records, so gaps stay visible beside busier accounts.
+    public let coverage: [AccountCoverage]
+    public let cash: CashCoverage
     private let calendar: Calendar
     private let records: [Date: HistoryMonth]
 
@@ -51,6 +56,9 @@ public struct LedgerHistory: Sendable {
         accountCount = analytics.accounts.count
         let cal = analytics.calendar
         calendar = cal
+        coverage = analytics.accountCoverage(through: cutoff)
+        let cash = analytics.cashCoverage(through: cutoff)
+        self.cash = cash
         func month(_ date: Date) -> Date { cal.dateInterval(of: .month, for: date)!.start }
         let postings = Dictionary(grouping: analytics.posted.filter { $0.date <= cutoff }) { month($0.date) }
         var reports: [Date: [String: AccountBalance]] = [:]
@@ -81,8 +89,8 @@ public struct LedgerHistory: Sendable {
             let complete = !ids.isEmpty && balances.count == ids.count
             result[date] = HistoryMonth(date: date, postedCount: entries.count,
                 postingAccounts: Set(entries.map(\.accountID)), transferCount: entries.filter { $0.isMovement }.count,
-                balanceAccountCount: balances.count, accountCount: ids.count,
-                income: observed ? totals.income : nil,
+                balanceAccountCount: balances.count, incomeRecorded: cash.recordsIncome(in: date), accountCount: ids.count,
+                income: observed && cash.recordsIncome(in: date) ? totals.income : nil,
                 spending: observed ? totals.categoryTotals.reduce(0) { $0 + $1.amount } : nil,
                 categories: totals.categoryTotals,
                 netWorth: complete ? balances.values.reduce(0) { $0 + $1.amount } : nil,
@@ -108,7 +116,7 @@ public struct LedgerHistory: Sendable {
             guard let sample = calendar.date(byAdding: .month, value: -offset, to: end),
                   let date = calendar.dateInterval(of: .month, for: sample)?.start else { return nil }
             return records[date] ?? HistoryMonth(date: date, postedCount: 0, postingAccounts: [], transferCount: 0,
-                balanceAccountCount: 0, accountCount: accountCount, income: nil, spending: nil, categories: [], netWorth: nil)
+                balanceAccountCount: 0, incomeRecorded: false, accountCount: accountCount, income: nil, spending: nil, categories: [], netWorth: nil)
         }
     }
 }

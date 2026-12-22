@@ -113,6 +113,7 @@ public struct EconomicLedger: Sendable {
 
     public init(snapshot: LedgerSnapshot, overlay: LedgerOverlay = .init(), calendar: Calendar = .current) {
         var source = snapshot
+        source.accounts = overlay.corrected(source.accounts)
         source.accounts.removeAll { (overlay.evidence.ownership[$0.id] ?? .owned) != .owned }
         source.transactions.removeAll { (overlay.evidence.ownership[$0.accountID] ?? .owned) != .owned }
         var issues = [LedgerInputIssue]()

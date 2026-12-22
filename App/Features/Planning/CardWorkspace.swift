@@ -78,7 +78,7 @@ struct CardWorkspace: View {
                                 Button { state.openLedger(transaction: item.transaction) } label: {
                                     HStack(spacing: Space.x3) {
                                         Text(item.transaction.date.formatted(.dateTime.month(.abbreviated).day())).font(.role(.caption))
-                                        Text(item.transaction.merchant).font(.role(.bodyStrong)).lineLimit(2)
+                                        Text(item.transaction.displayName).font(.role(.bodyStrong)).lineLimit(2)
                                         Spacer()
                                         Text(money(item.transaction.amount, state.currency, cents: true)).foregroundStyle(Color.textSecondary)
                                         Text(money(item.reward, state.currency, cents: true)).monospacedDigit().frame(minWidth: 62, alignment: .trailing)

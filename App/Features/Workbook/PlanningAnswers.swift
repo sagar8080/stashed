@@ -92,15 +92,15 @@ struct PlanningQuestion: Sendable {
             guard let rate = windows.first(where: { $0.id == 90 })?.daily, rate > 0 else {
                 return "I need records spanning 90 days with positive net spending to estimate your runway."
             }
-            guard MoneySignals.hasCurrentCash(analytics: analytics, accounts: accounts, end: query.end) else {
-                return "I need today’s balances for all checking and savings accounts to apply the last 90 days of spending."
+            guard let oldest = MoneySignals.cashDate(analytics: analytics, accounts: accounts, end: query.end) else {
+                return "I need a balance from the last 31 days for all checking and savings accounts to apply the last 90 days of spending."
             }
             let daily = rate * (1 - reduction / 100)
             guard daily > 0 else { return "At zero spending, there’s no finite depletion date under this scenario." }
             let scenario = reduction > 0 ? "With a \(reduction.formatted())% spending cut, " : ""
             let cash = accounts.filter { [.checking,.savings].contains($0.kind) }.reduce(Decimal.zero) { $0 + $1.balance }
             let days = (max(0,cash) / daily).formatted(.number.precision(.fractionLength(1)))
-            return scenario + (scenario.isEmpty ? "Your" : "your") + " reported cash of \(value(cash)) covers about \(days) days at \(value(daily)) a day. That uses the last 90 days of recorded spending after refunds. It assumes no new income and includes cash reserved for goals."
+            return scenario + (scenario.isEmpty ? "Your" : "your") + " reported cash of \(value(cash)) covers about \(days) days at \(value(daily)) a day. That uses the last 90 days of recorded spending after refunds. It is an estimate that assumes no new income and includes cash reserved for goals. The oldest balance used is from \(oldest.formatted(date: .abbreviated, time: .omitted))."
         case .debt:
             let debts = accounts.filter { [.credit,.loan].contains($0.kind) && $0.balance < 0 }
             let total = debts.reduce(Decimal.zero) { $0 - $1.balance }

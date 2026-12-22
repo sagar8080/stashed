@@ -333,7 +333,7 @@ private struct DailyBalanceInspector: View {
                     .font(.role(.caption))
                     .foregroundStyle(Color.textSecondary)
                 HStack(alignment: .firstTextBaseline, spacing: Space.x1) {
-                    Text(tx.merchant).lineLimit(2)
+                    Text(tx.displayName).lineLimit(2)
                     Spacer(minLength: 0)
                     Text(signedBalance(tx.amount, currency: currency)).monospacedDigit().fixedSize()
                         .foregroundStyle(Color.amount(tx.amount, category: tx.category))

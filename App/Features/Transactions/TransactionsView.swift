@@ -327,7 +327,7 @@ struct TransactionRows: View {
                             Image(systemName: CategoryStyle.symbol(for: item.category))
                                 .pulseSymbol(.category(item.category)).accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: Space.x1) {
-                                Text(item.merchant).font(PS.strong).lineLimit(1)
+                                Text(item.displayName).font(PS.strong).lineLimit(1)
                                 Text(item.category + " • " + row.accountName)
                                     .font(PS.small).foregroundStyle(PS.secondary).lineLimit(1)
                             }
@@ -356,7 +356,7 @@ struct TransactionRows: View {
             }.width(min: 86, ideal: 108, max: 130)
             TableColumn("Merchant") { row in
                 HStack(spacing: Space.x2) {
-                    Text(row.transaction.merchant).font(.role(.bodyStrong)).lineLimit(1)
+                    Text(row.transaction.displayName).font(.role(.bodyStrong)).lineLimit(1)
                     if row.transaction.isPending { Image(systemName: "clock").foregroundStyle(.textSecondary).help("Pending").accessibilityLabel("Pending") }
                 }.padding(.vertical, Space.x1)
             }.width(min: 100, ideal: 190)

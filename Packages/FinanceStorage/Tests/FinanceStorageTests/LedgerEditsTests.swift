@@ -262,6 +262,22 @@ private func key(_ id: String, _ account: String = "checking") -> TransactionKey
     #expect(throws: LedgerStoreError.invalidReference) { try fixture.store.renameAccount("nowhere", to: "x") }
 }
 
+@Test func aCorrectedAccountTypeSurvivesLaterSyncs() throws {
+    let fixture = try seeded()
+    defer { fixture.remove() }
+    let store = fixture.store
+    try store.setAccountKind(.investment, for: "savings")
+    // The bank still reports it as savings.
+    try store.merge(LedgerSnapshot(accounts: [F.account("savings", balance: 510, days: 3, kind: .savings)]))
+    let shown = try store.snapshot().presented(with: try store.overlay()).snapshot
+    #expect(shown.accounts.first { $0.id == "savings" }?.kind == .investment)
+    #expect(try store.snapshot().accounts.first { $0.id == "savings" }?.kind == .savings)
+    // Choosing the reported type again leaves nothing to keep.
+    try store.setAccountKind(.savings, for: "savings")
+    #expect(try store.overlay().accountKinds.isEmpty)
+    #expect(throws: LedgerStoreError.invalidReference) { try store.setAccountKind(.loan, for: "nowhere") }
+}
+
 @Test func categoryGroupsAndAccountDigitsSurviveAReloadAndFollowARename() throws {
     let fixture = try seeded()
     defer { fixture.remove() }

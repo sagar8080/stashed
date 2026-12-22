@@ -316,6 +316,10 @@ extension LedgerStore {
             if suffixes[target] == nil { suffixes[target] = suffixes[source] }
             suffixes[source] = nil
             try LedgerEdits.save(suffixes, as: LedgerEdits.accountSuffixSetting, db: db)
+            // The account that stays keeps its own type.
+            var kinds = try LedgerEdits.table(LedgerEdits.accountKindSetting, db: db)
+            kinds[source] = nil
+            try LedgerEdits.save(kinds, as: LedgerEdits.accountKindSetting, db: db)
             try LedgerHistory.dropEmptyBatches(db)
             return MergeSummary(moved: overlap.new.count, shared: overlap.known.count + overlap.repeats.count)
         }
@@ -327,6 +331,18 @@ extension LedgerStore {
             var table = try LedgerEdits.table(LedgerEdits.accountSuffixSetting, db: db)
             table[accountID] = LedgerEdits.text(suffix)
             try LedgerEdits.save(table, as: LedgerEdits.accountSuffixSetting, db: db)
+        }
+    }
+
+    /// Corrects an account's type. Nil goes back to the type its source reports.
+    public func setAccountKind(_ kind: AccountKind?, for id: String) throws {
+        try queue.write { db in
+            guard let reported = try String.fetchOne(db, sql: "SELECT kind FROM account WHERE id = ?", arguments: [id]) else {
+                throw LedgerStoreError.invalidReference
+            }
+            var table = try LedgerEdits.table(LedgerEdits.accountKindSetting, db: db)
+            table[id] = kind?.rawValue == reported ? nil : kind?.rawValue
+            try LedgerEdits.save(table, as: LedgerEdits.accountKindSetting, db: db)
         }
     }
 
@@ -463,6 +479,7 @@ enum LedgerEdits {
         }
         overlay.categoryGroups = try table(categoryGroupSetting, db: db)
         overlay.accountSuffixes = try table(accountSuffixSetting, db: db)
+        overlay.accountKinds = try accountKinds(db)
         // Manual corrections take precedence. Never guess between conflicting statements.
         for row in try Row.fetchAll(db, sql: """
             SELECT accountID, MIN(suffix) AS suffix FROM statementSuffix
@@ -491,6 +508,7 @@ enum LedgerEdits {
 
     static let categoryGroupSetting = "category.groups.v1"
     static let accountSuffixSetting = "account.suffixes.v1"
+    static let accountKindSetting = "account.kinds.v1"
     static let hiddenCategorySetting = "category.hidden.v1"
     static let distinctAccountSetting = "account.distinct.v1"
     static let privateMerchantSetting = "merchant.private.v1"
@@ -512,6 +530,13 @@ enum LedgerEdits {
     }
 
     /// A small name-to-name table kept as one setting.
+    static func accountKinds(_ db: Database) throws -> [String: AccountKind] {
+        try table(accountKindSetting, db: db).mapValues { value in
+            guard let kind = AccountKind(rawValue: value) else { throw LedgerStoreError.corruptLedger }
+            return kind
+        }
+    }
+
     static func table(_ name: String, db: Database) throws -> [String: String] {
         guard let data = try Data.fetchOne(db, sql: "SELECT data FROM setting WHERE name = ?", arguments: [name]) else { return [:] }
         guard let table = try? JSONDecoder().decode([String: String].self, from: data) else { throw LedgerStoreError.corruptLedger }
@@ -567,7 +592,9 @@ enum LedgerEdits {
         guard code == (credit["currency"] as String).uppercased(), amount < 0,
               CurrencyPrecision.isExact(amount, currency: code),
               try LedgerStore.decode(credit["amount"]) == -amount else { return false }
-        let purpose = EconomicKind.paired(from: AccountKind(rawValue: debit["kind"]), to: AccountKind(rawValue: credit["kind"]))
+        let kinds = try accountKinds(db)
+        let purpose = EconomicKind.paired(from: kinds[pair.outflow.accountID] ?? AccountKind(rawValue: debit["kind"]),
+                                          to: kinds[pair.inflow.accountID] ?? AccountKind(rawValue: credit["kind"]))
         for row in [debit, credit] {
             if let override: String = row["purpose"], override != purpose.rawValue { return false }
             if let category: String = row["category"] {

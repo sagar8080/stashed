@@ -165,7 +165,7 @@ struct ReviewView: View {
                 Text(row.date.formatted(.dateTime.month(.abbreviated).day().year())).font(.role(.caption))
                     .foregroundStyle(.textSecondary).monospacedDigit().frame(width: 88, alignment: .leading)
                 VStack(alignment: .leading, spacing: Space.half) {
-                    Text(row.merchant).font(.role(.body)).lineLimit(1)
+                    Text(row.displayName).font(.role(.body)).lineLimit(1)
                     Text(accountName(row.accountID)).font(.role(.caption)).foregroundStyle(.textSecondary).lineLimit(1)
                 }
                 Spacer(minLength: Space.x2)

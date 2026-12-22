@@ -14,7 +14,8 @@ public struct HistoryAnalysis: Sendable {
     }
 
     public struct Average: Sendable {
-        public let netCashFlow: Decimal
+        /// Nil when a month in the window has no income records.
+        public let netCashFlow: Decimal?
         private let spending: Decimal
         private let categories: [String: Decimal]
 
@@ -26,7 +27,8 @@ public struct HistoryAnalysis: Sendable {
         fileprivate init?(_ months: [HistoryMonth]) {
             guard months.count == 3, let first = months.first,
                   months.allSatisfy({ $0.hasCashActivity && $0.hasSamePostingScope(as: first) }) else { return nil }
-            netCashFlow = months.compactMap(\.netCashFlow).reduce(0, +) / 3
+            let flows = months.compactMap(\.netCashFlow)
+            netCashFlow = flows.count == 3 ? flows.reduce(0, +) / 3 : nil
             spending = months.compactMap(\.spending).reduce(0, +) / 3
             var sums = [String: Decimal]()
             for month in months {

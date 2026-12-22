@@ -84,7 +84,7 @@ struct PurchaseReview: View {
                         let key = row.ledgerKey.rowKey
                         HStack {
                             VStack(alignment: .leading) {
-                                Text(row.merchant).font(PS.strong).lineLimit(1)
+                                Text(row.displayName).font(PS.strong).lineLimit(1)
                                 PulseNote(row.date.formatted(date: .abbreviated, time: .omitted) + " / " + row.category)
                             }
                             Spacer()

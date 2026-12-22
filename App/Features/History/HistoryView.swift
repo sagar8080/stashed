@@ -187,7 +187,7 @@ struct HistoryView: View {
                     }
                 }
                 DisclosureGroup("Record coverage") {
-                    HistoryCoverage(months: points, selected: selected.date) { focus = $0 }
+                    HistoryCoverage(months: points, accounts: archive.coverage, names: current.names, selected: selected.date) { focus = $0 }
                 }
             }
         }
@@ -208,6 +208,9 @@ struct HistoryView: View {
         let amount = value.map { metric == .cash ? signedMoney($0, state.currency) : money($0, state.currency) } ?? "—"
         return VStack(alignment: .leading, spacing: Space.x1) {
             Caption(label + (partial ? " so far" : ""))
+            if metric == .cash, month.hasCashActivity, !month.incomeRecorded {
+                Caption("Income not recorded").accessibilityIdentifier("history-income-missing")
+            }
             Text((estimate ? "~" : "") + amount).font(.role(.figureLead)).monospacedDigit()
                 .foregroundStyle(metric == .cash ? Color.change(value ?? 0) : Color.text)
                 .lineLimit(1).minimumScaleFactor(0.72).accessibilityIdentifier("history-value")
@@ -298,7 +301,7 @@ struct HistoryView: View {
             }
             Spacer(minLength: 0)
             if missing > 0 {
-                Caption(missing == 1 ? "1 gap" : "\(missing) gaps").help("Gaps have insufficient records for this measure.")
+                Caption(missing == 1 ? "1 gap" : "\(missing) gaps").help("Gaps have insufficient records for this measure. Cash flow needs an account that receives your income.")
             }
         }
     }

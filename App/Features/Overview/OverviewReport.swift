@@ -5,7 +5,11 @@ import Foundation
 struct OverviewReport: Sendable {
     let financial: [Date: FinancialReport]
     let allEntries: [LedgerTransaction]
+    /// All Time cash flow over the months that record both income and spending.
     let lifetime: MonthlyCashFlow?
+    /// Months left out of `lifetime`, and whether any month could be used.
+    let lifetimeMonths: (used: [Date], leftOut: Int)?
+    let cash: CashCoverage
     let balanceHistory: [BalancePoint]
     let trend: [HistoryMonth]
     let months: [BalanceBridgeMonth]
@@ -104,6 +108,7 @@ struct OverviewReport: Sendable {
         financial = reports
         // Only within the month under way: records that stopped in an earlier month leave this one empty.
         let date = covered.flatMap { calendar.isDate($0, equalTo: end, toGranularity: .month) ? min($0, end) : nil } ?? end
+        cash = engine.cashCoverage(through: end)
         accounts = snapshot.accounts.filter { $0.currency.caseInsensitiveCompare(currency) == .orderedSame }
         accountNames = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0.name) })
         let ids = Set(accounts.map(\.id))
@@ -121,13 +126,17 @@ struct OverviewReport: Sendable {
             trend = []
         }
         if allTime {
-            let flow = reports.values.first?.flow ?? engine.cashFlow(through: end)
+            let whole = reports.values.first?.flow ?? engine.cashFlow(through: end)
+            let active = Set(whole.transactions.compactMap { calendar.dateInterval(of: .month, for: $0.date)?.start })
+            let used = (cash.comparable ?? active).intersection(active)
+            let flow = used.isEmpty || used == active ? whole : whole.limited(to: used, calendar: calendar)
+            lifetimeMonths = (used.sorted(), active.subtracting(used).count)
             incomeDetails = [:]
             lifetime = flow
             let breakdown = TransferBreakdown(flow: flow, accounts: accountNames)
             transferDetails = Dictionary(uniqueKeysWithValues: months.map { ($0.date, breakdown) })
             allEntries = snapshot.transactions.filter { ids.contains($0.accountID) && $0.date <= end }.sorted(by: Self.newest)
-            firstRecord = lifetime?.postings.last?.date
+            firstRecord = whole.postings.last?.date
             // One point per month with a report. Carry forward a known balance only after
             // every account has reported. A gap in reporting never creates a zero balance.
             let reports = Dictionary(grouping: snapshot.balances.filter { ids.contains($0.accountID) }, by: \.accountID)
@@ -149,6 +158,7 @@ struct OverviewReport: Sendable {
             return
         }
         lifetime = nil
+        lifetimeMonths = nil
         allEntries = []
         balanceHistory = []
         var dates = months.map(\.date)

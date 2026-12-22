@@ -83,7 +83,7 @@ struct PlanningEntry: View {
                 Text(row.date.formatted(.dateTime.month(.abbreviated).day())).font(.role(.caption)).foregroundStyle(Color.textSecondary)
                 CategoryIcon(category: row.category)
                 VStack(alignment: .leading, spacing: Space.x1) {
-                    Text(row.merchant).lineLimit(2)
+                    Text(row.displayName).lineLimit(2)
                     Text(row.category).font(.role(.caption)).foregroundStyle(Color.textSecondary)
                 }
                 Spacer(minLength: 7)

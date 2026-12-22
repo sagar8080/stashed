@@ -3,11 +3,61 @@ import SwiftUI
 
 struct HistoryCoverage: View {
     let months: [HistoryMonth]
+    let accounts: [AccountCoverage]
+    let names: [String: String]
     let selected: Date
     let select: (Date) -> Void
     private let calendar = Calendar.current
     private let posting = Color.accent
+    private let partial = Color.accentWash
     private let balance = Color.dataNeutral
+
+    private enum Share { case all, some, balance, none }
+
+    /// Accounts that have opened by this month and still lack activity records make it partial.
+    private func share(_ month: HistoryMonth) -> Share {
+        let records = accounts.map { $0.record(in: month.date) }
+        let active = records.filter(\.hasActivityRecord).count
+        if active > 0 { return active == records.count ? .all : .some }
+        return records.contains(.balanceOnly) ? .balance : .none
+    }
+
+    /// Accounts with a gap in the selected month come first.
+    private var ordered: [AccountCoverage] {
+        accounts.sorted {
+            let a = $0.record(in: selected).hasActivityRecord, b = $1.record(in: selected).hasActivityRecord
+            return a == b ? (names[$0.id] ?? "", $0.id) < (names[$1.id] ?? "", $1.id) : !a
+        }
+    }
+
+    private func icon(_ record: AccountMonthRecord) -> String {
+        switch record {
+        case .entries(_, let whole): whole ? "checkmark.circle.fill" : "circle.lefthalf.filled"
+        case .quiet: "checkmark.circle.fill"
+        case .balanceOnly: "minus.circle"
+        case .missing: "questionmark.circle"
+        }
+    }
+
+    private func detail(_ record: AccountMonthRecord, account: AccountCoverage) -> String {
+        switch record {
+        case .entries(let count, let whole):
+            return (count == 1 ? "1 entry" : "\(count.formatted()) entries") + (whole ? ", whole month" : "")
+        case .quiet: return "Covered, no activity"
+        case .balanceOnly: return "Balance only"
+        case .missing: return account.start.map { selected < $0 } == true ? "Before first record" : "No records"
+        }
+    }
+
+    /// The range's gaps after the account's first record, in words.
+    private func gaps(_ account: AccountCoverage) -> String {
+        guard let start = account.start else { return "No records" }
+        let missing = months.filter { $0.date >= start && !account.record(in: $0.date).hasActivityRecord }.map(\.date)
+        let first = "Records from " + start.formatted(.dateTime.month(.abbreviated).year())
+        guard let earliest = missing.first else { return first + ", no gaps" }
+        return first + ", " + (missing.count == 1 ? "no activity in " + earliest.formatted(.dateTime.month(.abbreviated).year())
+                               : "\(missing.count) months without activity")
+    }
 
     private struct MonthColumn: Hashable, Comparable {
         let number: Int
@@ -24,10 +74,11 @@ struct HistoryCoverage: View {
 
     var body: some View {
         let byYear = Dictionary(grouping: months) { calendar.component(.year, from: $0.date) }
-        let observed = months.filter { $0.postedCount > 0 }.count
+        let complete = months.filter { share($0) == .all }.count
         let columns = Set((1...12).map { MonthColumn(number: $0) }).union(months.map { column($0.date) }).sorted()
         VStack(alignment: .leading, spacing: Space.x2) {
-            Caption("\(observed) of \(months.count) months with postings")
+            Caption(accounts.count == 1 ? "\(complete) of \(months.count) months have activity records"
+                    : "\(complete) of \(months.count) months have activity records for every account")
             HStack(spacing: Space.x1) {
                 Color.clear.frame(width: 36, height: 1)
                 ForEach(columns, id: \.self) { column in
@@ -47,8 +98,9 @@ struct HistoryCoverage: View {
                                     .overlay {
                                         RoundedRectangle(cornerRadius: Radius.inner).strokeBorder(item.date == selected ? Color.text : Color.rule,
                                             lineWidth: item.date == selected ? 2 : (item.postedCount + item.balanceAccountCount == 0 ? 1 : 0))
-                                        if item.postedCount == 0 && item.balanceAccountCount > 0 {
-                                            Image(systemName: "minus").font(.role(.caption)).foregroundStyle(Color.canvas)
+                                        if let mark = symbol(item) {
+                                            Image(systemName: mark).font(.role(.caption))
+                                                .foregroundStyle(share(item) == .some ? Color.text : Color.canvas)
                                                 .accessibilityHidden(true)
                                         }
                                     }
@@ -60,11 +112,28 @@ struct HistoryCoverage: View {
                 }
             }
             HStack(spacing: Space.x4) {
-                legend("Postings", posting)
+                legend("Every account", posting)
+                legend("Some accounts", partial)
                 legend("Balance only", balance)
                 legend("No records", Color.canvas)
             }
-            Caption("A month with postings can still have missing days or accounts.")
+            Rule()
+            let month = selected.formatted(.dateTime.month(.wide).year())
+            Text("Accounts in " + month).font(.role(.bodyStrong))
+            ForEach(ordered) { account in
+                let record = account.record(in: selected)
+                HStack(spacing: Space.x2) {
+                    Image(systemName: icon(record)).foregroundStyle(record.hasActivityRecord ? Color.accent : Color.attention)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: Space.half) {
+                        Text(names[account.id] ?? "Account").lineLimit(1)
+                        Caption(gaps(account))
+                    }
+                    Spacer(minLength: Space.x2)
+                    Caption(detail(record, account: account))
+                }.accessibilityElement(children: .combine).accessibilityIdentifier("history-coverage-account")
+            }
+            Caption("An account with entries can still have missing days unless its statement covers the whole month.")
         }.padding(.top, Space.x1).accessibilityElement(children: .contain).accessibilityIdentifier("history-coverage")
     }
 
@@ -75,12 +144,27 @@ struct HistoryCoverage: View {
     private func status(_ month: HistoryMonth) -> String {
         if month.postedCount > 0 && month.postedCount == month.transferCount { return "Transfers only" }
         if month.postedCount > 0 && !month.hasCashActivity { return "Entries awaiting classification" }
-        if month.postedCount > 0 { return "\(month.postedCount) posted entries" }
+        if month.postedCount > 0 {
+            let missing = accounts.count { !$0.record(in: month.date).hasActivityRecord }
+            return (month.postedCount == 1 ? "1 posted entry" : "\(month.postedCount) posted entries") +
+                (missing == 0 ? "" : ", " + AppState.count(missing, "account") + " without activity records")
+        }
         return month.balanceAccountCount > 0 ? "Balance reports only" : "No records"
     }
     private func color(_ month: HistoryMonth) -> Color {
-        if month.postedCount > 0 { return posting }
-        return month.balanceAccountCount > 0 ? balance : Color.canvas
+        switch share(month) {
+        case .all: posting
+        case .some: partial
+        case .balance: balance
+        case .none: Color.canvas
+        }
+    }
+    private func symbol(_ month: HistoryMonth) -> String? {
+        switch share(month) {
+        case .some: "circle.lefthalf.filled"
+        case .balance: "minus"
+        case .all, .none: nil
+        }
     }
     private func legend(_ label: String, _ fill: Color) -> some View {
         HStack(spacing: Space.x1) {

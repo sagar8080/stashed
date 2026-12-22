@@ -413,6 +413,13 @@ extension AppState {
         return changeOverlay { $0.accountNames[id] = name } personal: { try $0.renameAccount(id, to: name) }
     }
 
+    /// Corrects an account's type here. Later syncs keep the correction. Nil uses the type its bank reports.
+    @discardableResult
+    func setAccountKind(_ kind: AccountKind?, for id: String) -> Bool {
+        let reported = rawSnapshot.accounts.first { $0.id == id }?.kind
+        return changeOverlay { $0.accountKinds[id] = kind == reported ? nil : kind } personal: { try $0.setAccountKind(kind, for: id) }
+    }
+
     // MARK: History
 
     /// Adds a transaction the person entered by hand.

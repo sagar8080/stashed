@@ -6,7 +6,9 @@ import SwiftUI
 struct MoneySignals: Sendable {
     let windows: [SpendingWindow]
     let liquid: Decimal
-    let currentCash: Bool
+    /// The oldest checking or savings balance used, when every one is recent enough.
+    let cashAsOf: Date?
+    var currentCash: Bool { cashAsOf != nil }
     let missed: Decimal
     let purchases: [LedgerTransaction]
     let unusual: Set<Date>
@@ -31,7 +33,7 @@ struct MoneySignals: Sendable {
         steps = analytics.worthMovement(through: end)
         let cash = accounts.filter { [.checking,.savings].contains($0.kind) }
         liquid = cash.reduce(0) { $0 + $1.balance }
-        currentCash = Self.hasCurrentCash(analytics: analytics, accounts: accounts, end: end)
+        cashAsOf = Self.cashDate(analytics: analytics, accounts: accounts, end: end)
         shortfalls = forecasts.compactMap { forecast in
             guard let date = forecast.shortfallDate,
                   let account = accounts.first(where: { $0.id == forecast.accountID }) else { return nil }
@@ -51,14 +53,17 @@ struct MoneySignals: Sendable {
         unusual = Self.outliers(recent.filter { $0.amount < 0 && !CategoryStyle.isHousing($0.category) }, calendar)
     }
 
-    static func hasCurrentCash(analytics: LedgerAnalytics, accounts: [FinancialAccount], end: Date) -> Bool {
+    /// The date of the oldest cash balance. Nil when an account has none or one is over 31 days old,
+    /// long enough for a monthly statement.
+    static func cashDate(analytics: LedgerAnalytics, accounts: [FinancialAccount], end: Date) -> Date? {
         let cash = analytics.snapshot.accounts.filter {
             $0.currency.uppercased() == analytics.currency && [.checking,.savings].contains($0.kind)
         }
         let reports = accounts.filter { [.checking,.savings].contains($0.kind) }
-        return !cash.isEmpty && cash.count == reports.count && reports.allSatisfy {
-            analytics.calendar.isDate($0.asOf, inSameDayAs: end)
-        }
+        guard !cash.isEmpty, cash.count == reports.count, let oldest = reports.map(\.asOf).min(),
+              let limit = analytics.calendar.date(byAdding: .day, value: -31, to: analytics.calendar.startOfDay(for: end)),
+              oldest >= limit else { return nil }
+        return oldest
     }
 
     static func outliers(_ rows: [LedgerTransaction], _ calendar: Calendar) -> Set<Date> {
@@ -86,7 +91,7 @@ extension PulseContent {
                 }.pulseTile()
                 VStack(alignment: .leading) {
                     PulseNote("Without new income")
-                    Text(signals.runway.map { $0.formatted(.number.precision(.fractionLength(1))) + " months" } ?? "—").pulseMetric(PS.amount)
+                    Text(signals.runway.map { "~" + $0.formatted(.number.precision(.fractionLength(1))) + " months" } ?? "—").pulseMetric(PS.amount)
                 }.pulseTile()
                 VStack(alignment: .leading) {
                     PulseNote("After buffers and 180 days of expenses")
@@ -94,10 +99,11 @@ extension PulseContent {
                         $0 + report.query.records.cushion(for: $1.id)
                     }
                     let daily = signals.windows.first(where: { $0.id == 90 })?.daily
-                    Text(daily.flatMap { signals.currentCash && $0 > 0 ? value(cash - reserved - $0 * 180) : nil } ?? "—").pulseMetric(PS.amount)
+                    Text(daily.flatMap { signals.currentCash && $0 > 0 ? "~" + value(cash - reserved - $0 * 180) : nil } ?? "—").pulseMetric(PS.amount)
                 }.pulseTile()
             }
-            PulseNote(signals.currentCash ? "Runway uses all cash at the last 90 days’ spending rate. Your buffers are reserved in the 180-day comparison. A dash means coverage or spending is insufficient." : "Update all checking and savings balances for today before estimating runway.")
+            PulseNote(signals.cashAsOf.map { "An estimate: all cash at the last 90 days’ spending rate. The oldest balance used is from " + $0.formatted(date: .abbreviated, time: .omitted) + ". Your buffers are reserved in the 180-day comparison. A dash means there isn’t enough recorded spending." }
+                      ?? "Runway needs a balance from the last 31 days for every checking and savings account.")
             ForEach(Array(signals.shortfalls.enumerated()), id: \.offset) { _, pair in
                 Label("\(pair.0) could fall below its buffer on \(pair.1.formatted(date: .abbreviated, time: .omitted)).", systemImage: "calendar.badge.exclamationmark")
                     .foregroundStyle(PS.loss)

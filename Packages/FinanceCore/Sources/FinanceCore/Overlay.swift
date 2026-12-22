@@ -201,6 +201,8 @@ public struct LedgerOverlay: Equatable, Sendable {
     /// Categories the person created, in their order.
     public var customCategories: [String]
     public var accountNames: [String: String]
+    /// Account types the person corrected. Later imports and syncs report their own type and never replace these.
+    public var accountKinds: [String: AccountKind] = [:]
     /// The group the person put a category in, keyed by `SpendingCategory.key`. Built-in placements apply otherwise.
     public var categoryGroups: [String: String] = [:]
     /// Categories the person put away, as `SpendingCategory.key` to name. They leave the pickers but stay on rows that use them.
@@ -221,6 +223,16 @@ public struct LedgerOverlay: Equatable, Sendable {
         self.categoryAliases = categoryAliases
         self.customCategories = customCategories
         self.accountNames = accountNames
+    }
+
+    /// Accounts with the person's corrected types. Transfers, debts and investments follow the type.
+    public func corrected(_ accounts: [FinancialAccount]) -> [FinancialAccount] {
+        guard !accountKinds.isEmpty else { return accounts }
+        return accounts.map { account in
+            var result = account
+            result.kind = accountKinds[account.id] ?? account.kind
+            return result
+        }
     }
 
     public func category(_ name: String) -> String { categoryAliases[SpendingCategory.key(name)] ?? name }
@@ -338,6 +350,7 @@ extension LedgerSnapshot {
     /// the person's own edit, then a confirmed transfer, then the first matching rule,
     /// then a clear automatic transfer match, then the imported category under any rename.
     public func presented(with overlay: LedgerOverlay, calendar: Calendar = .current) -> PresentedLedger {
+        let accounts = overlay.corrected(accounts)
         let patterns = overlay.rules.map { MerchantText.normalized($0.pattern) }
         var names = MerchantText.Index()
         var protectedByRule = Set<TransactionKey>()

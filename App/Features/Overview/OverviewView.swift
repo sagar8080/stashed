@@ -365,13 +365,22 @@ private struct OverviewCards {
                              explanation: oneAccount ? "Only one account is included in this currency" : "Assets less debts at the latest available balances",
                              trend: report.balanceHistory.map { $0.amount }, trendTint: .accent, lead: true, identifier: "overview-worth")
             let observed = !flow.transactions.isEmpty || report.financial[period.date]?.partial == false
-            func total(_ label: String, _ value: Decimal, _ explanation: String, _ id: String, signed: Bool = false) -> StatCard {
-                StatCard(label: label, value: observed ? (signed ? signedMoney(value, currency) : money(value, currency)) : "—",
-                         tint: signed ? .change(value) : .text, change: nil, note: observed ? nil : "No posted activity",
-                         explanation: explanation, identifier: id)
+            let months = report.lifetimeMonths
+            let knowsIncome = months?.used.isEmpty == false || report.cash.comparable == nil
+            // Totals compare like with like, so say which months they add up.
+            let since = months.flatMap { months -> String? in
+                guard let first = months.used.first, months.leftOut > 0 else { return nil }
+                return "Since " + first.formatted(.dateTime.month(.abbreviated).year()) + ", " + AppState.count(months.leftOut, "month") + " left out"
+            }
+            func total(_ label: String, _ value: Decimal, _ explanation: String, _ id: String, signed: Bool = false,
+                       needsIncome: Bool = true) -> StatCard {
+                let observed = observed && (knowsIncome || !needsIncome)
+                return StatCard(label: label, value: observed ? (signed ? signedMoney(value, currency) : money(value, currency)) : "—",
+                         tint: signed ? .change(value) : .text, change: nil, note: observed ? since : (flow.transactions.isEmpty ? "No posted activity" : "Income not recorded"),
+                         explanation: explanation + (since == nil ? "" : ". Months without income records are left out"), identifier: id)
             }
             income = total("Income", flow.netIncome, "Posted income after reversals", "overview-income")
-            spending = total("Spending", flow.netSpending, "Purchases after refunds, excluding transfers", "overview-spending")
+            spending = total("Spending", flow.netSpending, "Purchases after refunds, excluding transfers", "overview-spending", needsIncome: false)
             net = total(netLabel, flow.netSavings, "Income less spending before transfers", "overview-net", signed: true)
             return
         }
@@ -408,6 +417,11 @@ private struct OverviewCards {
             comparable = nil
             noPrior = "No posted cash flow"
         }
+        // Spending without records from the account that receives pay is not a deficit.
+        let incomeKnown = hasActivity && report.cash.recordsIncome(in: period.date)
+        let priorIncome = report.cash.recordsIncome(in: priorDate)
+        let incomeNote = incomeKnown ? (priorIncome ? noPrior : "Income not recorded in " + priorDate.formatted(.dateTime.month(.wide)))
+            : (hasActivity ? "Income not recorded" : noPrior)
         func against(_ now: Decimal, _ before: Decimal?, risingIsGood: Bool, percent: Bool = true) -> Change? {
             guard let before else { return nil }
             return Change(amount: now - before, fraction: percent && before > 0 ? (now - before) / before : nil,
@@ -427,25 +441,31 @@ private struct OverviewCards {
         }
         // A trend line is of whole months: the month under way would always dip at the end.
         let trendFlows = running ? Array(flows.dropLast()) : flows
+        func income(_ figure: KeyPath<MonthlyCashFlow, Decimal>) -> [Decimal?] {
+            zip(history, trendFlows).map { month, flow in
+                report.cash.recordsIncome(in: month.date) ? flow?[keyPath: figure] : nil
+            }
+        }
         worth = StatCard(label: balanceLabel, value: period.closing.map { money($0, currency) } ?? "—",
                          change: worthChange, note: period.closing == nil ? "Missing balance reports" : "Latest reported balance",
                          explanation: oneAccount ? "Only one account is included in this currency" : "Assets less debts at the end of the month",
                          trend: history.map(\.closing),
                          trendTint: worthChange.map { Color.change($0.amount) } ?? .accent,
                          lead: true, identifier: "overview-worth")
-        income = StatCard(label: "Income", value: hasActivity ? money(flow.netIncome, currency) : "—",
-                          change: against(flow.netIncome, comparable?.netIncome, risingIsGood: true), note: noPrior,
+        income = StatCard(label: "Income", value: incomeKnown ? money(flow.netIncome, currency) : "—",
+                          change: incomeKnown && priorIncome ? against(flow.netIncome, comparable?.netIncome, risingIsGood: true) : nil, note: incomeNote,
                           explanation: "Income after reversals, excluding transfers" + (running ? ". The trend line is of whole months" : ""),
-                          trend: trendFlows.map { $0?.netIncome }, trendTint: .gain, identifier: "overview-income")
+                          trend: income(\.netIncome), trendTint: .gain, identifier: "overview-income")
         spending = StatCard(label: "Spending", value: hasActivity ? money(flow.netSpending, currency) : "—",
                             change: against(flow.netSpending, comparable?.netSpending, risingIsGood: false), note: noPrior,
                             explanation: "Purchases after refunds, excluding transfers",
                             trend: trendFlows.map { $0?.netSpending }, trendTint: .accent, identifier: "overview-spending")
-        net = StatCard(label: netLabel, value: hasActivity ? signedMoney(flow.netSavings, currency) : "—",
-                       tint: .change(flow.netSavings),
-                       change: against(flow.netSavings, comparable?.netSavings, risingIsGood: true, percent: false), note: noPrior,
+        net = StatCard(label: netLabel, value: incomeKnown ? signedMoney(flow.netSavings, currency) : "—",
+                       tint: incomeKnown ? .change(flow.netSavings) : .text,
+                       change: incomeKnown && priorIncome ? against(flow.netSavings, comparable?.netSavings, risingIsGood: true, percent: false) : nil,
+                       note: incomeNote,
                        explanation: "Income less spending before transfers",
-                       trend: trendFlows.map { $0?.netSavings }, trendTint: .change(flow.netSavings),
+                       trend: income(\.netSavings), trendTint: .change(flow.netSavings),
                        trendCrossesZero: true, identifier: "overview-net")
     }
 }
