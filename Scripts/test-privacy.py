@@ -334,7 +334,6 @@ class PrivacyTests(unittest.TestCase):
         with self.assertRaises(gate["Rejected"]):
             inspect(self.app)
 
-    @unittest.skipUnless(sys.platform == "darwin", "Requires macOS plutil")
     def test_only_the_app_and_widget_share_a_folder(self):
         root = Path(__file__).resolve().parents[1]
         # The source grants no group: the release script adds one, for the signing team, to these two alone.
@@ -349,6 +348,7 @@ class PrivacyTests(unittest.TestCase):
         shelf = (root / "App/Widget/DeskFigures.swift").read_text()
         self.assertIn('suffix = ".com.stashed.personal.widget"', shelf)
 
+    @unittest.skipUnless(sys.platform == "darwin", "Requires macOS plutil")
     def test_bank_helper_has_an_isolated_xpc_target(self):
         project = gate["ROOT"] / "Stashed.xcodeproj/project.pbxproj"
         parsed = json.loads(subprocess.check_output(["plutil", "-convert", "json", "-o", "-", project]))
