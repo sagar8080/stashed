@@ -1,6 +1,6 @@
 # From personal tool to product
 
-What Stashed needs before other people can use it, set against Monarch, Rocket Money, Copilot and others. Checked in December 2026
+What Stashed needs before other people can use it, set against Monarch, Rocket Money, Copilot and others. Checked on December 21, 2026
 against their public pages and this repository. Sizes: S is days, M is one to two weeks, L is longer.
 
 ## 1. Blocks distribution
@@ -15,22 +15,28 @@ against their public pages and this repository. Sizes: S is days, M is one to tw
 | Accessibility not checked by hand | VoiceOver, keyboard only, Increase Contrast and Reduce Motion | M |
 | No privacy policy or support page | Expected by banks' data providers and by buyers | S |
 
-## 2. Features people expect
+## 2. What to build next
 
-In build order.
+In build order. The first three are what the leading apps shipped in the last four months.
 
-1. **Alerts that leave the app.** Large charge, low balance, budget nearly used, new recurring charge, price rise. Each with a threshold the
-   person sets. Stashed only reminds about payments today. Copilot and Rocket Money both have them. (M)
-2. **A review deck.** One card at a time, keyboard first: approve, recategorize, split, dismiss. Copilot, Monarch and YNAB all review this way.
-   Replaces the long Review page. (M)
-3. **Budget rollover and a flexible budget.** Carry what is left into next month; one number for everything that isn't a bill. (M)
-4. **Tags and saved views.** Trips, tax, reimbursable. Totals by tag. (M)
-5. **A Home people arrange.** Show, hide and reorder panels. Monarch has this. (M)
-6. **A month in review.** Five cards at month end: spent, saved, biggest change, net worth, one thing to do. (S)
-7. **Subscriptions as a place of their own.** Yearly cost, price history, a flag when a cancelled one charges again. The data exists. (S)
-8. **Property and other assets.** Entered by hand first, so net worth is whole. (S)
-9. **Widgets.** Safe to spend and upcoming bills on the desktop, hidden while locked. (S)
-10. **iPhone companion and shared households.** Both need encrypted sync first. (L)
+1. **Ask Stashed that does the work.** It answers questions today but changes nothing. Let it propose a category, a rule, a budget or a goal as a card
+   with **Approve** and Undo. Copilot added this in August, Monarch's Goldi in December, and Rocket Money's Rowan asks before acting. Stashed can keep the
+   model on the Mac, which none of them claims. (L)
+2. **Alerts that leave the app.** Large charge, low balance, budget nearly used, new recurring charge, price rise. Each with a limit the person sets.
+   Stashed notifies only about payments today. (M)
+3. **Card benefits.** The credits each card gives, what is used and when they expire, and progress toward a welcome bonus. MaxRewards and CardPointers
+   charge for this. Cards already holds the terms, limits and fee check. It needs no bank sign-in; adding bank offers automatically would, so leave that out. (M)
+4. **A review deck.** One card at a time, keyboard first: approve, recategorize, split, dismiss. Then select several and change them at once. (M)
+5. **Rollover and a flexible budget.** Carry what is left into next month; one number for everything that isn't a bill. (M)
+6. **A connector for Claude and ChatGPT, on this Mac.** Copilot, Monarch and YNAB all opened one between October and December, through their servers.
+   Stashed's can run locally, read-only, off until turned on, and send rounded totals and ids as Ask Stashed does. (M)
+7. **A month in review.** The figures are already worked out (`MonthlyRecap`) and no screen shows them. (S)
+8. **Forecasts with odds.** Retirement and goals as a chance of success rather than one line. Monarch added this in November. (M)
+9. **Tags beyond tax, saved views, and a Home people arrange.** (M)
+10. **Subscriptions as a place of their own,** with yearly cost, price history and a flag when a cancelled one charges again. (S)
+11. **Property and other assets,** entered by hand first. (S)
+12. **A widget with figures.** Today's only opens screens. Show safe to spend and the next bills, hidden while locked. (S)
+13. **iPhone companion and shared households.** Both need encrypted sync first. (L)
 
 Not worth copying: bill negotiation, credit scores and moving money. Each needs a regulated partner and works against privacy.
 
@@ -54,6 +60,9 @@ first when presenting the product.
 - Copilot: [product](https://www.copilot.money/), [updates](https://www.copilot.money/dispatch), [transactions help](https://help.copilot.money/en/collections/3194194-transactions)
 - Monarch: [tracking](https://www.monarch.com/features/tracking), [budgeting](https://www.monarch.com/features/budgeting), [pricing](https://www.monarch.com/pricing)
 - Rocket Money: [product](https://www.rocketmoney.com/), [subscriptions](https://www.rocketmoney.com/feature/manage-subscriptions), [budgets](https://www.rocketmoney.com/feature/create-a-budget)
+- What shipped lately: [Copilot updates](https://www.copilot.money/dispatch), [Copilot connector](https://www.copilot.money/copilot-money-connector),
+  [Monarch](https://www.monarch.com/whats-new), [Rowan](https://www.rocketmoney.com/rowan), [YNAB](https://www.ynab.com/whats-new)
+- Card apps: [MaxRewards](https://apps.apple.com/app/id1435710443), [CardPointers](https://apps.apple.com/us/app/cardpointers-for-credit-cards/id1472875808)
 - [Simplifi](https://www.quicken.com/products/simplifi/), [YNAB](https://www.ynab.com/features), [Lunch Money](https://lunchmoney.app/features)
 
 Their pages describe what each company says it offers. Paid accounts were not opened.

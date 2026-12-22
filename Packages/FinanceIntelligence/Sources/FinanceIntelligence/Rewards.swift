@@ -11,9 +11,13 @@ public struct RewardCard: Sendable, Codable, Equatable, Identifiable {
     public let annualFee: Decimal
     /// Where the person moved categories between groups, so a bonus on a group follows those moves.
     public let placements: [String: String]
+    /// Cents a point is worth, when the rates came from points. Every figure is then an estimate.
+    public let pointValue: Decimal?
+    /// Yearly credits the person says they use.
+    public let creditsUsed: Decimal
 
     public init(id: String, name: String, baseRate: Decimal, rules: [EarningRule], caps: [EarningCap] = [], annualFee: Decimal = 0,
-                placements: [String: String] = [:]) {
+                placements: [String: String] = [:], pointValue: Decimal? = nil, creditsUsed: Decimal = 0) {
         self.id = id
         self.name = name
         self.baseRate = min(1, max(0, baseRate))
@@ -25,7 +29,12 @@ public struct RewardCard: Sendable, Codable, Equatable, Identifiable {
         self.caps = caps
         self.annualFee = annualFee
         self.placements = placements
+        self.pointValue = pointValue
+        self.creditsUsed = max(0, creditsUsed)
     }
+
+    /// Points per currency unit behind a rate, or nil on a cashback card.
+    public func points(for rate: Decimal) -> Decimal? { pointValue.flatMap { $0 > 0 ? rate * 100 / $0 : nil } }
 
     /// One rate per category, all sharing one monthly limit and one set of dates.
     public init(id: String, name: String, baseRate: Decimal, categoryRates: [String: Decimal] = [:], annualFee: Decimal = 0,
@@ -90,7 +99,16 @@ public struct RewardCard: Sendable, Codable, Equatable, Identifiable {
 
 /// Finds a merchant the person or a catalog named inside a bank's text: "Walmart" matches "WAL-MART #1234 AUSTIN TX".
 enum MerchantRule {
+    /// Short forms banks print in place of the full name.
+    private static let shortForms = ["amazon": ["AMZN"], "wholefoods": ["WHOLEFDS"], "southwestairlines": ["SOUTHWES"],
+                                     "deltaairlines": ["DELTA AIR"], "americanairlines": ["AMERICAN AIR"]]
+
     static func names(_ name: String, _ merchant: String) -> Bool {
+        let key = name.lowercased().filter(\.isLetter)
+        return starts(name, merchant) || (shortForms[key] ?? []).contains { starts($0, merchant) }
+    }
+
+    private static func starts(_ name: String, _ merchant: String) -> Bool {
         func words(_ text: String) -> [String] {
             text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX")).lowercased()
                 .replacingOccurrences(of: "'", with: "").replacingOccurrences(of: "’", with: "")
@@ -152,7 +170,12 @@ public enum PurchaseOptimizer {
             let earning = card.earn(on: amount, category: category, merchant: merchant, date: date, usage: usage,
                                     fractionDigits: fractionDigits, calendar: calendar)
             return PurchaseReward(card: card, reward: earning.reward, earning: earning)
-        }.sorted { $0.reward == $1.reward ? $0.card.id < $1.card.id : $0.reward > $1.reward }
+        }.sorted { a, b in
+            if a.reward != b.reward { return a.reward > b.reward }
+            // Cash is certain and a point's value is an estimate, so cash wins a tie.
+            if (a.card.pointValue == nil) != (b.card.pointValue == nil) { return a.card.pointValue == nil }
+            return (a.card.name, a.card.id) < (b.card.name, b.card.id)
+        }
     }
 }
 

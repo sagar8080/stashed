@@ -112,7 +112,7 @@ extension PulseContent {
             }
             PulseHeading("Card rewards", info: "Replays your purchases with your cards’ limits and dates. Refunds reverse the best eligible rate without restoring the limit. Fees and perks are excluded.") { show(.cards) }
             if signals.missed > 0 {
-                Button("Explore \(value(signals.missed)) in potential extra cashback") {
+                Button("Explore \(value(signals.missed)) in potential extra rewards") {
                     rows(signals.purchases, "Card comparison over 90 days")
                 }.buttonStyle(PulseAction())
             } else {

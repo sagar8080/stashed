@@ -10,12 +10,13 @@ import FinanceIntelligence
 extension CardPreference {
     func rule(_ placements: [String: String]) -> RewardCard {
         let terms = earning
-        return RewardCard(id: id.uuidString, name: name, baseRate: baseRate / 100, rules: terms.rules.map { rule in
-            // Saved in percent, used as a fraction.
+        // Saved in percent, or in points worth so many cents each. Used as a fraction.
+        let scale = (terms.pointValue ?? 1) / 100
+        return RewardCard(id: id.uuidString, name: name, baseRate: baseRate * scale, rules: terms.rules.map { rule in
             var rule = rule
-            rule.rate /= 100
+            rule.rate *= scale
             return rule
-        }, caps: terms.caps, annualFee: annualFee, placements: placements)
+        }, caps: terms.caps, annualFee: annualFee, placements: placements, pointValue: terms.pointValue, creditsUsed: terms.creditsUsed ?? 0)
     }
 }
 

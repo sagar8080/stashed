@@ -38,7 +38,7 @@ struct PurchaseCalculator: View {
                                 Caption(explain(result, amount: amount))
                             }
                             Spacer(minLength: Space.x3)
-                            Text(money(result.reward, state.currency, cents: true)).font(.role(.amountStrong)).accessibilityIdentifier("shop-reward-" + result.id)
+                            Text((result.card.pointValue == nil ? "" : "~") + money(result.reward, state.currency, cents: true)).font(.role(.amountStrong)).accessibilityIdentifier("shop-reward-" + result.id)
                         }.padding(.vertical, Space.x3)
                         Rule()
                     }
@@ -50,8 +50,9 @@ struct PurchaseCalculator: View {
 
     private func explain(_ result: PurchaseReward, amount: Decimal) -> String {
         let rate = result.reward / amount
-        guard let rule = result.earning.rule else { return rateText(result.card.baseRate) + " on every purchase" }
-        let bonus = rateText(rule.rate) + " on " + ruleNames(rule)
+        func text(_ rate: Decimal) -> String { result.card.points(for: rate).map { cardRate($0, points: true) + " points" } ?? rateText(rate) }
+        guard let rule = result.earning.rule else { return text(result.card.baseRate) + " on every purchase" }
+        let bonus = text(rule.rate) + " on " + ruleNames(rule)
         // A limit partly used, or used up by this purchase, leaves a blended rate.
         return rate < rule.rate - Decimal(1) / 10000 ? bonus + ", up to the limit. About \(rateText(rate)) on this purchase" : bonus
     }

@@ -15,7 +15,7 @@ public struct MissedRewardsRule: FinancialInsightRule {
             linked: context.cards, cards: cards, from: start, through: context.asOf, calendar: context.analytics.calendar, digits: digits)
         guard difference > 0 else { return [] }
         return [FinancialInsight(id: id, title: "Compare card rewards",
-                                 detail: "Choosing the highest estimated cashback for each purchase in \(context.asOf.formatted(.dateTime.month(.wide))) could have earned \(context.money(difference)) more, based on your card rules.", evidence: evidence)]
+                                 detail: "Choosing the highest estimated rewards for each purchase in \(context.asOf.formatted(.dateTime.month(.wide))) could have earned \(context.money(difference)) more, based on your card rules.", evidence: evidence)]
     }
 }
 
@@ -36,10 +36,10 @@ public struct AnnualFeeRule: FinancialInsightRule {
             let value = PurchaseOptimizer.value(of: card, rows: rows, linked: context.cards, cards: context.availableCards,
                                                 from: start, through: context.asOf, calendar: calendar, digits: digits)
             // Another card would have earned most of the same cashback, so only the extra pays for the fee.
-            guard value.beyond < card.annualFee else { return nil }
+            guard value.beyond + card.creditsUsed < card.annualFee else { return nil }
             let others = context.availableCards.count > 1
             return FinancialInsight(id: id + "." + accountID, title: "Review \(card.name)'s annual fee",
-                                    detail: "Estimated cashback on recorded activity in the last year was \(context.money(value.earned)), against a \(context.money(card.annualFee)) fee." +
+                                    detail: "Estimated rewards on recorded activity in the last year was \(context.money(value.earned)), against a \(context.money(card.annualFee)) fee\(card.creditsUsed > 0 ? " and \(context.money(card.creditsUsed)) in credits you use" : "")." +
                                         (others ? " Your next-best card would have earned \(context.money(value.otherwise)) on the same purchases." : "") +
                                         " Other card benefits may add value.", evidence: value.purchases)
         }

@@ -332,3 +332,80 @@ private func charge(_ id: String, _ date: Date, _ amount: Decimal, _ category: S
     #expect(reminders(on: rewardDay(3, 31)) == 1 && reminders(on: rewardDay(4, 1)) == 0)
     #expect(reminders(on: rewardDay(2, 1), activated: true) == 0)
 }
+
+/// A catalog card as the app builds it from saved terms.
+private func held(_ id: String, value: Decimal? = nil, credits: Decimal = 0) throws -> RewardCard {
+    let template = try #require(CardCatalog.template(id))
+    let program = template.program(calendar: rewardCalendar)
+    let points = template.points == nil ? nil : try #require(value ?? program.pointValue)
+    let scale = (points ?? 1) / 100
+    return RewardCard(id: id, name: template.name, baseRate: template.baseRate * scale, rules: program.rules.map { rule in
+        var rule = rule
+        rule.rate *= scale
+        return rule
+    }, caps: program.caps, annualFee: template.annualFee ?? 0, pointValue: points, creditsUsed: credits)
+}
+private func earned(_ card: RewardCard, _ amount: Decimal, _ category: String, _ merchant: String = "Test shop", on date: Date = rewardDay(2, 10), usage: CapUsage = .init()) -> Decimal {
+    card.earn(on: amount, category: category, merchant: merchant, date: date, usage: usage, fractionDigits: 2, calendar: rewardCalendar).reward
+}
+
+@Test func theCatalogHoldsTheCardsPeopleCarryAndFindsThemByName() throws {
+    for id in ["chase.sapphire-preferred", "chase.sapphire-reserve", "chase.prime-visa", "amex.gold", "amex.platinum", "amex.blue-cash-preferred",
+               "capitalone.venture-x", "citi.costco", "discover.it-cash-back", "apple.card"] { #expect(CardCatalog.template(id) != nil, "\(id)") }
+    func found(_ text: String) -> [String] { CardCatalog.all.filter { $0.matches(text) }.map(\.id) }
+    #expect(found("sapphire res") == ["chase.sapphire-reserve"])
+    #expect(found("amex gold") == ["amex.gold", "amex.delta-gold"] && found("nothing like it").isEmpty)
+    for template in CardCatalog.all {
+        // A value the issuer doesn't state is left for the person, and every points card says where its value comes from.
+        if let points = template.points { #expect(!points.basis.isEmpty && points.value.map { $0 > 0 && $0 <= 1 } ?? true) }
+        #expect(!template.highlights(on: rewardDay(2, 10), calendar: rewardCalendar).isEmpty)
+    }
+}
+
+@Test func pointsCountAtWhatTheyAreWorth() throws {
+    // 3 points at 1¢ on dining, 2 on travel, 1 on the rest.
+    let sapphire = try held("chase.sapphire-preferred")
+    #expect(earned(sapphire, 100, "Dining") == 3 && earned(sapphire, 100, "Flights") == 2 && earned(sapphire, 100, "Clothing") == 1)
+    #expect(earned(sapphire, 100, "Rideshare", "Lyft") == 5 && earned(sapphire, 100, "Rideshare", "Lyft", on: rewardDay(10, 1)) == 1)
+    // 4 points at 0.6¢ is 2.4%, so a flat 2.5% card would win and a flat 2% card would not.
+    let gold = try held("amex.gold")
+    #expect(earned(gold, 100, "Dining") == Decimal(240) / 100 && gold.points(for: Decimal(24) / 1000) == 4)
+    #expect(try earned(held("citi.strata-premier", value: Decimal(string: "0.5")), 100, "Groceries") == Decimal(150) / 100)
+}
+
+@Test func cashWinsATieWithPoints() throws {
+    let ranked = try PurchaseOptimizer.rankedCards(amount: 100, category: "Clothing", cards: [held("chase.sapphire-reserve"), held("chase.prime-visa")],
+                                                   date: rewardDay(2, 10), calendar: rewardCalendar)
+    #expect(ranked.map(\.id) == ["chase.prime-visa", "chase.sapphire-reserve"] && ranked[0].reward == ranked[1].reward)
+}
+
+@Test func eachBonusKeepsItsOwnLimit() throws {
+    let blue = try held("amex.blue-cash-everyday")
+    let groceries = blue.capUsage([charge("1", rewardDay(1, 5), 6000, "Groceries", "Safeway")], accountID: "a", calendar: rewardCalendar)
+    #expect(earned(blue, 100, "Groceries", "Safeway", usage: groceries) == 1 && earned(blue, 100, "Gas", "Shell", usage: groceries) == 3)
+    #expect(earned(blue, 100, "Groceries", "Walmart") == 1)
+}
+
+@Test func storeCardsKnowTheirStores() throws {
+    let prime = try held("chase.prime-visa")
+    for name in ["AMAZON.COM*2K4L7", "AMZN Mktp US*2K4L7", "Amazon", "WHOLEFDS MKT 10234", "Whole Foods Market"] { #expect(earned(prime, 100, "Shopping", name) == 5, "\(name)") }
+    #expect(earned(prime, 100, "Software", "Amazon Web Services") == 1 && earned(prime, 100, "Dining") == 2)
+    let costco = try held("citi.costco")
+    #expect(earned(costco, 100, "Gas", "COSTCO GAS #0123") == 5 && earned(costco, 100, "Gas", "Shell") == 4 && earned(costco, 100, "Superstores", "COSTCO WHSE #0123") == 2)
+    // Both gas rates share $7,000 a year, and gas at Costco then earns 1%, not the store's 2%.
+    let full = costco.capUsage([charge("1", rewardDay(1, 5), 7000, "Gas", "Shell")], accountID: "a", calendar: rewardCalendar)
+    #expect(earned(costco, 100, "Gas", "COSTCO GAS #0123", usage: full) == 1)
+    #expect(try earned(held("target.circle"), 100, "Superstores", "TARGET T-1234") == 5 && earned(held("target.circle"), 100, "Dining") == 0)
+}
+
+@Test func creditsYouUseCountAgainstTheFee() throws {
+    let account = FinancialAccount(id: "a", name: "Card", institution: "Harbor Bank", kind: .credit, currency: "USD", balance: 0, asOf: rewardDay(3, 1))
+    let rows = [charge("0", rewardDay(2026, 1, 5), 10, "Dining"), charge("1", rewardDay(1, 5), 1000, "Dining")]
+    func advice(_ credits: Decimal) throws -> CardPlan.Advice? {
+        let gold = try held("amex.gold", credits: credits)
+        return CardPlan(analytics: LedgerAnalytics(snapshot: LedgerSnapshot(accounts: [account], transactions: rows), currency: "USD", calendar: rewardCalendar),
+                        cards: [gold], linked: ["a": gold], through: rewardDay(3, 1), digits: 2).reviews.first?.advice
+    }
+    // $24 in points against a $325 fee, then with $301 of credits, which just covers it.
+    #expect(try advice(0) == .downgrade && advice(300) == .downgrade && advice(301) == .keep)
+}

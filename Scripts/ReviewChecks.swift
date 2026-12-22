@@ -77,7 +77,29 @@ import Synchronization
 /// The Review screen and learning from corrections, against the real encrypted ledger:
 /// a rule offered after one correction, suggestions learned from the person's own choices,
 /// undo, decisions that survive locking, and nothing learned left in memory after a lock.
+/// Every built-in card saves once the blanks its issuer left are filled in, and opens again with the same terms.
+@MainActor private func checkCardTerms() throws {
+    for template in CardCatalog.all {
+        var draft = CardDraft(account: nil, template: template)
+        try check((draft.problem(currency: "USD", others: []) == nil) == (template.annualFee != nil && template.points.map { $0.value != nil } ?? true),
+                  "\(template.id) didn't ask for what its issuer leaves out")
+        if template.annualFee == nil { draft.fee = "95" }
+        if template.points != nil, draft.pointValue.isEmpty { draft.pointValue = "0.5" }
+        draft.credits = "50"
+        guard let card = draft.card(currency: "USD") else { throw NSError(domain: template.id, code: 1) }
+        let program = card.earning
+        try check(program.rules.count == template.program().rules.count && program.caps.count == template.program().caps.count, "\(template.id) lost terms when saved")
+        try check((program.pointValue != nil) == (template.points != nil) && program.creditsUsed == (card.annualFee > 0 ? 50 : nil), "\(template.id) lost its point value or credits")
+        let stored = try JSONDecoder().decode(CardProgram.self, from: JSONEncoder().encode(program))
+        try check(stored == program && CardDraft(card: card).card(currency: "USD")?.earning == program, "\(template.id) changed when opened again")
+    }
+    // Terms saved before points existed still read as cash back.
+    let old = try JSONDecoder().decode(CardProgram.self, from: Data(#"{"rules":[],"caps":[]}"#.utf8))
+    try check(old.pointValue == nil && old.creditsUsed == nil, "Older card terms gained a point value")
+}
+
 @MainActor func checkReview(state: AppState, relock: () async -> Void) async throws {
+    try checkCardTerms()
     try check(state.personalReady, "Could not open the personal workspace for review")
     try await checkPlanAccess(state, relock: relock)
     try check(state.lockMinutes == 5, "A workspace without a preference lost the standard lock delay")

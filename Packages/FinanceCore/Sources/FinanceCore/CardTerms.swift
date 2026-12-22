@@ -92,13 +92,21 @@ public struct CardProgram: Codable, Equatable, Sendable {
     public var checkedOn: Date?
     /// When the annual fee is next due, if the person entered it.
     public var feeDue: Date?
+    /// Cents one point is worth to the person. Nil on a cashback card, whose rates are already percent.
+    /// On a points card the rates are points per currency unit, so 3 points at 0.6¢ return 1.8%.
+    public var pointValue: Decimal?
+    /// What the card's yearly credits are worth to the person, set against the fee.
+    public var creditsUsed: Decimal?
 
-    public init(rules: [EarningRule] = [], caps: [EarningCap] = [], catalogID: String? = nil, checkedOn: Date? = nil, feeDue: Date? = nil) {
+    public init(rules: [EarningRule] = [], caps: [EarningCap] = [], catalogID: String? = nil, checkedOn: Date? = nil, feeDue: Date? = nil,
+                pointValue: Decimal? = nil, creditsUsed: Decimal? = nil) {
         self.rules = rules
         self.caps = caps
         self.catalogID = catalogID
         self.checkedOn = checkedOn
         self.feeDue = feeDue
+        self.pointValue = pointValue
+        self.creditsUsed = creditsUsed
     }
 
     public func cap(of rule: EarningRule) -> EarningCap? { rule.capID.flatMap { id in caps.first { $0.id == id } } }

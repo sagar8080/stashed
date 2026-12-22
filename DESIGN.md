@@ -283,6 +283,7 @@ One way to show each of these. Use the component, never a local version.
 | `StatCard` | One figure with one change line and an optional trend | Every card in a row has the same height and lines up, with or without a change or trend |
 | `AmountStepper` | One amount changed in place | Saves on Return, on a nudge or when the field loses focus. An invalid amount goes back to the saved one |
 | `QuietButton`, `PulseAction`, `TextLink` | The three buttons | Quiet is the window's default. One `PulseAction(primary: true)` per region. `TextLink` for going somewhere |
+| `CardArt` | A payment card, drawn, in one colour for each issuer | Beside the card's name. Never a logo or a copy of a real card |
 | `SceneryView`, `SceneryPanel` | A place, alone or with words on it | See Scenes. `EmptyMessage(scene:)` for the first screen of an area |
 | `TransactionInspector` | One transaction | Always in this order: name, facts, category, note, transfer, refund, receipt, corrections, privacy |
 

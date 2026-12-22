@@ -9,7 +9,7 @@ public struct CardPlan: Sendable {
         public var id: String { category }
         public let category: String
         public let card: String
-        /// Cashback per currency unit on the next purchase.
+        /// Rewards per currency unit on the next purchase.
         public let rate: Decimal
         public let rule: EarningRule?
         /// Card purchases in this category over the period.
@@ -44,7 +44,7 @@ public struct CardPlan: Sendable {
         /// It has a fee and less than a year of records to weigh it against.
         case tooEarly(since: Date?)
         case keepNoFee
-        /// Its extra cashback covers the fee.
+        /// Its extra rewards and the credits used cover the fee.
         case keep
         /// It earns something extra, but less than its fee.
         case downgrade
@@ -166,10 +166,11 @@ public struct CardPlan: Sendable {
             let advice: Advice
             if card.annualFee <= 0 { advice = .keepNoFee }
             else if first.map({ calendar.startOfDay(for: $0) > start }) ?? true { advice = .tooEarly(since: first) }
-            else if value.beyond >= card.annualFee { advice = .keep }
+            else if value.beyond + card.creditsUsed >= card.annualFee { advice = .keep }
             else { advice = value.beyond > 0 ? .downgrade : .cancel }
             return Review(card: card, value: value, advice: advice,
-                          check: paid.isEmpty ? nil : CashbackCheck(estimated: value.earned, payouts: paid))
+                          // Points are redeemed when the person likes, so a payout says nothing about a year's estimate.
+                          check: paid.isEmpty || card.pointValue != nil ? nil : CashbackCheck(estimated: value.earned, payouts: paid))
         }
 
         let soon = calendar.date(byAdding: .day, value: 14, to: today) ?? today

@@ -74,7 +74,7 @@ struct PlanningQuestion: Sendable {
         case .rewards:
             let signals = MoneySignals(analytics: analytics, through: query.end, accounts: accounts, programs: query.cards, forecasts: [], feeds: query.feeds)
             guard query.cards.count >= 2, query.cards.contains(where: { $0.accountID != nil }) else { return "Set up two card programs and link a card to compare rewards." }
-            return "On recorded purchases and refunds over 90 days, choosing the highest available rate each time could add \(value(signals.missed)) in estimated cashback. I included monthly limits and promotional dates. Fees and perks are separate."
+            return "On recorded purchases and refunds over 90 days, choosing the highest available rate each time could add \(value(signals.missed)) in estimated rewards. I included monthly limits and promotional dates. Fees and perks are separate."
         case .dividends, .realized:
             let events = ids.flatMap { query.records.investmentActivity[$0] ?? [] }.filter { $0.currency == query.currency && $0.date <= query.end }
             guard !events.isEmpty else { return "I need synced investment activity to answer that." }

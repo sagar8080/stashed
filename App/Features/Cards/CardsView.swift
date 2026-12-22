@@ -78,19 +78,13 @@ struct CardsView: View {
                 Rule()
                 ForEach(unlinked) { account in
                     let mine = CardCatalog.all.filter { SpendingCategory.key(account.institution).contains(SpendingCategory.key($0.issuer)) }
-                    let others = CardCatalog.all.filter { card in !mine.contains(card) }
                     HStack(spacing: Space.x3) {
                         AccountLabel(account, digits: state.overlay.accountSuffixes[account.id])
                         Spacer(minLength: Space.x3)
                         Menu("Choose card") {
                             ForEach(mine) { card in Button(card.name) { editor = CardDraft(account: account, template: card) } }
                             if !mine.isEmpty { Divider() }
-                            Button("Enter the terms myself…") { editor = CardDraft(account: account) }
-                            if !others.isEmpty {
-                                Menu("From another bank") {
-                                    ForEach(others) { card in Button(card.issuer + " " + card.name) { editor = CardDraft(account: account, template: card) } }
-                                }
-                            }
+                            Button("All cards…") { editor = CardDraft(account: account) }
                         }.fixedSize().accessibilityLabel("Choose card for " + state.label(for: account))
                             .accessibilityIdentifier("card-choose-" + account.id)
                     }.padding(.vertical, Space.x3)
@@ -111,14 +105,14 @@ struct CardsView: View {
                                  info: limit.left > 0 ? "Purchases beyond it earn the lower rate until \(day(limit.lastDay))."
                                     : "Purchases earn the lower rate until \(day(limit.lastDay)). The list below already allows for that.") { EmptyView() }
                 case .activate(let card, let rule):
-                    AttentionRow("Activate", title: "Turn on \(rateText(rule.rate)) for \(ruleNames(rule)) with \(name(card))",
+                    AttentionRow("Activate", title: "Turn on \(rewardText(rule.rate, plan, card)) for \(ruleNames(rule)) with \(name(card))",
                                  info: "Activate it with the card’s issuer first, then mark it here. Until then Stashed counts the base rate."
                                     + (rule.through.map { " It ends \(day($0))." } ?? ""), urgent: true) {
                         Button("I’ve activated it") { activate(rule, card: card) }.accessibilityIdentifier("card-activated")
                     }
                 case .fee(let card, let fee, let due):
                     AttentionRow("Fee due", title: "\(name(card)) charges its \(amount(fee)) fee around \(day(due))",
-                                 info: "See below whether its cashback covers the fee.") { EmptyView() }
+                                 info: "See below whether what it earns covers the fee.") { EmptyView() }
                 }
                 Rule()
             }
@@ -138,17 +132,17 @@ struct CardsView: View {
 
     private func picks(_ plan: CardPlan) -> some View {
         VStack(alignment: .leading, spacing: Space.x4) {
-            SectionHeader("Use this card for", info: "Best cashback on your next purchase today") {
+            SectionHeader("Use this card for", info: "The most back on your next purchase today. Points count at the value you set, marked ~.") {
                 Button("Add card") { editor = CardDraft(account: nil) }.accessibilityIdentifier("card-new")
             }
             VStack(spacing: 0) {
                 Rule()
                 ForEach(plan.picks) { pick in
-                    pickRow(pick, limit: limit(pick, in: plan)) { CategoryLabel(category: pick.category).font(.role(.bodyStrong)) }
+                    pickRow(pick, plan: plan, limit: limit(pick, in: plan)) { CategoryLabel(category: pick.category).font(.role(.bodyStrong)) }
                     Rule()
                 }
                 if let other = plan.everythingElse {
-                    pickRow(other, limit: nil) { Text(plan.picks.isEmpty ? "Every purchase" : "Everything else").font(.role(.bodyStrong)) }
+                    pickRow(other, plan: plan, limit: nil) { Text(plan.picks.isEmpty ? "Every purchase" : "Everything else").font(.role(.bodyStrong)) }
                     Rule()
                 }
             }
@@ -159,9 +153,10 @@ struct CardsView: View {
         plan.limits.first { $0.card == pick.card && $0.cap.id == pick.rule?.capID }
     }
 
-    private func pickRow(_ pick: CardPlan.Pick, limit: CardPlan.Limit?, @ViewBuilder label: () -> some View) -> some View {
+    private func pickRow(_ pick: CardPlan.Pick, plan: CardPlan, limit: CardPlan.Limit?, @ViewBuilder label: () -> some View) -> some View {
         let excluded = pick.rule?.excluded ?? []
-        let notes = [limit.map { "\(amount($0.left)) left at this rate until \(day($0.lastDay))" },
+        let points = plan.cards.first { $0.id == pick.card }?.points(for: pick.rate)
+        let notes = [points.map { cardRate($0, points: true) + " points" }, limit.map { "\(amount($0.left)) left at this rate until \(day($0.lastDay))" },
                      excluded.isEmpty ? nil : "Not at " + ListFormatter.localizedString(byJoining: excluded)].compactMap { $0 }
         return HStack(alignment: .firstTextBaseline, spacing: Space.x3) {
             label().frame(width: 190, alignment: .leading)
@@ -170,7 +165,7 @@ struct CardsView: View {
                 if !notes.isEmpty { Caption(notes.joined(separator: ". ")) }
             }
             Spacer(minLength: Space.x2)
-            Text(rateText(pick.rate)).font(.role(.figure))
+            Text(rewardText(pick.rate, plan, pick.card)).font(.role(.figure))
         }.padding(.vertical, Space.x3).accessibilityElement(children: .combine)
     }
 
@@ -222,7 +217,7 @@ struct CardsView: View {
 
     private func reviews(_ plan: CardPlan, saved: [CardPreference]) -> some View {
         VStack(alignment: .leading, spacing: Space.x4) {
-            SectionHeader("Your cards", info: "A fee is worth paying when the card earns more than your next-best card would have on the same purchases. Only cashback is counted. Travel credits, insurance, points and sign-up offers are not.")
+            SectionHeader("Your cards", info: "A fee is worth paying when the card earns more than your next-best card would have on the same purchases. Points count at the value you set, and credits at the amount you say you use. Insurance and sign-up offers aren’t counted.")
             VStack(spacing: 0) {
                 Rule()
                 ForEach(plan.reviews) { review in
@@ -233,7 +228,6 @@ struct CardsView: View {
             if !plan.unmatchedPayouts.isEmpty {
                 Caption("\(amount(plan.unmatchedPayouts.reduce(0) { $0 + $1.amount })) in rewards deposits could belong to more than one card, so it isn’t compared with an estimate.")
             }
-            Caption("Cashback only")
         }
     }
 
@@ -241,7 +235,8 @@ struct CardsView: View {
         let program = card.earning, template = CardCatalog.template(program.catalogID)
         let account = state.snapshot.accounts.first { $0.id == card.accountID }
         return VStack(alignment: .leading, spacing: Space.x3) {
-            HStack(alignment: .firstTextBaseline, spacing: Space.x3) {
+            HStack(alignment: .center, spacing: Space.x3) {
+                CardArt(issuer: template?.issuer ?? account?.institution ?? card.name)
                 VStack(alignment: .leading, spacing: Space.x1) {
                     Text(card.name).font(.role(.bodyStrong))
                     Caption([account.map(state.label(for:)), card.annualFee > 0 ? amount(card.annualFee) + " a year" : "No annual fee"].compactMap { $0 }.joined(separator: ", "))
@@ -253,10 +248,10 @@ struct CardsView: View {
             }
             Text(reasoning(review, others: plan.cards.count > 1)).font(.role(.body)).foregroundStyle(Color.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            ForEach(plan.limits.filter { $0.card == review.id }) { limit in
+            ForEach(review.value == nil ? [] : plan.limits.filter { $0.card == review.id }) { limit in
                 VStack(alignment: .leading, spacing: Space.x1) {
                     HStack {
-                        Caption("Bonus limit, through " + day(limit.lastDay))
+                        Caption(limitName(limit, program: program, template: template) + ", through " + day(limit.lastDay))
                         Spacer()
                         Caption("\(amount(limit.used)) of \(amount(limit.cap.amount)) used")
                     }
@@ -271,6 +266,14 @@ struct CardsView: View {
                 }
             }
         }.padding(.vertical, Space.x4).accessibilityElement(children: .contain).accessibilityIdentifier("card-review-" + card.id.uuidString)
+    }
+
+    /// The bonuses a limit covers, so a card with several says which bar is which.
+    private func limitName(_ limit: CardPlan.Limit, program: CardProgram, template: CardTemplate?) -> String {
+        let names = program.rules.filter { $0.capID == limit.cap.id && $0.isInEffect(on: state.reference, calendar: .current) }.map {
+            template?.label(categories: Set($0.categories), included: Set($0.included)) ?? ruleNames($0)
+        }
+        return names.isEmpty ? "Bonus limit" : ListFormatter.localizedString(byJoining: names)
     }
 
     private func payout(_ check: CashbackCheck, card: String) -> some View {
@@ -296,7 +299,8 @@ struct CardsView: View {
     }
 
     private func reasoning(_ review: CardPlan.Review, others: Bool) -> String {
-        let fee = amount(review.card.annualFee)
+        let credits = review.card.creditsUsed
+        let fee = amount(review.card.annualFee) + " fee" + (credits > 0 ? " with the \(amount(credits)) in credits you use" : "")
         guard let value = review.value else { return "Link this card to its account to see what it earns." }
         let earned = value.purchases.isEmpty ? "No purchases in the last 12 months."
             : "Earned about \(amount(value.earned)) in the last 12 months"
@@ -305,12 +309,17 @@ struct CardsView: View {
         case .unlinked: return "Link this card to its account to see what it earns."
         case .keepNoFee: return earned + " It has no fee, so keeping it costs nothing."
         case .tooEarly(let since):
-            return earned + (since.map { " Records start \($0.formatted(date: .abbreviated, time: .omitted)). " } ?? " ") + "Stashed needs a full year to weigh the \(fee) fee."
-        case .keep: return earned + " That covers the \(fee) fee."
-        case .downgrade: return earned + " That is less than the \(fee) fee. Ask the issuer about a version without one."
-        case .cancel: return earned + " The \(fee) fee buys no extra cashback."
+            return earned + (since.map { " Records start \($0.formatted(date: .abbreviated, time: .omitted)). " } ?? " ") + "Stashed needs a full year to weigh the \(fee)."
+        case .keep: return earned + " That covers the \(fee)."
+        case .downgrade: return earned + " That doesn’t cover the \(fee). Ask the issuer about a version without one."
+        case .cancel: return earned + " Another card would earn as much, and that doesn’t cover the \(fee)."
         }
     }
+}
+
+/// What a card returns on a purchase. Points rest on the value the person gave them, so they carry a tilde.
+private func rewardText(_ rate: Decimal, _ plan: CardPlan, _ card: String) -> String {
+    (plan.cards.first { $0.id == card }?.pointValue == nil ? "" : "~") + rateText(rate)
 }
 
 /// A rate held as a fraction: 0.015 reads "1.5%".
