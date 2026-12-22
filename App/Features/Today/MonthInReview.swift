@@ -60,7 +60,7 @@ struct MonthInReview: View {
         .foregroundStyle(PS.ink).tint(PS.accent).buttonStyle(QuietButton()).background(PS.panel)
         .onChange(of: state.isLocked) { dismiss() }
         .onChange(of: state.workspaceHidden) { if state.workspaceHidden { dismiss() } }
-        .accessibilityIdentifier("month-review")
+        .accessibilityElement(children: .contain).accessibilityIdentifier("month-review")
     }
 
     private func turn(_ step: Int) {
