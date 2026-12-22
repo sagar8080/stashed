@@ -81,10 +81,55 @@ private struct SavedFeature: WorkspaceFeature {
     state.destination = .today
 }
 
+/// The widget's figures: none until asked for, equal to Home's, and gone on hide, lock, expiry and when turned off.
+@MainActor private func checkDesk(_ state: AppState, relock: () async -> Void) async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("desk-" + UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    func files() -> [String] { (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? ["unreadable"] }
+    state.desk = .none
+    state.setDesk(true)
+    try check(!state.feature(DeskSettings.self).isOn, "The widget turned on without a shared folder")
+    state.desk = DeskShelf(folder: folder)
+    await state.publishDesk()
+    try check(files().isEmpty, "Figures left the workspace before the person asked")
+
+    state.setDesk(true)
+    await state.publishDesk()
+    let figures = try state.desk.read().unwrapped("The widget has no figures")
+    let home = state.safeToSpend.first
+    try check(figures.safe == home?.available && figures.isEstimate == (home?.estimatedFrom != nil) && figures.bills.count <= 3 &&
+              figures.bills.map(\.name) == state.recurring(asOf: state.throughToday).sorted { ($0.nextDate, $0.id) < ($1.nextDate, $1.id) }.prefix(3).map(\.merchantName),
+              "The widget's figures differ from the app's")
+    let mode = try FileManager.default.attributesOfItem(atPath: folder.appendingPathComponent("figures.json").path)[.posixPermissions] as? Int
+    try check(mode == 0o600 && files() == ["figures.json"], "The widget's file is open to others or left a copy")
+
+    state.workspaceHidden = true
+    try check(files().isEmpty, "Hiding the workspace left figures on the desktop")
+    state.workspaceHidden = false
+    await state.publishDesk()
+    try check(files().count == 1, "Showing the workspace didn't bring the widget back")
+    state.lock()
+    try check(files().isEmpty && state.deskTask == nil, "Locking left figures on the desktop")
+    await state.publishDesk()
+    try check(files().isEmpty, "A locked workspace published figures")
+    await relock()
+    try check(state.feature(DeskSettings.self).isOn, "The widget's setting didn't survive a lock")
+    await state.publishDesk()
+    try check(files().count == 1 && state.desk.read(now: Date.now.addingTimeInterval(DeskShelf.lifetime + 1)) == nil && files().isEmpty,
+              "Expired figures were still readable")
+    await state.publishDesk()
+    state.setDesk(false)
+    try check(files().isEmpty, "Turning the widget off left figures behind")
+    state.desk = .none
+    try check(state.updateRecords { $0.features = [:] }, "Could not clear the widget setting")
+}
+
 @MainActor func checkForesight(state: AppState, relock: () async -> Void) async throws {
     try checkPulseCalculations()
     try await checkFeatures(state, relock: relock)
     try await checkAlerts(state, relock: relock)
+    try await checkDesk(state, relock: relock)
     try check(state.personalReady, "Could not open the personal workspace for the foresight checks")
     let calendar = Calendar.current
     let now = Date()

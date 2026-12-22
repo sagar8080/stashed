@@ -132,6 +132,12 @@ struct SettingsView: View {
                     if SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
                 } catch { localError = error.localizedDescription }
             }))
+            Toggle("Show figures in the desktop widget", isOn: Binding(get: { state.feature(DeskSettings.self).isOn }, set: { state.setDesk($0) }))
+                .disabled(!state.personalReady || !state.deskAvailable).accessibilityIdentifier("widget-figures")
+            Text(state.deskAvailable || state.isSample
+                 ? "While Stashed is unlocked, safe to spend and your next three bills leave the encrypted workspace so the widget can read them. They’re removed when it locks."
+                 : "Needs a signed copy of Stashed.")
+                .font(.role(.caption)).foregroundStyle(Color.textSecondary).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: Space.x1) {
                 Toggle("Check for updates every week", isOn: $updateChecks).accessibilityIdentifier("weekly-updates")
                 InfoSign("Asks GitHub for the latest release and sends nothing about you or your workspace. You download new versions yourself.", about: "update checks")

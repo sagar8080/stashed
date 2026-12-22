@@ -1,5 +1,5 @@
 import FinanceCore
-import Foundation
+import SwiftUI
 
 /// Each spending category's identity: one SF Symbol and one hue, used wherever the category
 /// appears, so Dining is the same orange fork in a ledger row, a cash-flow band and a budget bar.
@@ -101,3 +101,19 @@ enum CategoryStyle {
 
 /// The SF Symbol for a spending category, used beside its name in lists.
 func categorySymbol(_ category: String) -> String { CategoryStyle.symbol(for: category) }
+
+// Apart from Tokens.swift, which the widget also builds: these need the category list.
+extension Color {
+    /// The colour of a recorded amount: money in is `gain` and carries its "+", money out
+    /// stays `text` with its "−", and a transfer between your own accounts is neither.
+    static func amount(_ value: Decimal, category: String? = nil) -> Color {
+        if let category, CategoryStyle.isTransfer(category) { return .textSecondary }
+        return value > 0 ? .gain : .text
+    }
+
+    /// A category's own colour, the same in its icon, its chart marks and its bars.
+    /// Income and refunds take `gain`: money in is the good direction wherever it shows.
+    static func category(_ name: String) -> Color {
+        CategoryStyle.isInflow(name) ? .gain : .series(CategoryStyle.hue(for: name).rawValue)
+    }
+}

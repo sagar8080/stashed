@@ -280,6 +280,7 @@ One way to show each of these. Use the component, never a local version.
 | `AlertChoices` | Dismiss, and a menu to be reminded later or stop alerts like it | On every alert, wherever it is shown. Each choice can be undone |
 | `DecisionToast` | What was just decided, with Undo | At the foot of the window for seven seconds, longer under the pointer. Review keeps its own bar |
 | `InfoSign` | An explanation, on hover or a click | `SectionHeader(info:)`, `PulseHeading(info:)` and `PulseNote(info:)` place it |
+| `LimitTrack` | A limit set against the person's own figures | Bars show how many fall at each point; the ones the limit catches are `accent`. Say beneath it how often it would have fired |
 | `StatCard` | One figure with one change line and an optional trend | Every card in a row has the same height and lines up, with or without a change or trend |
 | `AmountStepper` | One amount changed in place | Saves on Return, on a nudge or when the field loses focus. An invalid amount goes back to the saved one |
 | `QuietButton`, `PulseAction`, `TextLink` | The three buttons | Quiet is the window's default. One `PulseAction(primary: true)` per region. `TextLink` for going somewhere |

@@ -27,6 +27,8 @@ For each update run only `Scripts/sign-local.py build`. It uses the Release priv
 
 Quit Stashed normally, replace the app in Applications with the staged copy and run `Scripts/sign-local.py verify` to check the installation. Keep the original workspace, Keychain items and bank vault. The first switch from ad hoc signing may require new macOS approval. A manual bank sync can request access. Background sync remains silent. Debug runs from Xcode use ad hoc signing and should stay separate from the personal installation.
 
+The app and the widget share a folder named `<team>.com.stashed.personal.widget`. [Apple's rules](https://developer.apple.com/documentation/xcode/accessing-app-group-containers) let a group that starts with the signing team work without a provisioning profile or registration. The team isn't in the source, so `Scripts/build-release.sh` adds the group to copies of those two entitlement files as it signs. `Scripts/verify-release.swift` requires exactly that group on those two components and refuses it on any other. An unsigned or ad hoc build has no folder, and the setting is unavailable there. After signing, follow the check under "Figures outside the workspace" in `docs/hardening.md`.
+
 ## Before pushing
 
 `Scripts/ci.sh` uses temporary build directories and removes them on exit. Run the release rehearsal separately when you need to keep an inspected bundle.

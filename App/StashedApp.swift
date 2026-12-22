@@ -47,7 +47,13 @@ struct StashedApp: App {
         #endif
         NotificationRouter.shared.install()
         DiagnosticsSubscriber.shared.start()
-        _state = State(initialValue: AppState())
+        let state = AppState()
+        // Figures a crash left behind, and the ones showing when the person quits.
+        state.clearDesk()
+        _ = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { state.clearDesk() }
+        }
+        _state = State(initialValue: state)
         workspaceTitle = "Stashed"
     }
 
