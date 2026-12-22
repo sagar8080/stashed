@@ -413,12 +413,14 @@ extension AppState {
                       var book = records.tagBook
                       book.rekey(found)
                       try records.setTagBook(book)
+                      records.follow(found, from: source, into: target)
                       return try JSONEncoder().encode(records)
                   }
                   return (summary, moves)
               }) else { return nil }
         // The records in memory may have changed since, so they follow on their own. Doing it twice changes nothing.
         updateTags { $0.rekey(moves) }
+        updateRecords { $0.follow(moves, from: source, into: target) }
         if let store, let plans = try? store.workspace() { preferences = plans }
         notice = "Merged " + from.name + ". " + Self.count(summary.moved, "transaction") + " moved, and " +
             String(summary.shared) + " both accounts had " + (summary.shared == 1 ? "is" : "are") + " kept once."

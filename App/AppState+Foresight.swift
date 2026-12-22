@@ -41,6 +41,29 @@ struct PlanningRecords: Codable, Equatable, Sendable {
 
     static let setting = "planning.records.v1"
 
+    /// Moves what was saved about one account to the account it was merged into. `moves` gives, for each of its
+    /// transactions, the one that stands for it now. Where both have something, the kept account's stays.
+    /// Doing it twice changes nothing.
+    mutating func follow(_ moves: [TransactionKey: TransactionKey], from source: String, into target: String) {
+        for (old, receipt) in receipts {
+            guard let key = TransactionKey(rowKey: old), let new = moves[key]?.rowKey, new != old else { continue }
+            receipts[old] = nil
+            if receipts[new] == nil { receipts[new] = receipt }
+        }
+        let known = Set(refunds.map(\.purchase))
+        refunds = refunds.compactMap { refund in
+            guard let new = moves[refund.purchase], new != refund.purchase else { return refund }
+            var moved = refund
+            moved.purchase = new
+            return known.contains(new) ? nil : moved
+        }
+        if let kept = cushions.removeValue(forKey: source), cushions[target] == nil { cushions[target] = kept }
+        if setAsideAccountID == source { setAsideAccountID = target }
+        if let index = debts.firstIndex(where: { $0.accountID == source }) {
+            if debts.contains(where: { $0.accountID == target }) { debts.remove(at: index) } else { debts[index].accountID = target }
+        }
+    }
+
     init() {}
 
     // Records saved before a field existed still load.

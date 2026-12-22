@@ -194,14 +194,20 @@ import Synchronization
     let twin = row("kept-1", "FIXTURE LODGE", -40, account: kept.id)
     let second = await state.importData(origin: ImportSource(.statement, label: "activity-kept.csv")) { LedgerSnapshot(accounts: [kept], transactions: [twin]) }
     try check(second, "The second account did not import")
+    let lodgeKey = lodge.ledgerKey, refund = ExpectedRefund(purchase: lodgeKey, amount: 40, markedOn: day), slip = Receipt(merchant: "Fixture Lodge", total: 40)
+    try check(state.updateRecords { $0.refunds.append(refund); $0.receipts[lodgeKey.rowKey] = slip; $0.cushions[account.id] = 75; $0.setAsideAccountID = account.id },
+              "Could not save what should follow a merge")
     let summary = await state.mergeAccount(account.id, into: kept.id)
     try check(summary != nil, "Could not merge the accounts")
     let lodgeNow = TransactionKey(accountID: kept.id, transactionID: "kept-1"), ferryNow = TransactionKey(accountID: kept.id, transactionID: "act-2")
     try check(state.tagBook.ids(for: lodgeNow).contains(trips.id) && state.tagBook.taxGroup(for: lodgeNow) == "Education" &&
               state.tagBook.ids(for: ferryNow) == [trips.id] && state.tagBook.ids(for: lodge.ledgerKey).isEmpty, "Tags did not follow a merged account")
-    let merged = state.tagBook
+    try check(state.records.refunds.map(\.purchase) == [lodgeNow] && state.records.receipts == [lodgeNow.rowKey: slip] &&
+              state.records.cushions == [kept.id: 75] && state.records.setAsideAccountID == kept.id, "A receipt, refund or reserve did not follow a merged account")
+    let merged = state.tagBook, followed = state.records
     await relock()
-    try check(state.tagBook == merged, "Merged tags were not saved")
+    try check(state.tagBook == merged && state.records == followed, "What followed the merge was not saved")
+    try check(state.updateRecords { $0.refunds = []; $0.receipts = [:]; $0.cushions = [:]; $0.setAsideAccountID = nil }, "Could not clear up after the merge")
     let deleted = await state.deleteAccount(kept.id)
     try check(deleted && !state.tagBook.rows.keys.contains { $0.contains("activity-kept") }, "A deleted account left tags behind")
 
