@@ -1,6 +1,7 @@
 import FinanceCore
 import FinanceIntelligence
 import FinanceIntegrations
+import FinanceServices
 import Foundation
 @testable import Stashed
 
@@ -24,9 +25,66 @@ private struct SavedFeature: WorkspaceFeature {
     try check(state.updateRecords { $0.features = [:] }, "Could not clear the documents")
 }
 
+/// Alerts across a lock: the first look is quiet, a new charge goes out once in words that name nothing, opening it
+/// finds the charge after unlocking, and locking leaves no rule, memory or record behind.
+@MainActor private func checkAlerts(_ state: AppState, relock: () async -> Void) async throws {
+    var posted: [AlertNotifications.Notice] = []
+    state.deliverAlerts = { posted += $0 }
+    let now = Date(), account = FinancialAccount(id: "alert-chk", name: "Alert checking", institution: "Fixture bank", kind: .checking, currency: "USD",
+                                                 balance: 900, asOf: now)
+    func add(_ id: String, _ amount: Decimal) async throws {
+        let rows = [LedgerTransaction(id: id, accountID: account.id, date: now, merchant: "ALERT FIXTURE STORE", amount: amount, category: "Shopping")]
+        let imported = await state.importData(origin: ImportSource(.statement, label: id + ".csv")) { LedgerSnapshot(accounts: [account], transactions: rows) }
+        try check(imported, "The alert fixture did not import")
+    }
+    try await add("alert-old", -900)
+    try check(state.setAlert(.largeCharge, to: .init(isOn: true, limit: 250)), "Could not turn on an alert")
+    await state.lookForAlerts()
+    try check(posted.isEmpty, "Turning an alert on fired for a charge already in the ledger")
+    try await add("alert-new", -431.07)
+    await state.lookForAlerts()
+    await state.lookForAlerts()
+    try check(posted.count == 1 && posted.first?.title == "Large charge", "A new large charge didn't send exactly one alert")
+    let words = (posted.first?.title ?? "") + (posted.first?.body ?? "")
+    try check(!words.localizedCaseInsensitiveContains("fixture") && !words.contains("431"), "A notification named a merchant or an amount without being asked to")
+
+    state.lock()
+    try check(state.records.features.isEmpty && state.alertRules.isEmpty && state.alertTask == nil && !state.setAlert(.budget, to: .init(isOn: true, limit: 80)),
+              "Alert settings stayed readable after locking")
+    await state.lookForAlerts()
+    let id = try posted.first.unwrapped("No alert to open").id
+    let navigation = QuickNavigation()
+    navigation.alert = id
+    navigation.deliver(to: state)
+    try check(navigation.alert == id && state.ledgerRequest == nil, "A locked workspace opened an alert")
+    await relock()
+    navigation.deliver(to: state)
+    try check(navigation.alert == nil && state.destination == .transactions && state.ledgerRequest?.rowKey == "9:alert-chkalert-new", "An opened alert didn't reach its charge")
+    try check(state.alertRules[.largeCharge] == .init(isOn: true, limit: 250), "An alert's limit didn't survive a lock")
+    await state.lookForAlerts()
+    try check(posted.count == 1, "An alert fired again after unlocking")
+
+    state.setAlertDetails(true)
+    try await add("alert-named", -612.5)
+    await state.lookForAlerts()
+    try check(posted.count == 2 && posted.last?.body.contains("612.50") == true, "Details weren't shown after the person chose them")
+    state.setAlertDetails(false)
+    try check(state.setAlert(.largeCharge, to: .init(isOn: false, limit: 250)) && state.feature(AlertSettings.self).memory.isEmpty &&
+              state.feature(AlertSettings.self).sent.isEmpty, "Turning off every alert left what was seen behind")
+    for label in ["alert-old.csv", "alert-new.csv", "alert-named.csv"] {
+        let batch = try state.imports.first { $0.source.label == label }.unwrapped("The alert import was not recorded")
+        _ = await state.undoImport(batch.id)
+    }
+    try check(!state.snapshot.transactions.contains { $0.accountID == account.id }, "The alert fixture was not removed")
+    try check(state.updateRecords { $0.features = [:] }, "Could not clear the alert settings")
+    state.ledgerRequest = nil
+    state.destination = .today
+}
+
 @MainActor func checkForesight(state: AppState, relock: () async -> Void) async throws {
     try checkPulseCalculations()
     try await checkFeatures(state, relock: relock)
+    try await checkAlerts(state, relock: relock)
     try check(state.personalReady, "Could not open the personal workspace for the foresight checks")
     let calendar = Calendar.current
     let now = Date()

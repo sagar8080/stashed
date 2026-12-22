@@ -343,6 +343,12 @@ final class AppState {
     @ObservationIgnored var sampleOverlay = LedgerOverlay()
     @ObservationIgnored private var started = false
     @ObservationIgnored private var preparedReminders = false
+    @ObservationIgnored var alertTask: Task<Void, Never>?
+    /// Sends alerts. Only the shipping app reaches Notification Center; checks replace this to read them.
+    @ObservationIgnored lazy var deliverAlerts: @MainActor ([AlertNotifications.Notice]) async -> Void = { [weak self] notices in
+        guard self?.bankAccess != nil else { return }
+        await AlertNotifications.post(notices)
+    }
 
     convenience init() {
         self.init(defaults: .standard, vault: .standard(), bankAccess: .keychain, bankHelper: BankHelperClient())
@@ -534,6 +540,7 @@ final class AppState {
             return
         }
         await PaymentNotifications.clear()
+        if bankAccess != nil { await AlertNotifications.clear() }
         defaults.removeObject(forKey: "lastAutoAttempt")
         lock()
         #if DEBUG
@@ -782,6 +789,8 @@ final class AppState {
         plaidRecovery = [:]
         plaid = nil
         plaidReceipts = [:]
+        alertTask?.cancel()
+        alertTask = nil
         payCheckTask?.cancel()
         payCheckTask = nil
         payChecks = []
@@ -977,6 +986,7 @@ final class AppState {
         health = ready.health
         ledgerRevision &+= 1
         schedulePayEvidence()
+        scheduleAlerts()
     }
 
     nonisolated static func rowKey(_ row: LedgerTransaction) -> String { TransactionKey(row).rowKey }

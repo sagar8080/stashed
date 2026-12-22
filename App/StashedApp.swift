@@ -45,6 +45,8 @@ struct StashedApp: App {
             return
         }
         #endif
+        NotificationRouter.shared.install()
+        DiagnosticsSubscriber.shared.start()
         _state = State(initialValue: AppState())
         workspaceTitle = "Stashed"
     }
@@ -62,16 +64,22 @@ struct StashedApp: App {
                     #endif
                     await state.start()
                     await state.synchronize(automatic: true)
+                    if await AppUpdates.shared.checkIfDue() { openWindow(id: "updates") }
                 }
                 .onOpenURL { url in
                     if let screen = QuickDestination(url: url) { QuickNavigation.shared.pending = screen }
                     else { state.openPurchase(url) }
                 }
                 .onChange(of: QuickNavigation.shared.pending, initial: true) { QuickNavigation.shared.deliver(to: state) }
+                .onChange(of: QuickNavigation.shared.alert, initial: true) { QuickNavigation.shared.deliver(to: state) }
+                .onAppear { NotificationRouter.shared.showWorkspace = { openWindow(id: "workspace") } }
                 .onChange(of: state.isReady && !state.workspaceHidden && !state.isLocked) { QuickNavigation.shared.deliver(to: state) }
                 .onDisappear { state.lock() }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                    Task { await state.synchronize(automatic: true) }
+                    Task {
+                        await state.synchronize(automatic: true)
+                        if await AppUpdates.shared.checkIfDue() { openWindow(id: "updates") }
+                    }
                 }
         }
         .restorationBehavior(.disabled)
@@ -81,6 +89,15 @@ struct StashedApp: App {
         .windowStyle(.hiddenTitleBar)
         .windowToolbarStyle(.unifiedCompact)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") {
+                    openWindow(id: "updates")
+                    Task { await AppUpdates.shared.check() }
+                }
+            }
+            CommandGroup(replacing: .help) {
+                Button("Report a Problem…") { openWindow(id: "problem-report") }
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Add Financial Data…") { openWindow(id: "workspace"); state.add() }.keyboardShortcut("n")
                     .disabled(state.workspaceHidden || state.showingAddData || state.isBusy || !state.isReady)
@@ -130,6 +147,10 @@ struct StashedApp: App {
             }
         }
         Settings { SettingsView(state: state) }
+        Window("Software Update", id: "updates") { UpdateWindow(updates: .shared) }
+            .windowResizability(.contentSize).defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)
+        Window("Report a Problem", id: "problem-report") { ProblemReportWindow() }
+            .windowResizability(.contentSize).defaultLaunchBehavior(.suppressed).restorationBehavior(.disabled)
         MenuBarExtra("Stashed", systemImage: "square.3.layers.3d", isInserted: $menuBarEnabled) {
             Text(state.isSample ? "Stashed sample workspace" : "Stashed personal workspace")
             if state.mayShowMenuBalance {

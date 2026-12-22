@@ -27,10 +27,13 @@ enum QuickDestination: String, AppEnum {
 final class QuickNavigation {
     static let shared = QuickNavigation()
     var pending: QuickDestination?
+    /// An opened alert, by the ID in its notification. What it was about is in the workspace.
+    var alert: UUID?
     func deliver(to state: AppState) {
-        guard let pending, state.isReady, !state.isLocked, !state.workspaceHidden else { return }
-        self.pending = nil
-        pending.open(in: state)
+        guard pending != nil || alert != nil, state.isReady, !state.isLocked, !state.workspaceHidden else { return }
+        pending?.open(in: state)
+        pending = nil
+        if let alert { self.alert = nil; state.openAlert(alert) }
     }
 }
 

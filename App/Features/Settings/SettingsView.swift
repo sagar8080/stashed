@@ -1,6 +1,5 @@
 import SwiftUI
 import ServiceManagement
-import UserNotifications
 import FinanceServices
 import FinanceCore
 
@@ -9,9 +8,7 @@ struct SettingsView: View {
     @Environment(\.openWindow) private var openWindow
     @AppStorage("menuBarEnabled") private var menuBarEnabled = true
     @AppStorage("autoSync") private var autoSync = true
-    @AppStorage("paymentReminders") private var reminders = false
-    @AppStorage("forecastReminders") private var forecastReminders = false
-    @State private var updatingReminders = false
+    @AppStorage(AppUpdates.weekly) private var updateChecks = false
     @State private var loginEnabled = SMAppService.mainApp.status == .enabled
     @State private var localError: String?
     @State private var confirmingDisconnect = false
@@ -33,14 +30,15 @@ struct SettingsView: View {
     private var preferences: some View {
         VStack(alignment: .leading, spacing: Space.x4) {
             Text("Settings").font(PS.title).accessibilityAddTraits(.isHeader)
-            PulseTabs(labels: ["Banking", "General", "Assistants", "Privacy", "Backups"], value: $tab)
+            PulseTabs(labels: ["Banking", "General", "Alerts", "Assistants", "Privacy", "Backups"], value: $tab)
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.x4) {
                     switch tab {
                     case 0: banking
                     case 1: general
-                    case 2: IntelligenceSettingsSection(state: state)
-                    case 3: privacy
+                    case 2: AlertSettingsSection(state: state) { localError = $0 }
+                    case 3: IntelligenceSettingsSection(state: state)
+                    case 4: privacy
                     default: VaultSettingsSection(state: state)
                     }
                 }.reportSurface()
@@ -134,12 +132,9 @@ struct SettingsView: View {
                     if SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
                 } catch { localError = error.localizedDescription }
             }))
-            Toggle("Upcoming payment reminders", isOn: Binding(get: { reminders }, set: setReminders))
-                .disabled(state.isSample || !state.isReady || updatingReminders)
-            if reminders {
-                Toggle("Also remind me one day before forecast buffer shortfalls", isOn: $forecastReminders)
-                    .disabled(state.isSample || !state.isReady || updatingReminders)
-                    .onChange(of: forecastReminders) { Task { await state.refreshReminders() } }
+            HStack(spacing: Space.x1) {
+                Toggle("Check for updates every week", isOn: $updateChecks).accessibilityIdentifier("weekly-updates")
+                InfoSign("Asks GitHub for the latest release and sends nothing about you or your workspace. You download new versions yourself.", about: "update checks")
             }
         }
     }
@@ -195,35 +190,5 @@ struct SettingsView: View {
         if count == 0 { return state.plaid == nil ? "Not connected" : "Setup in progress" }
         return count == 1 ? "1 bank link" : "\(count) bank links"
     }
-
-    private func setReminders(_ enabled: Bool) {
-        guard !updatingReminders, !state.isSample, state.isReady else { return }
-        updatingReminders = true
-        Task {
-            defer { updatingReminders = false }
-            if !enabled {
-                reminders = false
-                forecastReminders = false
-                await PaymentNotifications.clear()
-                return
-            }
-            do {
-                let granted = try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
-                guard !state.isSample, state.isReady else { return }
-                guard granted else {
-                    localError = "Allow notifications for Stashed in System Settings to receive payment reminders."
-                    return
-                }
-                reminders = true
-                try await PaymentNotifications.refresh(state.snapshot, now: .now, excluding: state.reviewDecisions.notBills)
-            } catch {
-                reminders = false
-                forecastReminders = false
-                await PaymentNotifications.clear()
-                if !state.isLocked { localError = "Payment reminders could not be enabled." }
-            }
-        }
-    }
-
 }
 

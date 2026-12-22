@@ -52,3 +52,12 @@ import UserNotifications
     #expect(requests.last?.content.body == "Open Stashed to review your forecast.")
     #expect(requests.allSatisfy { $0.content.userInfo.isEmpty && $0.content.attachments.isEmpty })
 }
+
+@MainActor @Test func alertNotificationsCarryOnlyTheirWording() throws {
+    let notice = AlertNotifications.Notice(title: "Large charge", body: "Open Stashed to see it.")
+    let request = AlertNotifications.request(notice)
+    #expect(request.trigger == nil && request.content.userInfo.isEmpty && request.content.attachments.isEmpty)
+    #expect(request.content.title == "Large charge" && request.content.body == "Open Stashed to see it.")
+    #expect(AlertNotifications.notice(request.identifier) == notice.id)
+    #expect(AlertNotifications.notice("payment-day-v1-2026-7-4") == nil)
+}

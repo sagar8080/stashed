@@ -206,3 +206,27 @@ import FinanceCore
         #expect(alerts([row("a", 0, "FURNITURE", -900)], balance: 1, currency: "EUR").look(rules: all, memory: seen).alerts.isEmpty)
     }
 }
+
+extension LedgerAlertTests {
+    private var charge: LedgerAlert {
+        LedgerAlert(kind: .largeCharge, subject: "Planted Merchant", amount: Decimal(string: "431.07")!, reference: nil, currency: "USD",
+                    accountID: "planted-account", charge: nil)
+    }
+
+    @Test func everydayWordingNamesNothing() {
+        for kind in LedgerAlertKind.allCases {
+            let alert = LedgerAlert(kind: kind, subject: "Planted Merchant", amount: Decimal(string: "431.07")!, reference: 77, currency: "USD",
+                                    accountID: "planted-account", charge: nil)
+            let line = AlertWording.line(alert, details: false)
+            let text = line.title + line.body
+            #expect(!text.contains("Planted") && !text.contains("planted") && !text.contains(where: \.isNumber))
+        }
+        #expect(AlertWording.line(charge, details: true).body == "$431.07 at Planted Merchant.")
+    }
+
+    @Test func manyAtOnceBecomeOne() {
+        #expect(AlertWording.lines(for: [charge, charge, charge], details: true).count == 3)
+        let many = AlertWording.lines(for: Array(repeating: charge, count: 4), details: true)
+        #expect(many == [.init(title: "4 new alerts", body: "Open Stashed to see them.", alert: nil)])
+    }
+}
