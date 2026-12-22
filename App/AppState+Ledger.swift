@@ -208,8 +208,10 @@ extension AppState {
             errorMessage = LedgerStoreError.invalidCategory.localizedDescription
             return false
         }
+        var book = budgetBook
+        book.rename(old, to: new)
         if isSample {
-            updatePreferences { preferences in
+            updatePreferences(book: book) { preferences in
                 for index in preferences.budgets.indices where SpendingCategory.key(preferences.budgets[index].category) == SpendingCategory.key(old) {
                     preferences.budgets[index].category = new
                 }
@@ -223,7 +225,10 @@ extension AppState {
             }
         }
         let changed = changeOverlay(reload: true) { $0.rename(old, to: new) } personal: { try $0.renameCategory(old, to: new) }
-        if changed, !isSample, let store, let plans = try? store.workspace() { preferences = plans }
+        if changed, !isSample, let store, let plans = try? store.workspace() {
+            preferences = plans
+            if book != budgetBook { updateFeature(BudgetBook.self) { $0 = book } }
+        }
         return changed
     }
 

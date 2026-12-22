@@ -5,14 +5,15 @@ import SwiftUI
 // Shared charts. The rules they follow are in DESIGN.md § Data visualisation: colour by meaning,
 // bars from zero on one axis, a second cue besides colour, and a caption in words beside every chart.
 
-/// An amount for an axis or a bar end: `$48K`, `$1.2K`, `$850`.
+/// An amount for an axis or a bar end: `$2.4M`, `$48K`, `$1.2K`, `$850`.
 func axisMoney(_ value: Decimal, _ currency: String = "USD") -> String {
     let size = abs(amountValue(value))
     guard size >= 1000 else { return money(value, currency, cents: false) }
     let symbol = money(0, currency).replacingOccurrences(of: "0", with: "")
-    let thousands = size / 1000
-    let text = thousands >= 100 || thousands == thousands.rounded() ? String(format: "%.0f", thousands) : String(format: "%.1f", thousands)
-    return (value < 0 ? minusSign : "") + symbol + text + "K"
+    // From 999.5 thousand up, whole thousands would round to a million.
+    let millions = size >= 999_500, scaled = size / (millions ? 1_000_000 : 1000)
+    let text = scaled >= 100 || scaled == scaled.rounded() ? String(format: "%.0f", scaled) : String(format: "%.1f", scaled)
+    return (value < 0 ? minusSign : "") + symbol + text + (millions ? "M" : "K")
 }
 
 // MARK: Pace
@@ -22,7 +23,12 @@ func axisMoney(_ value: Decimal, _ currency: String = "USD") -> String {
 struct PaceChart: View {
     let pace: SpendingPace
     var currency = "USD"
+    /// The monthly limit, before anything carried in.
     var limit: Decimal?
+    /// What earlier months left for this one, or took from it. The line is drawn at the limit with this added.
+    var carried: Decimal = 0
+    /// What the line is called. Something other than a limit while none has been set.
+    var limitName = "Limit"
     var tint: Color = .accent
     var height: CGFloat = 180
     /// When set, the limit line can be dragged; the new amount arrives on release. Returns whether it was kept.
@@ -52,9 +58,10 @@ struct PaceChart: View {
 
     var body: some View {
         let current = points(pace.current), previous = points(pace.previous)
-        let limit = draft ?? self.limit
+        // What there is to spend, which is the limit alone when nothing is carried in.
+        let limit = (draft ?? self.limit).map { $0 + carried }
         let over = limit.map { pace.spent > $0 } ?? false
-        let amounts = (current + previous).map(\.amount) + [amountValue(self.limit ?? 0)]
+        let amounts = (current + previous).map(\.amount) + [amountValue((self.limit ?? 0) + carried)]
         let low = min(0, amounts.min() ?? 0), high = held ?? max(1, amounts.max() ?? 1) * (onLimit == nil ? 1.12 : 1.35)
         VStack(alignment: .leading, spacing: Space.x2) {
             Chart {
@@ -70,13 +77,13 @@ struct PaceChart: View {
                     LineMark(x: .value("Day", point.day), y: .value("Spent", point.amount), series: .value("Month", "This month"))
                         .foregroundStyle(over ? Color.attention : tint).lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
                 }
-                if let limit, limit > 0 {
+                if let limit, limit > 0 || carried != 0 {
                     RuleMark(y: .value("Limit", amountValue(limit)))
                         .foregroundStyle(onLimit == nil ? Color.ruleStrong : Color.text)
                         .lineStyle(StrokeStyle(lineWidth: onLimit == nil ? 1 : 1.5, dash: onLimit == nil ? [2, 4] : []))
                         .annotation(position: .top, alignment: .leading, spacing: Space.x1,
                                     overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
-                            Text("Limit, " + money(limit, currency) + (draft == nil ? "" : pace.spent > limit
+                            Text((carried == 0 ? limitName : "To spend") + ", " + money(limit, currency) + (draft == nil ? "" : pace.spent > limit
                                 ? ", " + money(pace.spent - limit, currency) + " over" : ", " + money(limit - pace.spent, currency) + " left"))
                                 .font(.role(draft == nil ? .caption : .bodyStrong)).foregroundStyle(draft == nil ? Color.textSecondary : Color.text)
                         }
@@ -137,7 +144,7 @@ struct PaceChart: View {
                     .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named("pace")).onChanged { drag in
                         guard let value: Double = proxy.value(atY: min(max(drag.location.y, plot.minY), plot.maxY) - plot.minY), value.isFinite else { return }
                         held = high
-                        draft = max(Self.step, Decimal(Int((value / amountValue(Self.step)).rounded())) * Self.step)
+                        draft = max(Self.step, Decimal(Int(((value - amountValue(carried)) / amountValue(Self.step)).rounded())) * Self.step)
                     }.onEnded { _ in
                         if let next = draft, next != self.limit, onLimit?(next) == true { return }
                         draft = nil; held = nil
@@ -157,6 +164,111 @@ struct ChartKey<Swatch: View>: View {
         self.swatch = swatch
     }
     var body: some View { HStack(spacing: Space.x2) { swatch(); Caption(text) } }
+}
+
+// MARK: Budgets
+
+/// One budget as a ring that fills with what is spent. Past its room it is a different shape, not only another colour:
+/// the ring closes and a second arc runs around the outside for the part that is over.
+struct BudgetRing: View {
+    let symbol: String
+    /// Spent as a share of the month's room. Past 1 is over.
+    let fraction: Double
+    var tint: Color = .accent
+    /// How much of the month has passed, while it is still running.
+    var marker: Double?
+    var size: CGFloat = 76
+
+    private var over: Bool { fraction > 1 }
+    private var width: CGFloat { size * 0.11 }
+
+    var body: some View {
+        // The track sits inside the frame by the room the outer arc needs, so a ring keeps its size when it goes over.
+        let inset = width * 1.35
+        ZStack {
+            Circle().inset(by: inset).stroke(PS.ink.opacity(0.1), lineWidth: width)
+            Circle().inset(by: inset).trim(from: 0, to: min(max(fraction, 0), 1))
+                .stroke(over ? Color.attention : tint, style: StrokeStyle(lineWidth: width, lineCap: over || fraction <= 0 ? .butt : .round))
+                .rotationEffect(.degrees(-90)).motion(.value, value: fraction)
+            if over {
+                Circle().inset(by: width * 0.3).trim(from: 0, to: min(fraction - 1, 1))
+                    .stroke(Color.attention, style: StrokeStyle(lineWidth: width * 0.42, lineCap: .round))
+                    .rotationEffect(.degrees(-90)).motion(.value, value: fraction)
+            }
+            if let marker, marker < 1 {
+                // The same tick as on a bar: a hairline across the ring with a gap either side.
+                Capsule().fill(Color.text).frame(width: 2, height: width + 6)
+                    .background(Capsule().fill(PS.panel).frame(width: 5, height: width + 6))
+                    .offset(y: inset - size / 2).rotationEffect(.degrees(360 * marker))
+            }
+            Image(systemName: over ? "exclamationmark" : symbol).font(.system(size: size * 0.24, weight: .semibold))
+                .foregroundStyle(over ? Color.attention : tint)
+        }
+        .frame(width: size, height: size).sweepsIn().accessibilityHidden(true)
+    }
+}
+
+/// A ring with its name and what is left written out below, read as one sentence.
+struct BudgetRingTile: View {
+    let name: String
+    let symbol: String
+    let left: Decimal
+    let room: Decimal
+    let spent: Decimal
+    let fraction: Double
+    let status: BudgetStatus
+    let activity: BudgetActivity
+    let currency: String
+    var tint: Color
+    var size: CGFloat = 76
+
+    init(_ standing: BudgetStanding, currency: String, size: CGFloat = 76) {
+        name = standing.budget.category
+        symbol = CategoryStyle.symbol(for: standing.budget.category)
+        (left, room, spent, fraction, status) = (standing.left, standing.room, standing.activity.spent, standing.fraction, standing.status)
+        activity = standing.activity
+        self.currency = currency
+        self.size = size
+        tint = .category(standing.budget.category)
+    }
+
+    /// The one-number budget.
+    init(flexible: BudgetActivity, limit: Decimal, currency: String, size: CGFloat = 76) {
+        name = "Flexible"
+        symbol = "circle.grid.2x2.fill"
+        (left, room, spent) = (limit - flexible.spent, limit, flexible.spent)
+        fraction = limit > 0 ? amountValue(flexible.spent / limit) : 0
+        status = flexible.status(limit: limit)
+        activity = flexible
+        self.currency = currency
+        self.size = size
+        tint = .accent
+    }
+
+    var body: some View {
+        VStack(spacing: Space.x2) {
+            BudgetRing(symbol: symbol, fraction: fraction, tint: tint, marker: activity.finished ? nil : activity.elapsedFraction, size: size)
+            VStack(spacing: Space.half) {
+                Text(name).font(.role(.body)).foregroundStyle(Color.textSecondary).lineLimit(1)
+                Text(money(abs(left), currency) + (left < 0 ? " over" : " left")).font(.role(.amountStrong))
+                    .foregroundStyle(left < 0 ? Color.attention : Color.text).lineLimit(1).minimumScaleFactor(0.7)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore).accessibilityLabel(words)
+    }
+
+    /// "Groceries, $88 left. $612 of $700 spent. On track, 10 days left."
+    private var words: String {
+        let state = switch status {
+        case .onTrack: "On track"
+        case .aheadOfPace(let over): "Estimated about " + money(over, currency) + " over by month end"
+        case .over: "Over its limit"
+        case .finishedUnder: "Ended under its limit"
+        }
+        return name + ", " + money(abs(left), currency) + (left < 0 ? " over. " : " left. ") + money(spent, currency) + " of " + money(room, currency)
+            + " spent. " + state + (activity.finished ? "." : activity.daysLeft == 0 ? ", last day of the month." : ", " + AppState.count(activity.daysLeft, "day") + " left.")
+    }
 }
 
 // MARK: Shares

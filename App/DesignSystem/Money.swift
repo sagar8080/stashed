@@ -57,3 +57,8 @@ func signedPercent(_ fraction: Decimal, digits: Int = 1) -> String {
 }
 
 func amountValue(_ amount: Decimal) -> Double { NSDecimalNumber(decimal: amount).doubleValue }
+
+extension SimulatedOdds {
+    /// The share as it reads at the start of a line: "~83%", "More than 99%".
+    var sentenceText: String { text.prefix(1).uppercased() + text.dropFirst() }
+}

@@ -194,7 +194,7 @@ extension PulseContent {
                      PulseSlice(name: "Remaining", amount: max(0,base-max(0,spent)), color: PS.sea)]
         return VStack(alignment: .leading, spacing: Space.x3) {
             if hasBudget {
-                PulseHeading("Monthly budget", info: "Includes only categories with limits.") { show(.budgets) }
+                PulseHeading("Monthly budget", info: report.isFlexible ? "Everything that isn’t a bill." : "Includes only categories with limits.") { show(.budgets) }
             } else {
                 PulseHeading("Share of income")
             }
@@ -208,7 +208,7 @@ extension PulseContent {
                         .frame(height: 182)
                 }
                 PulseLegend(hasBudget ? "Budgeted spending" : "Net spending",over ? PS.loss : PS.accent,value(spent))
-                PulseLegend(hasBudget ? "Monthly limits" : "Net income",PS.slate,value(base))
+                PulseLegend(hasBudget ? (report.isFlexible ? "Monthly limit" : report.carried == 0 ? "Monthly limits" : "Limits and carried over") : "Net income",PS.slate,value(base))
                 PulseLegend(over ? "Over" : "Remaining",over ? PS.loss : PS.sea,value(abs(base - spent)))
             } else if current.observed {
                 Spacer()

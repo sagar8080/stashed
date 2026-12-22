@@ -14,6 +14,7 @@ struct PulseQuery: Equatable, Sendable {
     let bankStart: [String: Date]
     let cards: [CardPreference]
     let bills: [RecurringPayment]
+    let notBills: Set<String>
 
     /// - Parameter end: the last moment to report on. Leave it out for today.
     @MainActor init(_ state: AppState, end date: Date? = nil) {
@@ -38,6 +39,7 @@ struct PulseQuery: Equatable, Sendable {
         feeds = intervals
         cards = planningCards(state)
         bills = state.activeBills
+        notBills = state.reviewDecisions.notBills
     }
 }
 
@@ -118,6 +120,10 @@ struct PulseReport: Sendable {
     let groups: [PulseCategory]
     let budget: Decimal
     let used: Decimal
+    /// What earlier months carried into this month's budgets.
+    let carried: Decimal
+    /// Whether the budget is the one number for everything that isn't a bill.
+    let isFlexible: Bool
     let performance: [String:[InvestmentPeriod]]
     let signals: MoneySignals
     let forecast: CashForecast?
@@ -191,8 +197,15 @@ struct PulseReport: Sendable {
         history = Self.history(analytics, original: original, through: q.end, bankStart: q.bankStart)
         try Task.checkCancellation()
         let limits = analytics.outerBudgets(q.budgets)
-        budget = limits.reduce(0) { $0 + $1.limit }
-        used = limits.reduce(0) { $0 + analytics.budgetActivity(category: $1.category, month: q.end, through: q.end).spent }
+        // Each budget is judged by its month's room, limit and what was carried in. Without category budgets the
+        // one number stands in. The two overlap, so they are never added.
+        let book = q.records.feature(BudgetBook.self), rule = book.flexible(in: q.currency)
+        let standings = try analytics.standings(of: limits, rollovers: book.byBudget, month: q.end, through: q.end, today: q.end)
+        isFlexible = limits.isEmpty && rule.limit != nil
+        budget = isFlexible ? rule.limit ?? 0 : standings.reduce(0) { $0 + $1.room }
+        carried = standings.reduce(0) { $0 + $1.carried }
+        used = isFlexible ? analytics.flexibleMonth(q.end, through: q.end, rule: rule, notBills: q.notBills).activity.spent
+            : standings.reduce(0) { $0 + $1.activity.spent }
         let context = ForecastContext(analytics: analytics, bills: q.bills, through: q.end, records: q.records)
         performance = analytics.investmentHistory(through: q.end)
         signals = MoneySignals(analytics: analytics, through: q.end, accounts: accounts, programs: q.cards,

@@ -262,7 +262,10 @@ extension AppState {
     var budgetSuggestions: [BudgetSuggestion] {
         guard isReady else { return [] }
         let budgets = preferences.budgets.filter { $0.isInCurrency(currency) }.map { BudgetPlan(category: $0.category, limit: $0.limit) }
-        return analytics.suggestedBudgets(asOf: throughToday, budgets: budgets)
+        // A budget that carries over is meant to run over in some months and under in others, so its limit isn't questioned.
+        let book = budgetBook
+        let carrying = Set(preferences.budgets.filter { $0.isInCurrency(currency) && book[$0.id]?.isOn == true }.map { SpendingCategory.key($0.category) })
+        return analytics.suggestedBudgets(asOf: throughToday, budgets: budgets).filter { $0.current == nil || !carrying.contains($0.id) }
     }
 
     /// Saves a suggested limit as the category's budget in the current currency.

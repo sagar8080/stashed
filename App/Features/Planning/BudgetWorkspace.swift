@@ -13,33 +13,23 @@ struct BudgetWorkspace: View {
     /// The limit before it was changed in place, so one press puts it back.
     @State private var undo: (id: UUID, limit: Decimal)?
 
-    private struct Line: Identifiable, Sendable {
-        var id: UUID { limit.id }
-        let limit: BudgetLimit
-        let activity: BudgetActivity
-        var left: Decimal { limit.limit - activity.spent }
-        var status: BudgetStatus { activity.status(limit: limit.limit) }
-        /// Its own colour while it is on track, the warning's colour once it is not.
-        var meterTint: Color {
-            switch status {
-            case .onTrack, .finishedUnder: .category(limit.category)
-            case .aheadOfPace, .over: status.tint
-            }
-        }
-        var fraction: Double { limit.limit > 0 ? amountValue(activity.spent / limit.limit) : 0 }
-    }
-
     private struct Summary: Sendable {
-        let rows: [Line]
+        let rows: [BudgetStanding]
         let uncovered: [(category: String, amount: Decimal)]
-        let outer: [Line]
+        let outer: [BudgetStanding]
+        /// The months a rollover can start from, newest first.
+        let starts: [Date]
 
         func with(_ limits: [BudgetLimit]) -> Summary {
-            func current(_ lines: [Line]) -> [Line] {
-                lines.compactMap { line in limits.first { $0.id == line.id }.map { Line(limit: $0, activity: line.activity) } }
+            func current(_ rows: [BudgetStanding]) -> [BudgetStanding] {
+                rows.compactMap { row in limits.first { $0.id == row.id }.map(row.with) }
             }
-            return Summary(rows: current(rows), uncovered: uncovered, outer: current(outer))
+            return Summary(rows: current(rows), uncovered: uncovered, outer: current(outer), starts: starts)
         }
+    }
+
+    private struct Plan: Equatable, Sendable {
+        let budgets: [BudgetLimit], rollovers: [UUID: BudgetRollover], today: Date
     }
 
     private func setLimit(_ limit: BudgetLimit, to amount: Decimal) -> Bool {
@@ -61,34 +51,35 @@ struct BudgetWorkspace: View {
         return group
     }
 
-    private func widen(_ limit: BudgetLimit, to group: String) {
-        state.updatePreferences { preferences in
-            // Narrower budgets inside the group would count the same spending twice, so the group budget takes their limits.
-            let inside = preferences.budgets.filter {
-                $0.id != limit.id && $0.isInCurrency(limit.currency) && SpendingCategory.key(state.overlay.group(of: $0.category)) == SpendingCategory.key(group)
-            }
-            preferences.budgets.removeAll { item in inside.contains { $0.id == item.id } }
-            if let index = preferences.budgets.firstIndex(where: { $0.id == limit.id }) {
-                preferences.budgets[index].category = group
-                preferences.budgets[index].limit += inside.reduce(Decimal.zero) { $0 + $1.limit }
-            }
+    var body: some View {
+        // One number or one for each category: two ways to look at the same spending, never added together.
+        VStack(alignment: .leading, spacing: PS.gap) {
+            PulseTabs(labels: ["By category", "One number"], value: Binding(get: { state.budgetBook.leadsWithFlexible ? 1 : 0 }, set: { choice in
+                state.updateFeature(BudgetBook.self) { $0.leadsWithFlexible = choice == 1 }
+            })) { ["budget-mode-categories", "budget-mode-flexible"][$0] }
+            if state.budgetBook.leadsWithFlexible { FlexibleBudgetView(state: state) } else { categories }
+        }
+        .onChange(of: state.budgetRequest, initial: true) { _, request in
+            // A budget opened from elsewhere is one of the categories.
+            if request != nil, state.budgetBook.leadsWithFlexible { state.updateFeature(BudgetBook.self) { $0.leadsWithFlexible = false } }
         }
     }
 
-    var body: some View {
+    @ViewBuilder private var categories: some View {
         let limits = state.preferences.budgets.filter { $0.isInCurrency(state.currency) }.sorted { $0.category < $1.category }
         // Spending depends on the categories, not the limits, so a limit can change without working it out again.
         let covered = limits.map { item in var copy = item; copy.limit = 0; return copy }
-        MonthlyReport(state: state, input: covered) { analytics, month, through, budgets in
-            let rows = try budgets.map { limit in
-                try Task.checkCancellation()
-                return Line(limit: limit, activity: analytics.budgetActivity(category: limit.category, month: month, through: through))
-            }
+        // The same goes for what earlier months left: this month's limit has no part in it.
+        let rollovers = state.budgetBook.byBudget.filter { $0.value.isOn }.mapValues { $0.settled(before: state.budgetMonth) }
+        MonthlyReport(state: state, input: Plan(budgets: covered, rollovers: rollovers, today: state.throughToday)) { analytics, month, through, plan in
+            let budgets = plan.budgets
+            let rows = try analytics.standings(of: budgets, rollovers: plan.rollovers, month: month, through: through, today: plan.today)
             let uncovered = rows.isEmpty ? [] : analytics.uncoveredSpending(
                 budgets: budgets.map(\.category), month: month, through: through)
             // A nested category consumes its group limit. Count only the outer limits.
             let ids = Set(analytics.outerBudgets(budgets).map(\.id))
-            return Summary(rows: rows, uncovered: uncovered, outer: rows.filter { ids.contains($0.limit.id) })
+            return Summary(rows: rows, uncovered: uncovered, outer: rows.filter { ids.contains($0.id) },
+                           starts: analytics.recordedMonths(upTo: plan.today, through: plan.today))
         } content: { result in
             VStack(spacing: 0) {
                 // Measures the room on offer, which wide content below cannot stretch.
@@ -104,12 +95,13 @@ struct BudgetWorkspace: View {
 
     private func dashboard(_ result: Summary) -> some View {
         let rows = result.rows, outer = result.outer, uncovered = result.uncovered
-        let total = outer.reduce(Decimal.zero) { $0 + $1.limit.limit }
+        let total = outer.reduce(Decimal.zero) { $0 + $1.room }, carried = outer.reduce(Decimal.zero) { $0 + $1.carried }
         let spent = outer.reduce(Decimal.zero) { $0 + $1.activity.spent }
         let month = rows.first?.activity
         let overall = rows.isEmpty ? nil : combined(outer, total: total, spent: spent)
         return VStack(alignment: .leading, spacing: PS.gap) {
             if let overall, let month {
+                VStack(alignment: .leading, spacing: Space.x5) {
                 // What is left leads, as in most budgeting apps; how long it has to last sits beside it.
                 VStack(alignment: .leading, spacing: Space.x3) {
                     HStack(alignment: .lastTextBaseline) {
@@ -124,7 +116,8 @@ struct BudgetWorkspace: View {
                         Spacer()
                         VStack(alignment: .trailing, spacing: Space.x1) {
                             Text("\(planningAmount(spent, state.currency)) spent").font(.role(.bodyStrong))
-                            Text("of \(planningAmount(total, state.currency)) planned").foregroundStyle(Color.textSecondary)
+                            Text("of \(planningAmount(total, state.currency)) " + (carried == 0 ? "planned" : "to spend")).foregroundStyle(Color.textSecondary)
+                            if carried != 0 { Caption(signedMoney(carried, state.currency) + " carried in") }
                         }
                     }
                     Meter(fraction: total > 0 ? amountValue(spent / total) : 0, tint: overall.tint,
@@ -132,17 +125,20 @@ struct BudgetWorkspace: View {
                     BudgetStatusLabel(status: overall, currency: state.currency, month: month)
                 }
                 .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("budget-summary").leadSurface()
+                .accessibilityIdentifier("budget-summary")
+                Rule()
+                rings(rows)
+                }.leadSurface()
             }
             VStack(alignment: .leading, spacing: Space.x5) {
             PlanningHeading(title: rows.isEmpty ? "Set your first budget" : "Category limits") {
-                if outer.count > 1 {
+                if outer.count > 1, outer.allSatisfy(\.limitCanChange) {
                     PlanAction(text: "Move limits", icon: "arrow.left.arrow.right", id: "budget-move") { moving = true }
                         .sheet(isPresented: $moving) {
                             let preferred = outer.first { $0.left < 0 } ?? outer.first { $0.id == selection } ?? outer[0]
                             let sources = outer.filter { $0.id != preferred.id }
                             let source = sources.max { $0.left < $1.left } ?? outer[0]
-                            MoveLimits(state: state, choices: outer.map(\.limit), source: source.id, target: preferred.id)
+                            MoveLimits(state: state, choices: outer, source: source.id, target: preferred.id)
                         }
                 }
                 PlanAction(text: "New budget", icon: "plus", id: "budget-new") { edit(nil) }
@@ -161,8 +157,8 @@ struct BudgetWorkspace: View {
                             Button { selection = item.id } label: {
                                 VStack(alignment: .leading, spacing: Space.x2) {
                                     HStack(alignment: .center, spacing: Space.x2) {
-                                        CategoryIcon(category: item.limit.category)
-                                        Text(item.limit.category).font(.role(.bodyStrong))
+                                        CategoryIcon(category: item.budget.category)
+                                        Text(item.budget.category).font(.role(.bodyStrong))
                                         Spacer()
                                         // What is left leads the row; spent is the supporting figure below.
                                         Text(item.left < 0 ? "\(planningAmount(-item.left, state.currency)) over"
@@ -173,7 +169,7 @@ struct BudgetWorkspace: View {
                                     Meter(fraction: item.fraction, tint: item.meterTint,
                                           marker: item.activity.finished ? nil : item.activity.elapsedFraction)
                                     HStack(alignment: .firstTextBaseline) {
-                                        Text("\(planningAmount(item.activity.spent, state.currency)) of \(planningAmount(item.limit.limit, state.currency)) spent")
+                                        Text("\(planningAmount(item.activity.spent, state.currency)) of \(planningAmount(item.room, state.currency)) spent")
                                             .font(.role(.caption)).foregroundStyle(Color.textSecondary)
                                         Spacer()
                                         BudgetStatusLabel(status: item.status, currency: state.currency, month: item.activity)
@@ -182,32 +178,38 @@ struct BudgetWorkspace: View {
                                     .accessibilityElement(children: .combine)
                                     .background(item.id == picked.id ? Color.accentWash : .clear,
                                                 in: RoundedRectangle(cornerRadius: Radius.inner)).contentShape(Rectangle())
-                            }.buttonStyle(.row).accessibilityIdentifier("budget-category-" + SpendingCategory.key(item.limit.category))
+                            }.buttonStyle(.row).accessibilityIdentifier("budget-category-" + SpendingCategory.key(item.budget.category))
                                 .accessibilityAddTraits(item.id == picked.id ? .isSelected : [])
                             PlanningRule()
                         }
                     }.frame(minWidth: 240, idealWidth: 300, maxWidth: narrow ? .infinity : 340)
                     PlanningDetail {
                         HStack(spacing: Space.x2) {
-                            CategoryIcon(category: picked.limit.category, size: 26)
-                            Text(picked.limit.category).font(PlanningType.title).foregroundStyle(Color.text)
+                            CategoryIcon(category: picked.budget.category, size: 26)
+                            Text(picked.budget.category).font(PlanningType.title).foregroundStyle(Color.text)
                             Spacer(minLength: Space.x2)
-                            if let undo, undo.id == picked.id, undo.limit != picked.limit.limit {
-                                Button("Undo") { if setLimit(picked.limit, to: undo.limit) { self.undo = nil } }
+                            if picked.limitCanChange {
+                            if let undo, undo.id == picked.id, undo.limit != picked.limit {
+                                Button("Undo") { if setLimit(picked.budget, to: undo.limit) { self.undo = nil } }
                                     .controlSize(.small).help("Back to " + planningAmount(undo.limit, state.currency))
                                     .accessibilityLabel("Undo, back to " + planningAmount(undo.limit, state.currency))
                                     .accessibilityIdentifier("budget-limit-undo")
                             }
-                            AmountStepper(label: "Monthly limit", value: picked.limit.limit, currency: state.currency,
-                                          identifier: "budget-limit") { setLimit(picked.limit, to: $0) }.id(picked.id)
+                            AmountStepper(label: "Monthly limit", value: picked.limit, currency: state.currency,
+                                          identifier: "budget-limit") { setLimit(picked.budget, to: $0) }.id(picked.id)
+                            } else {
+                                Text("Limit then, " + planningAmount(picked.limit, state.currency)).font(.role(.amount)).foregroundStyle(Color.textSecondary)
+                            }
                         }
                         BudgetStatusLabel(status: picked.status, currency: state.currency, month: picked.activity)
-                        MonthlyReport(state: state, input: picked.limit.category) { analytics, month, through, category in
+                        MonthlyReport(state: state, input: picked.budget.category) { analytics, month, through, category in
                             analytics.spendingPace(month: month, through: through, category: category)
                         } content: { pace in
-                            PaceChart(pace: pace, currency: state.currency, limit: picked.limit.limit,
-                                      tint: .category(picked.limit.category), height: 230) { setLimit(picked.limit, to: $0) }
+                            PaceChart(pace: pace, currency: state.currency, limit: picked.limit, carried: picked.carried,
+                                      tint: .category(picked.budget.category), height: 230,
+                                      onLimit: picked.limitCanChange ? { setLimit(picked.budget, to: $0) } : nil)
                         }.accessibilityIdentifier("budget-pace")
+                        BudgetRolloverRow(state: state, standing: picked, starts: result.starts).id(picked.id)
                         PlanningDatum(label: "Purchases", value: planningAmount(picked.activity.purchases, state.currency))
                         PlanningDatum(label: "Refunds", value: planningAmount(picked.activity.refunds, state.currency))
                         if !picked.activity.finished, picked.left > 0, picked.activity.daysLeft > 0 {
@@ -222,30 +224,32 @@ struct BudgetWorkspace: View {
                             Text("What is spent so far, plus what the months before spent after \(state.periodEnd.formatted(.dateTime.month(.abbreviated).day())).")
                                 .font(.role(.caption)).foregroundStyle(Color.textSecondary)
                         }
-                        if let group = widerGroup(for: picked.limit) {
+                        if let group = widerGroup(for: picked.budget) {
                             Divider()
-                            Text("This budget counts only " + picked.limit.category + ". The " + group + " group also holds " +
+                            Text("This budget counts only " + picked.budget.category + ". The " + group + " group also holds " +
                                  ListFormatter.localizedString(byJoining: (state.categoryGroups.first { $0.name == group }?.categories ?? [])
-                                    .filter { SpendingCategory.key($0) != SpendingCategory.key(picked.limit.category) }.prefix(3).map { $0 }) + ".")
+                                    .filter { SpendingCategory.key($0) != SpendingCategory.key(picked.budget.category) }.prefix(3).map { $0 }) + ".")
                                 .font(.role(.caption)).foregroundStyle(Color.textSecondary).fixedSize(horizontal: false, vertical: true)
                             PlanAction(text: "Cover all of " + group, icon: "arrow.up.left.and.arrow.down.right", id: "budget-widen") {
                                 confirmingGroup = true
                             }
                             .confirmationDialog("Combine limits into \(group)?", isPresented: $confirmingGroup) {
-                                Button("Combine limits") { widen(picked.limit, to: group) }
+                                Button("Combine limits") { state.combineBudgets(into: picked.budget, group: group) }
                                 Button("Cancel", role: .cancel) {}
                             } message: {
-                                let inside = rows.filter { SpendingCategory.key(state.overlay.group(of: $0.limit.category)) == SpendingCategory.key(group) }
-                                let names = ListFormatter.localizedString(byJoining: inside.map(\.limit.category))
-                                let limit = inside.reduce(Decimal.zero) { $0 + $1.limit.limit }
-                                Text("This replaces \(names) with one \(money(limit, state.currency)) monthly limit for all of \(group). It applies to every month.")
+                                let inside = rows.filter { SpendingCategory.key(state.overlay.group(of: $0.budget.category)) == SpendingCategory.key(group) }
+                                let names = ListFormatter.localizedString(byJoining: inside.map(\.budget.category))
+                                let limit = inside.reduce(Decimal.zero) { $0 + $1.budget.limit }
+                                let carries = inside.contains { state.budgetBook[$0.id]?.isOn == true }
+                                Text("This replaces \(names) with one \(money(limit, state.currency)) monthly limit for all of \(group). "
+                                     + (carries ? "What they carried over stays." : "It applies to every month."))
                             }
                         }
                         HStack {
-                            PlanAction(text: "Edit limit", icon: "pencil", id: "budget-edit") { edit(picked.limit) }
+                            PlanAction(text: "Edit limit", icon: "pencil", id: "budget-edit") { edit(picked.budget) }
                             if !picked.activity.rows.isEmpty {
                                 PlanAction(text: "Transactions", icon: Destination.transactions.symbol, id: "budget-ledger") {
-                                    state.openLedger(month: state.selectionDate, budget: picked.limit.category)
+                                    state.openLedger(month: state.selectionDate, budget: picked.budget.category)
                                 }
                             }
                         }
@@ -276,7 +280,7 @@ struct BudgetWorkspace: View {
                 BudgetSuggestions(state: state, limit: 3, card: true)
                 if !picked.activity.rows.isEmpty {
                     VStack(alignment: .leading, spacing: Space.x3) {
-                        Text(picked.limit.category + " activity").font(.role(.bodyStrong))
+                        Text(picked.budget.category + " activity").font(.role(.bodyStrong))
                         ForEach(Array(picked.activity.rows.prefix(5)), id: \.planningKey) { row in
                             PlanningEntry(row: row, state: state)
                         }
@@ -289,8 +293,19 @@ struct BudgetWorkspace: View {
         }
     }
 
+    /// Every budget at a glance. A ring picks the budget shown below.
+    private func rings(_ rows: [BudgetStanding]) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 116, maximum: 180), spacing: Space.x3)], alignment: .leading, spacing: Space.x5) {
+            ForEach(rows) { item in
+                Button { selection = item.id } label: {
+                    BudgetRingTile(item, currency: state.currency).padding(.vertical, Space.x2).contentShape(Rectangle())
+                }.buttonStyle(.row).accessibilityIdentifier("budget-ring-" + SpendingCategory.key(item.budget.category))
+            }
+        }
+    }
+
     /// The status of all budgets together, judged the same way as one budget.
-    private func combined(_ rows: [Line], total: Decimal, spent: Decimal) -> BudgetStatus {
+    private func combined(_ rows: [BudgetStanding], total: Decimal, spent: Decimal) -> BudgetStatus {
         if spent > total { return .over(by: spent - total) }
         if rows.contains(where: { $0.activity.finished }) { return .finishedUnder(by: total - spent) }
         let projected = rows.reduce(Decimal.zero) { $0 + ($1.activity.projectedSpend ?? max(0, $1.activity.spent)) }
@@ -306,6 +321,16 @@ struct BudgetWorkspace: View {
         }
     }
 
+}
+
+extension BudgetStanding {
+    /// Its own colour while it is on track, the warning's colour once it is not.
+    var meterTint: Color {
+        switch status {
+        case .onTrack, .finishedUnder: .category(budget.category)
+        case .aheadOfPace, .over: status.tint
+        }
+    }
 }
 
 /// A budget's status in a word, a symbol and its colour: green on track, amber ahead of pace,
@@ -407,7 +432,7 @@ private struct BudgetSuggestions: View {
 
 private struct MoveLimits: View {
     let state: AppState
-    let choices: [BudgetLimit]
+    let choices: [BudgetStanding]
     @State var source: UUID
     @State var target: UUID
     @State private var text = ""
@@ -417,14 +442,16 @@ private struct MoveLimits: View {
     private var preview: [BudgetLimit]? {
         guard let amount = parsedMoney(text, currency: state.currency) else { return nil }
         return state.analytics.movingLimit(amount, from: source, to: target, in: state.preferences.budgets,
-                                           month: state.selectionDate, through: state.periodEnd)
+                                           month: state.selectionDate, through: state.periodEnd,
+                                           carried: Dictionary(uniqueKeysWithValues: choices.map { ($0.id, $0.carried) }))
     }
 
     var body: some View {
         let changes = preview
+        let carries = choices.contains { ($0.id == source || $0.id == target) && state.budgetBook[$0.id]?.isOn == true }
         VStack(alignment: .leading, spacing: Space.x4) {
             Text("Move budget limits").font(.role(.title))
-            Text("Changes the monthly limits for every month. The combined limit stays the same. No money moves between accounts.")
+            Text((carries ? "Changes both limits from this month on. A budget that carries over keeps its earlier limits. " : "Changes the monthly limits for every month. ") + "The combined limit stays the same. No money moves between accounts.")
                 .font(.role(.body)).foregroundStyle(Color.textSecondary).fixedSize(horizontal: false, vertical: true)
             Grid(alignment: .leading, horizontalSpacing: Space.x3, verticalSpacing: Space.x3) {
                 choice("From", $source, changes)
@@ -436,14 +463,13 @@ private struct MoveLimits: View {
                 }
             }
             if let donor = choices.first(where: { $0.id == source }) {
-                let spent = state.analytics.budgetActivity(category: donor.category, month: state.selectionDate, through: state.periodEnd).spent
-                let left = max(0, donor.limit - max(0, spent))
+                let left = max(0, min(donor.left, donor.room))
                 if source == target {
                     Text("Choose two different budgets.").foregroundStyle(Color.attention)
                 } else if !text.isEmpty && changes == nil {
                     Text("Enter a positive amount within \(money(left, state.currency)) and leave a positive limit.").foregroundStyle(Color.attention)
                 } else {
-                    Caption("\(money(left, state.currency)) uncommitted in \(donor.category) for \(state.selectionDate.formatted(.dateTime.month(.wide))).")
+                    Caption("\(money(left, state.currency)) uncommitted in \(donor.budget.category) for \(state.selectionDate.formatted(.dateTime.month(.wide))).")
                 }
             }
             Rule()
@@ -465,7 +491,7 @@ private struct MoveLimits: View {
         GridRow {
             Text(title)
             Picker(title, selection: id) {
-                ForEach(choices) { item in Text(item.category).tag(item.id) }
+                ForEach(choices) { item in Text(item.budget.category).tag(item.id) }
             }.labelsHidden().frame(minWidth: 150)
             if let item = choices.first(where: { $0.id == id.wrappedValue }) {
                 Text(money(item.limit, state.currency)).font(.role(.amount)).foregroundStyle(Color.textSecondary)

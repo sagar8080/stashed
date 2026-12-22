@@ -63,10 +63,10 @@ struct PurchaseCalculator: View {
         let match = budgets.first { SpendingCategory.key($0.category) == SpendingCategory.key(state.purchaseCategory) }
             ?? budgets.first { CategoryCatalog.covers($0.category, category: state.purchaseCategory, placements: state.overlay.categoryGroups) }
         if let match {
-            MonthlyReport(state: state, input: match.category, currentMonth: true) { analytics, month, through, name in
-                analytics.budgetActivity(category: name, month: month, through: through).spent
-            } content: { spent in
-                let left = match.limit - spent - amount
+            MonthlyReport(state: state, input: PurchaseBudget(budget: match, rollover: state.budgetBook[match.id]), currentMonth: true) { analytics, month, through, plan in
+                try analytics.standings(of: [plan.budget], rollovers: plan.rollover.map { [plan.budget.id: $0] } ?? [:], month: month, through: through, today: through)
+            } content: { standings in
+                let left = (standings.first?.left ?? 0) - amount
                 Button {
                     state.selectionDate = state.reference
                     state.budgetRequest = match.id
@@ -93,4 +93,8 @@ struct PurchaseCalculator: View {
             }
         }
     }
+}
+
+private struct PurchaseBudget: Equatable, Sendable {
+    let budget: BudgetLimit, rollover: BudgetRollover?
 }
