@@ -128,6 +128,26 @@ private func id(_ n: Int) -> UUID { UUID(uuidString: String(format: "00000000-00
     }
 }
 
+@Test func olderCardsReadAsOneRuleAndNewTermsSurviveReloadAndRename() throws {
+    let fixture = try MigratedFixture()
+    defer { try? FileManager.default.removeItem(at: fixture.folder) }
+    let store = try LedgerStore(url: fixture.url, key: fixture.key)
+    var book = try store.workspace()
+    book.cards[0].terms = BonusTerms(monthlySpendCap: 125, from: Date(timeIntervalSinceReferenceDate: 100), through: Date(timeIntervalSinceReferenceDate: 200))
+    let old = book.cards[0], read = old.earning
+    #expect(old.program == nil && read.rules.count == 1 && read.rules[0].categories == [old.category] && read.rules[0].rate == old.bonusRate)
+    #expect(read.caps.map(\.amount) == [125] && read.caps.map(\.period) == [.month] && read.rules[0].capID == read.caps[0].id)
+    #expect(read.rules[0].from == old.terms?.from && read.rules[0].through == old.terms?.through)
+
+    let cap = EarningCap(amount: 2500, period: .quarter)
+    book.cards[0].setProgram(CardProgram(rules: [EarningRule(categories: ["Dining"], rate: 3, capID: cap.id),
+        EarningRule(categories: ["Groceries"], rate: 2, included: ["Costco"], capID: cap.id)], caps: [cap], catalogID: "test"))
+    try store.saveWorkspace(book)
+    #expect(try store.workspace().cards == book.cards)
+    try store.renameCategory("Dining", to: "Eating out")
+    #expect(try store.workspace().cards[0].program?.rules.map(\.categories) == [["Eating out"], ["Groceries"]])
+}
+
 @Test func cardPromotionSurvivesEncryptedReloadAndRemoval() throws {
     let fixture = try MigratedFixture()
     defer { try? FileManager.default.removeItem(at: fixture.folder) }

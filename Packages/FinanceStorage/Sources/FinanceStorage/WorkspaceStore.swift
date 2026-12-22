@@ -17,6 +17,22 @@ extension LedgerStore {
 enum WorkspaceTables {
     static let syncSource = "simplefin"
     static let menuBalanceSetting = "menu.showBalance"
+    static let cardProgramSetting = "card.programs.v1"
+
+    /// Cards with several earning rules, by card ID.
+    static func cardPrograms(_ db: Database) throws -> [String: CardProgram] {
+        guard let data = try Data.fetchOne(db, sql: "SELECT data FROM setting WHERE name = ?", arguments: [cardProgramSetting]) else { return [:] }
+        return try JSONDecoder().decode([String: CardProgram].self, from: data)
+    }
+
+    static func saveCardPrograms(_ programs: [String: CardProgram], db: Database) throws {
+        guard !programs.isEmpty else {
+            try db.execute(sql: "DELETE FROM setting WHERE name = ?", arguments: [cardProgramSetting])
+            return
+        }
+        try db.execute(sql: "INSERT INTO setting (name, data) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET data = excluded.data",
+                       arguments: [cardProgramSetting, try JSONEncoder().encode(programs)])
+    }
 
     // MARK: Schema v2
 
@@ -116,6 +132,10 @@ enum WorkspaceTables {
                 result.cards[index].terms = terms[key]
             }
         }
+        for (key, program) in try cardPrograms(db) {
+            guard let index = result.cards.firstIndex(where: { $0.id.uuidString == key }) else { continue }
+            result.cards[index].setProgram(program)
+        }
         if let seconds = try Double?.fetchOne(db, sql: "SELECT lastSync FROM syncState WHERE source = ?", arguments: [syncSource]) {
             result.lastSync = seconds.map(Date.init(timeIntervalSinceReferenceDate:))
         }
@@ -171,6 +191,7 @@ enum WorkspaceTables {
                 try db.execute(sql: "INSERT INTO setting (name, data) VALUES ('card.bonuses.v1', ?) ON CONFLICT(name) DO UPDATE SET data = excluded.data",
                                arguments: [try JSONEncoder().encode(terms)])
             }
+            try saveCardPrograms(Dictionary(uniqueKeysWithValues: new.cards.compactMap { card in card.program.map { (card.id.uuidString, $0) } }), db: db)
         }
 
         if old.lastSync != new.lastSync {

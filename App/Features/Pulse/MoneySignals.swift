@@ -43,9 +43,11 @@ struct MoneySignals: Sendable {
         let recent = analytics.recordedExpenses(from: start, through: end)
         let grouped = Dictionary(grouping: programs.compactMap { program in program.accountID.map { ($0,program.rule(analytics.placements)) } }, by: { $0.0 })
         let linked = grouped.compactMapValues { $0.count == 1 ? $0.first?.1 : nil }
-        let first = calendar.dateInterval(of: .month, for: start)?.start ?? start
+        let cards = programs.map { $0.rule(analytics.placements) }
+        // Limits can run by quarter or year, so read back to where they began.
+        let first = PurchaseOptimizer.historyStart(for: start, cards: cards, calendar: calendar)
         let result = PurchaseOptimizer.comparison(rows: analytics.recordedExpenses(from: first, through: end),
-            linked: linked, cards: programs.map { $0.rule(analytics.placements) }, from: start, through: end, calendar: calendar,
+            linked: linked, cards: cards, from: start, through: end, calendar: calendar,
             digits: CurrencyPrecision.digits(analytics.currency))
         missed = result.0
         purchases = result.1
@@ -113,7 +115,7 @@ extension PulseContent {
                 Button("Explore \(value(signals.missed)) in potential extra cashback") {
                     rows(signals.purchases, "Card comparison over 90 days")
                 }.buttonStyle(PulseAction())
-                PulseNote("Replays purchases with your monthly limits and promotions. Refunds reverse the best eligible rate without restoring the limit. Fees and perks are excluded.")
+                PulseNote("Replays purchases with your cards’ limits and dates. Refunds reverse the best eligible rate without restoring the limit. Fees and perks are excluded.")
             } else {
                 Button("Compare card rewards") { show(.cards) }.buttonStyle(PulseAction())
             }

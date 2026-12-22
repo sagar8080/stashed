@@ -59,6 +59,8 @@ public struct CardPreference: Identifiable, Codable, Equatable, Sendable {
     /// The ledger account that records this card's purchases, if linked.
     public var accountID: String?
     public var terms: BonusTerms?
+    /// Several earning rules and shared limits. Nil on a card saved with one category. Read `earning`.
+    public internal(set) var program: CardProgram?
     public var annualFee: Decimal
     public var currency: String?
 

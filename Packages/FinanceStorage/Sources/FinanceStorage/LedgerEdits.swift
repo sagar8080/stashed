@@ -646,6 +646,13 @@ enum LedgerEdits {
                 try db.execute(sql: "UPDATE \(table) SET category = ?, updatedAt = ? WHERE id = ?", arguments: [new, now, row["id"]])
             }
         }
+        let programs = try WorkspaceTables.cardPrograms(db)
+        let followed = programs.mapValues { program in
+            var program = program
+            program.rename(old, to: new)
+            return program
+        }
+        if followed != programs { try WorkspaceTables.saveCardPrograms(followed, db: db) }
         let custom = try Row.fetchAll(db, sql: "SELECT name, position FROM customCategory")
         if let renamed = custom.first(where: { matches($0["name"]) }) {
             try db.execute(sql: "DELETE FROM customCategory WHERE name = ?", arguments: [renamed["name"] as String])

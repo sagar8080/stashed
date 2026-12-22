@@ -213,8 +213,12 @@ extension AppState {
                 for index in preferences.budgets.indices where SpendingCategory.key(preferences.budgets[index].category) == SpendingCategory.key(old) {
                     preferences.budgets[index].category = new
                 }
-                for index in preferences.cards.indices where SpendingCategory.key(preferences.cards[index].category) == SpendingCategory.key(old) {
-                    preferences.cards[index].category = new
+                for index in preferences.cards.indices {
+                    if SpendingCategory.key(preferences.cards[index].category) == SpendingCategory.key(old) { preferences.cards[index].category = new }
+                    if var program = preferences.cards[index].program {
+                        program.rename(old, to: new)
+                        preferences.cards[index].setProgram(program)
+                    }
                 }
             }
         }

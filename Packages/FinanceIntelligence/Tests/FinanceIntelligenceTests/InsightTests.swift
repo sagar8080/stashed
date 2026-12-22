@@ -146,10 +146,10 @@ import FinanceIntelligence
     let rows = dates.enumerated().map { LedgerTransaction(id:String($0.offset),accountID:"a",date:$0.element,merchant:"Food",amount:-75,category:"Dining") }
     let rewards = card.recordedRewards(on: rows.reversed(), accountID:"a", fractionDigits:2,calendar:calendar)
     #expect(rewards.map(\.reward) == [0.75,3.75,1.75,3.75,0.75])
-    let used = card.bonusSpend(rows,accountID:"a",asOf:day(1,7),calendar:calendar)
-    #expect(used == 75)
+    let used = card.capUsage(rows.filter { $0.date <= day(1,7) },accountID:"a",calendar:calendar)
+    #expect(used.spent(on:card.caps[0],card:"a",at:day(1,8),calendar:calendar) == 75)
     let flat = RewardCard(id:"b",name:"B",baseRate:0.03)
-    let ranked = PurchaseOptimizer.rankedCards(amount:75,category:"Dining",cards:[card,flat],date:day(1,8),used:["a":used],calendar:calendar)
+    let ranked = PurchaseOptimizer.rankedCards(amount:75,category:"Dining",cards:[card,flat],date:day(1,8),usage:used,calendar:calendar)
     #expect(ranked.first?.id == "b")
     let comparison = PurchaseOptimizer.comparison(rows:rows,linked:["a":card],cards:[card,flat],from:day(1,8),through:day(1,31),calendar:calendar,digits:2)
     #expect(comparison.0 == Decimal(string:"0.50"))
@@ -171,4 +171,118 @@ import FinanceIntelligence
     let moved = card(["Food": 0.03], placements: ["pets": "Food", "dining": "Entertainment"])
     #expect(moved.rate(for: "Pets") == 0.03)
     #expect(moved.rate(for: "Dining") == 0.01)
+}
+
+// MARK: Several rules, shared limits and merchants. Every figure below is worked out by hand.
+
+private let rewardCalendar = Calendar(identifier: .gregorian)
+private func rewardDay(_ month: Int, _ day: Int) -> Date { rewardDay(2027, month, day) }
+private func rewardDay(_ year: Int, _ month: Int, _ day: Int) -> Date {
+    rewardCalendar.date(from: DateComponents(year: year, month: month, day: day))!
+}
+private func charge(_ id: String, _ date: Date, _ amount: Decimal, _ category: String, _ merchant: String = "Test shop", on account: String = "a") -> LedgerTransaction {
+    LedgerTransaction(id: id, accountID: account, date: date, merchant: merchant, amount: -amount, category: category)
+}
+
+@Test func twoRatesShareOneQuarterlyLimit() {
+    let cap = EarningCap(amount: 2500, period: .quarter)
+    let card = RewardCard(id: "two", name: "Two rates", baseRate: 0.01, rules: [
+        EarningRule(categories: ["Dining"], rate: 0.03, capID: cap.id), EarningRule(categories: ["Groceries"], rate: 0.02, capID: cap.id)], caps: [cap])
+    let rows = [charge("1", rewardDay(1, 10), 1500, "Dining"), charge("2", rewardDay(2, 10), 800, "Groceries"),
+                charge("3", rewardDay(3, 10), 500, "Dining"), charge("4", rewardDay(3, 20), 100, "Groceries"),
+                charge("5", rewardDay(4, 1), 100, "Dining")]
+    let rewards = card.recordedRewards(on: rows, accountID: "a", fractionDigits: 2, calendar: rewardCalendar)
+    // 1500 at 3%; 800 at 2%; the last 200 at 3% and 300 at 1%; 100 at 1%; a new quarter at 3%.
+    #expect(rewards.map(\.reward) == [45, 16, 9, 1, 3])
+    let usage = card.capUsage(Array(rows.prefix(2)), accountID: "a", calendar: rewardCalendar)
+    #expect(usage.spent(on: cap, card: "two", at: rewardDay(3, 1), calendar: rewardCalendar) == 2300)
+    #expect(card.historyStart(for: rewardDay(3, 10), calendar: rewardCalendar) == rewardDay(1, 1))
+}
+
+@Test func rotatingCategoriesNeedActivationAndLeaveOutNamedMerchants() {
+    func card(activated: Bool) -> RewardCard {
+        let cap = EarningCap(amount: 1500, period: .quarter)
+        return RewardCard(id: "rotating", name: "Rotating", baseRate: 0.01, rules: [
+            EarningRule(categories: ["Groceries"], rate: 0.05, from: rewardDay(1, 1), through: rewardDay(3, 31), needsActivation: true,
+                        isActivated: activated, excluded: ["Walmart", "Target"], capID: cap.id),
+            EarningRule(categories: ["Dining"], rate: 0.03)], caps: [cap])
+    }
+    let rows = [charge("1", rewardDay(1, 5), 200, "Groceries", "HARBOR FOODS #0423 AUSTIN TX"),
+                charge("2", rewardDay(1, 6), 200, "Groceries", "WAL-MART #1234 AUSTIN TX"),
+                charge("3", rewardDay(1, 7), 100, "Groceries", "TARGET T-1234 AUSTIN TX"),
+                charge("4", rewardDay(2, 1), 1400, "Groceries", "Harbor Foods"),
+                charge("5", rewardDay(2, 2), 100, "Dining"), charge("6", rewardDay(4, 1), 100, "Groceries", "Harbor Foods")]
+    func rewards(_ activated: Bool) -> [Decimal] {
+        card(activated: activated).recordedRewards(on: rows, accountID: "a", fractionDigits: 2, calendar: rewardCalendar).map(\.reward)
+    }
+    // 200 at 5%; Walmart and Target at 1%; 1300 at 5% and 100 at 1%; dining at 3%; April back to 1%.
+    #expect(rewards(true) == [10, 2, 1, 66, 3, 1])
+    #expect(rewards(false) == [2, 2, 1, 14, 3, 1])
+}
+
+@Test func includedMerchantsEarnWhateverTheirCategory() {
+    let card = RewardCard(id: "club", name: "Club", baseRate: 0.01, rules: [EarningRule(categories: ["Groceries"], rate: 0.02, included: ["Costco"])])
+    func reward(_ category: String, _ merchant: String) -> Decimal {
+        card.earn(on: 100, category: category, merchant: merchant, date: rewardDay(1, 5), fractionDigits: 2, calendar: rewardCalendar).reward
+    }
+    #expect(reward("Superstores", "COSTCO WHSE #0123 AUSTIN TX") == 2)
+    #expect(reward("Superstores", "Harbor Foods") == 1 && reward("Groceries", "Harbor Foods") == 2)
+}
+
+@Test func aFeeIsJudgedByWhatTheNextBestCardWouldHaveEarned() {
+    let premium = RewardCard(id: "premium", name: "Premium", baseRate: 0.03, rules: [], annualFee: 95)
+    let plain = RewardCard(id: "plain", name: "Plain", baseRate: 0.02, rules: [])
+    let rows = [charge("1", rewardDay(1, 5), 6000, "Shopping"), charge("2", rewardDay(2, 5), 1000, "Shopping", on: "b")]
+    let value = PurchaseOptimizer.value(of: premium, rows: rows, linked: ["a": premium, "b": plain], cards: [premium, plain],
+                                        from: rewardDay(1, 1), through: rewardDay(12, 31), calendar: rewardCalendar, digits: 2)
+    // 180 in all, but 120 of it would have come from the free card.
+    #expect(value.earned == 180 && value.otherwise == 120 && value.beyond == 60)
+    #expect(value.purchases.map(\.id) == ["1"])
+    let alone = PurchaseOptimizer.value(of: premium, rows: rows, linked: ["a": premium], cards: [premium],
+                                        from: rewardDay(1, 1), through: rewardDay(12, 31), calendar: rewardCalendar, digits: 2)
+    #expect(alone.beyond == 180)
+}
+
+@Test func theNextBestCardsOwnSpendingUsesUpItsLimit() {
+    let cap = EarningCap(amount: 1000, period: .year)
+    let held = RewardCard(id: "held", name: "Held", baseRate: 0.02, rules: [])
+    let other = RewardCard(id: "other", name: "Other", baseRate: 0.01, rules: [EarningRule(categories: ["Dining"], rate: 0.05, capID: cap.id)], caps: [cap])
+    let rows = [charge("1", rewardDay(1, 5), 900, "Dining", on: "b"), charge("2", rewardDay(6, 5), 500, "Dining")]
+    let value = PurchaseOptimizer.value(of: held, rows: rows, linked: ["a": held, "b": other], cards: [held, other],
+                                        from: rewardDay(6, 1), through: rewardDay(6, 30), calendar: rewardCalendar, digits: 2)
+    // Only 100 of the limit is left: 5 + 4.
+    #expect(value.earned == 10 && value.otherwise == 9)
+}
+
+@Test func cashbackPaymentsAreMatchedToTheOnlyCardThatCouldHavePaidThem() {
+    func account(_ id: String, _ kind: AccountKind, _ bank: String) -> FinancialAccount {
+        FinancialAccount(id: id, name: id, institution: bank, kind: kind, currency: "USD", balance: 0, asOf: rewardDay(1, 1))
+    }
+    func credit(_ id: String, _ account: String, _ merchant: String) -> LedgerTransaction {
+        LedgerTransaction(id: id, accountID: account, date: rewardDay(2, 1), merchant: merchant, amount: 25, category: "Uncategorized")
+    }
+    let card = RewardCard(id: "card", name: "Card", baseRate: 0.01, rules: [])
+    let rows = [credit("1", "a", "CASH BACK REDEMPTION"), credit("2", "checking", "HARBOR BANK CASHREWARDS DEPOSIT"),
+                credit("3", "elsewhere", "Cash rewards deposit"), credit("4", "a", "REFUND NORTH BOOKS"), credit("5", "checking", "Harbor Payroll")]
+    let accounts = [account("a", .credit, "Harbor Bank"), account("checking", .checking, "harbor bank"), account("elsewhere", .checking, "Elm Bank")]
+    let found = CashbackDeposits.find(in: rows, accounts: accounts, linked: ["a": card])
+    #expect(found.map(\.transaction.id) == ["1", "2", "3"])
+    #expect(found.map(\.card) == ["card", "card", nil])
+    // A second card at the bank, linked or not, makes the checking deposit ambiguous.
+    let two = CashbackDeposits.find(in: rows, accounts: accounts + [account("b", .credit, "Harbor Bank")], linked: ["a": card])
+    #expect(two.map(\.card) == ["card", nil, nil])
+    #expect(CashbackCheck(estimated: 60, payouts: found.prefix(2).map(\.transaction)).difference == -10)
+}
+
+@Test func catalogTermsAreCompleteDatedAndSourced() throws {
+    #expect(Set(CardCatalog.all.map(\.id)).count == CardCatalog.all.count)
+    for template in CardCatalog.all {
+        #expect(template.source.scheme == "https" && template.checkedOn(rewardCalendar) >= rewardDay(2026, 12, 21))
+        let program = template.program(calendar: rewardCalendar)
+        #expect(program.rules.allSatisfy { (0...100).contains($0.rate) && (!$0.categories.isEmpty || !$0.included.isEmpty) })
+        #expect(program.rules.allSatisfy { rule in rule.capID == nil || program.caps.contains { $0.id == rule.capID } })
+        #expect(program.rules.flatMap(\.categories).allSatisfy { CategoryCatalog.builtInGroup(of: $0) != nil })
+    }
+    #expect(!CardTemplate.isStale(rewardDay(2026, 12, 21), asOf: rewardDay(3, 1), calendar: rewardCalendar))
+    #expect(CardTemplate.isStale(rewardDay(2026, 12, 21), asOf: rewardDay(3, 22), calendar: rewardCalendar))
 }
