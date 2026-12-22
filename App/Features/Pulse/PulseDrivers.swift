@@ -62,9 +62,10 @@ extension PulseContent {
                         .cornerRadius(4).annotation(position: .top) {
                             Text(signedMoney(item.delta,cur)).font(PS.small).lineLimit(1).minimumScaleFactor(0.5)
                         }
+                        .accessibilityLabel(item.name).accessibilityValue(signedMoney(item.delta, cur, cents: true))
                     if item.id < data.count-1 {
                         RuleMark(xStart: .value("Start",Double(item.id)+0.3),xEnd: .value("End",Double(item.id)+0.7),y: .value("Running",amountValue(item.end)))
-                            .lineStyle(StrokeStyle(lineWidth: 1,dash: [3,3])).foregroundStyle(PS.secondary)
+                            .lineStyle(StrokeStyle(lineWidth: 1,dash: [3,3])).foregroundStyle(PS.secondary).accessibilityHidden(true)
                     }
                 }.chartXScale(domain: -0.5...(Double(data.count)-0.5))
                     .chartXAxis { AxisMarks(values: data.indices.map(Double.init)) { tick in
@@ -166,6 +167,7 @@ extension PulseContent {
                             Text(item.name).lineLimit(1).font(PS.small)
                         }
                     }
+                    .accessibilityLabel(item.name).accessibilityValue(AppState.count(count, "purchase") + ", average " + value(item.average))
             }.chartXScale(range: .plotDimension(padding: 42)).chartYScale(domain: 0...max(1,amountValue(items.map(\.average).max() ?? 0)*1.25))
             .chartOverlay { proxy in
                 GeometryReader { geo in

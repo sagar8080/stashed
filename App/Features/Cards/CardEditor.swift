@@ -213,7 +213,7 @@ struct CardEditor: View {
         Form {
             if let template { summary(template) }
             Section {
-                if template == nil { TextField("Card name", text: $draft.name).accessibilityIdentifier("card-name") }
+                if template == nil { TextField("Card name", text: $draft.name).accessibilityLabel("Card name").accessibilityIdentifier("card-name") }
                 Picker("Account", selection: $draft.accountID) {
                     Text("Not linked").tag("")
                     ForEach(state.snapshot.accounts.filter { $0.kind == .credit && $0.currency.caseInsensitiveCompare(state.currency) == .orderedSame }) {
@@ -227,12 +227,12 @@ struct CardEditor: View {
                     }.accessibilityIdentifier("card-choice")
                 }
                 if draft.earnsPoints {
-                    TextField("What a point is worth to you (¢)", text: $draft.pointValue).accessibilityIdentifier("card-point-value")
+                    TextField("What a point is worth to you (¢)", text: $draft.pointValue).accessibilityLabel("What a point is worth to you (¢)").accessibilityIdentifier("card-point-value")
                     if let basis = template?.points?.basis { Caption(basis) }
                 }
-                TextField("Annual fee (\(state.currency))", text: $draft.fee).accessibilityIdentifier("card-fee")
+                TextField("Annual fee (\(state.currency))", text: $draft.fee).accessibilityLabel("Annual fee (\(state.currency))").accessibilityIdentifier("card-fee")
                 if (parsedMoney(draft.fee, currency: state.currency) ?? 0) > 0 {
-                    TextField("Credits you use in a year (\(state.currency), optional)", text: $draft.credits).accessibilityIdentifier("card-credits")
+                    TextField("Credits you use in a year (\(state.currency), optional)", text: $draft.credits).accessibilityLabel("Credits you use in a year (\(state.currency), optional)").accessibilityIdentifier("card-credits")
                         .help("Used until the credits you mark come to more, or cover a full year.")
                     Toggle("Remind me before the fee is due", isOn: $draft.hasFeeDate)
                     if draft.hasFeeDate { DatePicker("Fee date", selection: $draft.feeDue, displayedComponents: .date) }
@@ -275,12 +275,12 @@ struct CardEditor: View {
 
     @ViewBuilder private var terms: some View {
         Section {
-            if template != nil { TextField("Card name", text: $draft.name).accessibilityIdentifier("card-name") }
+            if template != nil { TextField("Card name", text: $draft.name).accessibilityLabel("Card name").accessibilityIdentifier("card-name") }
             Picker("Pays in", selection: $draft.earnsPoints) {
                 Text("Cash back").tag(false)
                 Text("Points or miles").tag(true)
             }.accessibilityIdentifier("card-kind")
-            TextField(draft.earnsPoints ? "Points on every purchase, for each \(state.currency)" : "Cashback on every purchase (%)", text: $draft.baseRate)
+            TextField(draft.earnsPoints ? "Points on every purchase, for each \(state.currency)" : "Cashback on every purchase (%)", text: $draft.baseRate).accessibilityLabel(draft.earnsPoints ? "Points on every purchase, for each \(state.currency)" : "Cashback on every purchase (%)")
                 .accessibilityIdentifier("card-base")
         }
         ForEach($draft.rules) { $rule in bonus($rule) }
@@ -290,7 +290,7 @@ struct CardEditor: View {
         ForEach($draft.limits) { $limit in
             if let index = draft.usedLimits.firstIndex(where: { $0.id == limit.id }) {
                 Section {
-                    TextField("Spending limit (\(state.currency))", text: $limit.amount).accessibilityIdentifier("card-cap")
+                    TextField("Spending limit (\(state.currency))", text: $limit.amount).accessibilityLabel("Spending limit (\(state.currency))").accessibilityIdentifier("card-cap")
                     Picker("Resets every", selection: $limit.period) {
                         Text("Month").tag(EarningCap.Period.month)
                         Text("Quarter").tag(EarningCap.Period.quarter)
@@ -310,7 +310,7 @@ struct CardEditor: View {
         let item = rule.wrappedValue
         return Section {
             HStack {
-                TextField(draft.earnsPoints ? "Points for each \(state.currency)" : "Cashback (%)", text: rule.rate).accessibilityIdentifier("card-bonus-rate")
+                TextField(draft.earnsPoints ? "Points for each \(state.currency)" : "Cashback (%)", text: rule.rate).accessibilityLabel(draft.earnsPoints ? "Points for each \(state.currency)" : "Cashback (%)").accessibilityIdentifier("card-bonus-rate")
                 Button { draft.rules.removeAll { $0.id == item.id } } label: { Image(systemName: "minus.circle") }
                     .buttonStyle(.borderless).accessibilityLabel("Remove this bonus")
             }
@@ -323,8 +323,8 @@ struct CardEditor: View {
                     }
                 }.fixedSize().accessibilityIdentifier("card-bonus-categories")
             }
-            TextField("Also at these merchants (optional, separate with commas)", text: rule.included)
-            TextField("Not at these merchants (optional)", text: rule.excluded)
+            TextField("Also at these merchants (optional, separate with commas)", text: rule.included).accessibilityLabel("Also at these merchants (optional, separate with commas)")
+            TextField("Not at these merchants (optional)", text: rule.excluded).accessibilityLabel("Not at these merchants (optional)")
             Picker("Spending limit", selection: Binding(get: { item.limit }, set: { set($0, on: rule) })) {
                 Text("None").tag(UUID?.none)
                 ForEach(Array(draft.usedLimits.enumerated()), id: \.element.id) { index, limit in

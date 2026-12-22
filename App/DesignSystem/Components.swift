@@ -146,7 +146,7 @@ struct ChangeLabel: View {
             }
         }
         .help(oneLine ? change.period ?? "" : "")
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: .ignore).accessibilityAddTraits(.isStaticText)
         .accessibilityLabel(spoken)
     }
 
@@ -492,7 +492,7 @@ struct AmountStepper: View {
             nudge("minus", -step)
             HStack(spacing: Space.half) {
                 Text(money(0, currency).replacingOccurrences(of: "0", with: "")).foregroundStyle(PS.secondary).accessibilityHidden(true)
-                TextField(label, text: $text)
+                TextField(label, text: $text).accessibilityLabel(label)
                     .textFieldStyle(.plain).labelsHidden().fixedSize().focused($typing).onSubmit(commit)
                     .accessibilityLabel(label + ", " + currency).accessibilityIdentifier(identifier)
             }

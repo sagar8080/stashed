@@ -151,6 +151,12 @@ extension PulseContent {
                         + [.init(name: "Spending", value: value(p.flow.netSpending), color: PS.accent)])
                 })
                 .chartXAxis { AxisMarks { _ in AxisValueLabel().foregroundStyle(Color.textSecondary) } }.frame(height:130)
+                // Side-by-side bars are read as one rounded total, so each month is read out here instead.
+                .accessibilityRepresentation {
+                    VStack { ForEach(Array(report.calendarPeriods.suffix(6).filter(\.observed))) { p in
+                        Text(p.label + (p.incomeRecorded ? ", income " + value(p.flow.netIncome) : "") + ", spending " + value(p.flow.netSpending))
+                    } }
+                }
             HStack { PulseLegend("Income",PS.sea); PulseLegend("Spending",PS.accent) }
         }.pulseCard()
     }

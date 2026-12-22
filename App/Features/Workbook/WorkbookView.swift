@@ -308,7 +308,7 @@ private struct WorkbookContent: View {
                 item.entries.contains { privacy.display($0.question).localizedStandardContains(search) }
         }
         return VStack(alignment: .leading, spacing: Space.x3) {
-            TextField("Search conversations", text: $search).textFieldStyle(.roundedBorder)
+            TextField("Search conversations", text: $search).accessibilityLabel("Search conversations").textFieldStyle(.roundedBorder)
             if pages.isEmpty { Caption(search.isEmpty ? "No saved conversations" : "No matching conversations") }
             ScrollView {
                 LazyVStack(spacing: Space.x1) {
@@ -472,7 +472,7 @@ private struct WorkbookContent: View {
     private var field: some View {
         HStack(alignment: .bottom, spacing: Space.x2) {
             Image(systemName:Destination.workbook.symbol).font(PS.heading).foregroundStyle(PS.accent).padding(.bottom,Space.x1)
-            TextField("Question", text: $text, prompt: Text(placeholder), axis: .vertical)
+            TextField("Question", text: $text, prompt: Text(placeholder), axis: .vertical).accessibilityLabel("Question")
                 .textFieldStyle(.plain).font(PS.text).lineLimit(1...5)
                 .focused($focused).onSubmit { ask() }
                 .padding(.vertical, Space.x1)
@@ -707,7 +707,7 @@ private struct RenamePageSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.x4) {
             Text("Rename Page").font(.role(.heading))
-            TextField("Name", text: $title)
+            TextField("Name", text: $title).accessibilityLabel("Name")
                 .textFieldStyle(.roundedBorder).focused($focused)
                 .onSubmit(save)
                 .accessibilityIdentifier("workbook-page-name")

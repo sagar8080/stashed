@@ -119,7 +119,7 @@ private struct BulkTags: View {
                     }
                 }
             }
-            TextField("New tag", text: $name).onSubmit(add).accessibilityIdentifier("ledger-bulk-new-tag")
+            TextField("New tag", text: $name).accessibilityLabel("New tag").onSubmit(add).accessibilityIdentifier("ledger-bulk-new-tag")
             if refused { Caption("That names a private merchant.") }
         }.frame(width: 340).onChange(of: name) { refused = false }
     }
@@ -144,7 +144,7 @@ private struct BulkNote: View {
         let plan = state.plan(.note(text), for: rows)
         let clearing = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         VStack(alignment: .leading, spacing: Space.x3) {
-            TextField("One note for all of them", text: $text, axis: .vertical).lineLimit(2...5).focused($focused).accessibilityIdentifier("ledger-bulk-note-field")
+            TextField("One note for all of them", text: $text, axis: .vertical).accessibilityLabel("One note for all of them").lineLimit(2...5).focused($focused).accessibilityIdentifier("ledger-bulk-note-field")
             Caption(clearing && plan.isEmpty ? "None of these has a note." : BulkBar.effect(plan) +
                     (plan.replaced > 0 && !clearing ? " It replaces \(AppState.count(plan.replaced, "note"))." : ""))
                 .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("ledger-bulk-effect")

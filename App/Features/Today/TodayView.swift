@@ -277,6 +277,8 @@ struct TodayView: View {
                     .gaugeStyle(.accessoryCircularCapacity)
                     .tint(Color.gain)
                     .help("Available after planned payments and reserves")
+                    .accessibilityElement(children: .ignore).accessibilityAddTraits(.isImage)
+                    .accessibilityLabel("Share of balance available").accessibilityValue(share.formatted(.percent.precision(.fractionLength(0))))
                 }
             }
             VStack(alignment: .leading, spacing: Space.x1) {
@@ -400,7 +402,7 @@ struct TodayView: View {
             Text("Cushion").font(.role(.bodyStrong))
             Text("Safe to spend stops short of this amount.")
                 .font(.role(.body)).foregroundStyle(.textSecondary).fixedSize(horizontal: false, vertical: true)
-            TextField("Amount (\(currency))", text: $cushionText).textFieldStyle(.roundedBorder).accessibilityIdentifier("today-cushion-amount")
+            TextField("Amount (\(currency))", text: $cushionText).accessibilityLabel("Amount (\(currency))").textFieldStyle(.roundedBorder).accessibilityIdentifier("today-cushion-amount")
                 .onSubmit(saveCushion)
             HStack {
                 Button("No cushion") { applyCushion(0) }
@@ -426,7 +428,7 @@ struct TodayView: View {
             Text("Try a purchase").font(.role(.bodyStrong))
             Text("A preview. Your records don’t change.")
                 .font(.role(.body)).foregroundStyle(.textSecondary).fixedSize(horizontal: false, vertical: true)
-            TextField("Amount (\(currency))", text: $trialText).textFieldStyle(.roundedBorder).accessibilityIdentifier("today-try-amount")
+            TextField("Amount (\(currency))", text: $trialText).accessibilityLabel("Amount (\(currency))").textFieldStyle(.roundedBorder).accessibilityIdentifier("today-try-amount")
                 .onSubmit(saveTrial)
             if let report, let trial, let tried = report.forecast, let base = report.base, let low = tried.lowestDay,
                let change = tried.lowestChange(from: base) {

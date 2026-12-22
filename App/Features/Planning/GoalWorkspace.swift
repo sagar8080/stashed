@@ -189,7 +189,7 @@ private struct GoalProjectionChart: View {
             .chartOverlay { proxy in if !reached { knob(proxy, finish: shown, span: span) } }
             .motion(.value, value: goal)
             .frame(height: 220)
-            .accessibilityElement(children: .ignore)
+            .accessibilityElement(children: .ignore).accessibilityAddTraits(.isImage)
             .accessibilityLabel("Projected finish").accessibilityValue(finish.map { name($0, long: true) } ?? "No finish date")
             .accessibilityAdjustableAction { direction in
                 let next = (plan.months ?? 12) + (direction == .increment ? 1 : -1)
@@ -277,7 +277,7 @@ private struct ContributionForm: View {
         VStack(alignment: .leading, spacing: Space.x4) {
             Text("Record contribution").font(PlanningType.title).foregroundStyle(Color.text)
             Text(goal.name).font(.role(.bodyStrong))
-            TextField("Amount (\(goal.currency))", text: $value).accessibilityIdentifier("goal-contribution-value")
+            TextField("Amount (\(goal.currency))", text: $value).accessibilityLabel("Amount (\(goal.currency))").accessibilityIdentifier("goal-contribution-value")
             Text("Adds to the amount saved in this goal.").font(.role(.caption)).foregroundStyle(Color.textSecondary)
             HStack {
                 Spacer()

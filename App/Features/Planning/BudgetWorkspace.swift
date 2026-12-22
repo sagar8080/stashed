@@ -458,7 +458,7 @@ private struct MoveLimits: View {
                 choice("To", $target, changes)
                 GridRow {
                     Text("Amount")
-                    TextField("Amount (\(state.currency))", text: $text).focused($focused).textFieldStyle(.roundedBorder)
+                    TextField("Amount (\(state.currency))", text: $text).accessibilityLabel("Amount (\(state.currency))").focused($focused).textFieldStyle(.roundedBorder)
                         .accessibilityIdentifier("budget-move-amount")
                 }
             }

@@ -257,6 +257,8 @@ Implemented in `App/DesignSystem/Money.swift`. Always format through `money`, `s
 - **The pointer reads the chart** (`.chartReadout(_:)`): the nearest month or day, its exact figures and a dot on each line. Reading never changes a selection; that takes a click.
 - **The title or caption states the message** ("For every $100 earned, about $41 remained"), and every chart has a key in words.
 - Charts are hidden from VoiceOver as images and expose each month or point as a labelled, focusable element instead.
+- A mark that speaks says the same exact amount as the readout, never the raw number. A drawing read as one element takes `.isImage`. A row that opens something stays a button: never put `.accessibilityElement(children: .ignore)` on a `Button`, which drops its role and its press.
+- A `TextField` title is only a placeholder outside a form, so it also gets `.accessibilityLabel`.
 
 ## Accuracy
 

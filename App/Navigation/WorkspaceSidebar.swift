@@ -189,7 +189,7 @@ struct ScreenDirectory: View {
         VStack(alignment: .leading, spacing: Space.x3) {
             HStack(spacing: Space.x2) {
                 Image(systemName: "magnifyingglass").foregroundStyle(PS.secondary)
-                TextField("Find a screen", text: $query).textFieldStyle(.plain).focused($searching)
+                TextField("Find a screen", text: $query).accessibilityLabel("Find a screen").textFieldStyle(.plain).focused($searching)
                     .onSubmit {
                         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
                         if !term.isEmpty, let first = results.first { open(first) }

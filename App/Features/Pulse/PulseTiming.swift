@@ -115,7 +115,7 @@ extension PulseContent {
                     let item = list[i]
                     PointMark(x:.value("Day",dayOf(item)),y:.value("Amount",amountValue(-item.amount)))
                         .symbolSize(110).foregroundStyle(tone(item.category))
-                        .accessibilityLabel(MerchantName.display(item.merchant))
+                        .accessibilityLabel(MerchantName.display(item.merchant)).accessibilityValue(signedMoney(item.amount, cur, cents: true))
                 }
             }.chartXScale(domain: 0.5...(Double(period.days)+0.5))
             .chartXSelection(value:Binding<Int?>(get:{ session.day },set:{ if let d = $0 { session.day = min(period.days,max(1,d)) } }))
@@ -150,9 +150,11 @@ extension PulseContent {
                 Chart(points.indices,id:\.self) { i in
                     let day = points[i], test = dailyCost*Decimal(i)
                     AreaMark(x:.value("Date",day.date),yStart:.value("Lower",amountValue(day.balance.lowerBound-test)),yEnd:.value("Upper",amountValue(day.balance.upperBound-test)))
-                        .interpolationMethod(.stepEnd).foregroundStyle(PS.sea.opacity(0.21))
+                        .interpolationMethod(.stepEnd).foregroundStyle(PS.sea.opacity(0.21)).accessibilityHidden(true)
                     LineMark(x:.value("Date",day.date),y:.value("Lower",amountValue(day.balance.lowerBound-test)))
                         .interpolationMethod(.stepEnd).foregroundStyle(PS.sea).lineStyle(StrokeStyle(lineWidth:3))
+                        .accessibilityLabel(day.date.formatted(.dateTime.month(.wide).day()) + ", estimated")
+                        .accessibilityValue(value(day.balance.lowerBound-test) + " to " + value(day.balance.upperBound-test))
                 }.chartYScale(domain:.automatic(includesZero:false)).chartPlotStyle { $0.wipesIn() }
                     .chartReadout(points.indices.map { i in
                         let test = dailyCost*Decimal(i)

@@ -35,7 +35,7 @@ struct AccountMatchesView: View {
                 }
             }
         }
-        .accessibilityIdentifier("account-matches")
+        .accessibilityIdentifier("account-matches").accessibilityHidden(matches.isEmpty)
         .sheet(item: $merge) { request in MergeAccountSheet(state: state, request: request) { merge = nil } }
     }
 }

@@ -14,7 +14,7 @@ struct SaleCost: View {
                 state.updateRecords { $0.saleBasis[event.id] = nil }
             }.help("Remove the brokerage cost basis for this sale")
         } else {
-            TextField("Broker cost basis", text: $cost).frame(width: 145)
+            TextField("Broker cost basis", text: $cost).accessibilityLabel("Broker cost basis").frame(width: 145)
             let parsed = parsedMoney(cost, currency: event.currency)
             Button("Confirm") {
                 if let parsed, parsed >= 0 { state.updateRecords { $0.saleBasis[event.id] = parsed } }
@@ -42,6 +42,8 @@ struct PerformancePanel: View {
     func amount(_ n: Decimal) -> String { money(n, report.currency, cents: true) }
     func percent(_ n: Decimal?) -> String { n?.formatted(.percent.precision(.fractionLength(2))) ?? "—" }
 
+    private func day(_ date: Date) -> String { date.formatted(date: .abbreviated, time: .omitted) }
+
     /// Always holds zero, and stays a real range when every return is zero.
     private func scale(_ periods: [InvestmentPeriod]) -> ClosedRange<Double> {
         let rates = periods.flatMap { [$0.returnRate(calendar: .current), market?.returnRate(from: $0.start.date, to: $0.id, calendar: .current)] }
@@ -59,17 +61,19 @@ struct PerformancePanel: View {
                     if let rate = period.returnRate(calendar: .current) {
                         BarMark(x: .value("Date", period.id), y: .value("Return (%)", amountValue(rate * 100)))
                             .foregroundStyle(PS.accent.opacity(current.id == period.id ? 1 : 0.35)).cornerRadius(Radius.inner)
+                            .accessibilityLabel(day(period.id)).accessibilityValue("Estimated return " + percent(rate))
                         // A return of exactly zero has no bar to draw, so it gets a point on the line.
                         if rate == 0 {
                             PointMark(x: .value("Date", period.id), y: .value("Return (%)", 0.0))
-                                .foregroundStyle(PS.accent.opacity(current.id == period.id ? 1 : 0.35))
+                                .foregroundStyle(PS.accent.opacity(current.id == period.id ? 1 : 0.35)).accessibilityHidden(true)
                         }
                     }
                     if let rate = market?.returnRate(from: period.start.date, to: period.id, calendar: .current) {
                         PointMark(x: .value("Date", period.id), y: .value("Price change (%)", amountValue(rate * 100)))
                             .symbol(.diamond).foregroundStyle(PS.peach)
+                            .accessibilityLabel("Price change, " + day(period.id)).accessibilityValue(percent(rate))
                     }
-                    RuleMark(y: .value("Return (%)", 0.0)).foregroundStyle(PS.rule).lineStyle(StrokeStyle(lineWidth: Metrics.hairline))
+                    RuleMark(y: .value("Return (%)", 0.0)).foregroundStyle(PS.rule).lineStyle(StrokeStyle(lineWidth: Metrics.hairline)).accessibilityHidden(true)
                 }
                 .chartYAxis { AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { tick in
                     AxisGridLine().foregroundStyle(Color.rule)
@@ -78,7 +82,7 @@ struct PerformancePanel: View {
                 .chartYScale(domain: scale(periods)).chartPlotStyle { $0.risesIn(columns: periods.count) }.motion(.value, value: account.id).frame(height: 185).chartXSelection(value: $selection)
                 HStack {
                     Picker("Period ending", selection: Binding(get: { current.id }, set: { selection = $0 })) {
-                        ForEach(periods) { Text($0.id.formatted(date: .abbreviated, time: .omitted)).tag($0.id) }
+                        ForEach(periods) { Text(day($0.id)).tag($0.id) }
                     }.frame(maxWidth: 290)
                     Spacer()
                     Text("Estimated return  " + percent(current.returnRate(calendar: .current))).font(PS.strong)
@@ -126,7 +130,7 @@ struct PerformancePanel: View {
                     if report.currency == "USD" {
                         PulseNote("For US listings quoted in USD only. Fetch sends the ticker and your key to Alpha Vantage once. Stashed saves closing prices locally and discards the key.")
                         HStack {
-                            TextField("US ticker", text: $symbol)
+                            TextField("US ticker", text: $symbol).accessibilityLabel("US ticker")
                             SecureField("Alpha Vantage key", text: $key)
                             Button("Fetch daily closes") {
                                 let ticker = symbol.uppercased(), secret = key

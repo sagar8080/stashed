@@ -31,7 +31,7 @@ struct CardPicker: View {
         VStack(alignment: .leading, spacing: Space.x4) {
             HStack(spacing: Space.x2) {
                 Image(systemName: "magnifyingglass").foregroundStyle(Color.textSecondary).accessibilityHidden(true)
-                TextField("Search \(CardCatalog.all.count) cards", text: $search).textFieldStyle(.plain).font(.role(.body)).focused($typing)
+                TextField("Search \(CardCatalog.all.count) cards", text: $search).accessibilityLabel("Search \(CardCatalog.all.count) cards").textFieldStyle(.plain).font(.role(.body)).focused($typing)
                     .onSubmit { if let first = shown.first?.cards.first, !search.isEmpty { pick(first) } }
                     .accessibilityIdentifier("card-search")
                 if !search.isEmpty {

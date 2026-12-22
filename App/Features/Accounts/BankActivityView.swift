@@ -134,7 +134,7 @@ struct BankActivityView: View {
                     ForEach(accounts) { Text(state.label(for: $0)).tag($0.id) }
                 }
                 DatePicker("Posted", selection: $date, in: ...Date(), displayedComponents: .date)
-                TextField("Optional amount in " + item.currency, text: $amount).textFieldStyle(.roundedBorder)
+                TextField("Optional amount in " + item.currency, text: $amount).accessibilityLabel("Optional amount in " + item.currency).textFieldStyle(.roundedBorder)
                 Button("Check local records") { check(item.id) }
                     .disabled(!amount.isEmpty && (parsed ?? 0) <= 0)
                 if let evidence {

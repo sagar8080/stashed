@@ -463,7 +463,7 @@ private struct DailyStepChart: View {
         .focused($focused)
         .onKeyPress(.leftArrow) { increment(-1) }
         .onKeyPress(.rightArrow) { increment(1) }
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: .ignore).accessibilityAddTraits(.isImage)
         .accessibilityLabel("Daily closing balances")
         .accessibilityValue(accessibleValue)
         .accessibilityAdjustableAction { direction in

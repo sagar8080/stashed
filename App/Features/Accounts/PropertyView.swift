@@ -253,7 +253,7 @@ struct AddPropertySheet: View {
                     }.buttonStyle(.pressable).accessibilityAddTraits(kind == option ? .isSelected : []).accessibilityIdentifier("property-kind-" + option.symbol)
                 }
             }
-            TextField("Name", text: $name).textFieldStyle(.roundedBorder).accessibilityIdentifier("property-name")
+            TextField("Name", text: $name).accessibilityLabel("Name").textFieldStyle(.roundedBorder).accessibilityIdentifier("property-name")
             Grid(alignment: .leading, horizontalSpacing: Space.x5, verticalSpacing: Space.x4) {
                 GridRow {
                     Text("Count it from")

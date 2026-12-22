@@ -213,6 +213,10 @@ private struct MonthlyCharges: View {
             .map { ($0, (byMonth[$0] ?? []).reduce(0) { $0 - $1.amount }) }
     }
 
+    private func title(_ month: Date) -> String {
+        month.formatted(.dateTime.month(.wide).year()) + (month == months.last?.month ? " so far" : "")
+    }
+
     var body: some View {
         let months = months
         VStack(alignment: .leading, spacing: Space.x2) {
@@ -220,11 +224,12 @@ private struct MonthlyCharges: View {
             Chart(months, id: \.month) { item in
                 BarMark(x: .value("Month", item.month, unit: .month), y: .value("Charged", amountValue(item.amount)), width: .ratio(0.6))
                     .foregroundStyle(PS.bright.opacity(item.month == months.last?.month ? 0.55 : 0.9)).cornerRadius(Radius.inner)
+                    .accessibilityLabel(title(item.month)).accessibilityValue(money(item.amount, state.currency, cents: true))
             }
             .chartYAxis(.hidden)
             .chartXAxis { AxisMarks(values: .stride(by: .month, count: max(1, months.count / 6))) { AxisValueLabel(format: .dateTime.month(.abbreviated), centered: true).foregroundStyle(PS.bright.opacity(0.7)) } }
             .chartReadout(months.map { item in
-                ChartStop(x: item.month, title: item.month.formatted(.dateTime.month(.wide).year()) + (item.month == months.last?.month ? " so far" : ""),
+                ChartStop(x: item.month, title: title(item.month),
                           lines: [.init(name: "Charged", value: money(item.amount, state.currency, cents: true), color: PS.bright)])
             })
             .frame(height: 120).growsIn(from: .bottom)
@@ -242,11 +247,12 @@ private struct PriceHistory: View {
         let charges = Array(item.charges.suffix(24)), tint = Color.category(item.payment.category)
         Chart {
             ForEach(charges) { row in
-                LineMark(x: .value("Date", row.date), y: .value("Price", amountValue(-row.amount))).interpolationMethod(.stepEnd).foregroundStyle(tint)
+                LineMark(x: .value("Date", row.date), y: .value("Price", amountValue(-row.amount))).interpolationMethod(.stepEnd).foregroundStyle(tint).accessibilityHidden(true)
                 PointMark(x: .value("Date", row.date), y: .value("Price", amountValue(-row.amount))).symbolSize(26).foregroundStyle(tint)
+                    .accessibilityLabel(row.date.formatted(date: .abbreviated, time: .omitted)).accessibilityValue(money(-row.amount, currency, cents: true))
             }
             if let rise = item.rise, let first = charges.first, rise.on >= first.date {
-                RuleMark(x: .value("Rise", rise.on)).foregroundStyle(Color.loss.opacity(0.5)).lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                RuleMark(x: .value("Rise", rise.on)).foregroundStyle(Color.loss.opacity(0.5)).lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3])).accessibilityHidden(true)
             }
         }
         .chartYScale(domain: 0...(charges.map { amountValue(-$0.amount) }.max() ?? 1) * 1.2)

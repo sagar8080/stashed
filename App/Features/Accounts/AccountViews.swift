@@ -160,7 +160,7 @@ struct AccountsView: View {
             }.reportSurface()
         }.foregroundStyle(Color.text)
         .alert("Rename account", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { account in
-            TextField("Account name", text: $newName)
+            TextField("Account name", text: $newName).accessibilityLabel("Account name")
             Button("Save") { state.renameAccount(account.id, to: newName) }
                 .disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             if state.overlay.accountNames[account.id] != nil {

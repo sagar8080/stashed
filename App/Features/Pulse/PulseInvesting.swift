@@ -150,7 +150,7 @@ extension PulseContent {
             if full {
                 ForEach(points) { point in
                     AreaMark(x:.value("Year",point.id),yStart:.value("Lower",amountValue(point.values[0])),yEnd:.value("Upper",amountValue(point.values[3])))
-                        .foregroundStyle((small ? PS.bright : PS.accent).opacity(0.13))
+                        .foregroundStyle((small ? PS.bright : PS.accent).opacity(0.13)).accessibilityHidden(true)
                 }
             }
             ForEach(plotted,id:\.self) { index in
@@ -158,6 +158,7 @@ extension PulseContent {
                     LineMark(x:.value("Year",point.id),y:.value("Projected",amountValue(point.values[index])), series:.value("Rate",rates[index]))
                         .foregroundStyle(small && index==2 ? PS.bright : tones[index])
                         .lineStyle(StrokeStyle(lineWidth:index==2 ? 3 : 2,dash:index==1 ? [4,4] : []))
+                        .accessibilityLabel("Year \(point.id) at \(rates[index])%").accessibilityValue("About " + money(point.values[index], cur))
                 }
             }
             if !small, let cursor = session.cursor, cursor <= years {

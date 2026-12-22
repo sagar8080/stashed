@@ -18,12 +18,12 @@ struct PurchaseCalculator: View {
                     .help("Turn on the Stashed extension to send a checkout total here")
             }
             HStack(spacing: Space.x3) {
-                TextField("Amount in " + state.currency, text: $state.purchaseAmount).textFieldStyle(.roundedBorder).frame(width: 160)
+                TextField("Amount in " + state.currency, text: $state.purchaseAmount).accessibilityLabel("Amount in " + state.currency).textFieldStyle(.roundedBorder).frame(width: 160)
                     .accessibilityIdentifier("shop-amount")
                 Picker("Category", selection: $state.purchaseCategory) {
                     ForEach(planningCategories(state: state, selected: state.purchaseCategory), id: \.self) { Text($0).tag($0) }
                 }.fixedSize().accessibilityIdentifier("shop-category")
-                TextField("Merchant (optional)", text: $state.purchaseMerchant).textFieldStyle(.roundedBorder).frame(maxWidth: 220)
+                TextField("Merchant (optional)", text: $state.purchaseMerchant).accessibilityLabel("Merchant (optional)").textFieldStyle(.roundedBorder).frame(maxWidth: 220)
                     .accessibilityIdentifier("shop-merchant")
                 Spacer(minLength: 0)
             }

@@ -203,7 +203,7 @@ struct TransactionsView: View {
             HStack(spacing: Space.x2) {
                 HStack(spacing: Space.x2) {
                     Image(systemName: "magnifyingglass").foregroundStyle(Color.textSecondary)
-                    TextField("Search transactions", text: $query).help("Search by merchant, category, account, note or amount").textFieldStyle(.plain)
+                    TextField("Search transactions", text: $query).accessibilityLabel("Search transactions").help("Search by merchant, category, account, note or amount").textFieldStyle(.plain)
                         .focused($searchFocused).accessibilityIdentifier("ledger-search")
                     if !query.isEmpty {
                         Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
@@ -522,6 +522,7 @@ struct TransactionRows: View {
          .scrollContentBackground(.hidden)
          .background(PS.panel)
          .frame(height: min(overview ? 392 : 560, max(100, CGFloat(visible.count) * 34 + 38)))
+         .accessibilityLabel("Transactions")
      }
 
     private func mark(_ on: Bool) -> some View {
@@ -540,7 +541,7 @@ struct TransactionRows: View {
                 mark(Text("\(Image(systemName: "number"))\(names.count)"))
             }
             .help(names.joined(separator: ", "))
-            .accessibilityElement(children: .ignore)
+            .accessibilityElement(children: .ignore).accessibilityAddTraits(.isStaticText)
             .accessibilityLabel((names.count == 1 ? "Tag " : "Tags ") + names.joined(separator: ", "))
         }
     }

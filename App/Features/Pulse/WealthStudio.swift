@@ -104,10 +104,10 @@ private struct HoldingsPanel: View {
                     if adding || editing != nil {
                     PulseNote("Latest price in \(report.currency)", info: "Your account balance stays the same.")
                     HStack {
-                        TextField("Ticker or name", text: $symbol)
-                        TextField("Units", text: $quantity)
-                        TextField("Price per unit", text: $price)
-                        TextField("Total cost (optional)", text: $cost)
+                        TextField("Ticker or name", text: $symbol).accessibilityLabel("Ticker or name")
+                        TextField("Units", text: $quantity).accessibilityLabel("Units")
+                        TextField("Price per unit", text: $price).accessibilityLabel("Price per unit")
+                        TextField("Total cost (optional)", text: $cost).accessibilityLabel("Total cost (optional)")
                     }
                     HStack {
                         DatePicker("Price date", selection: $date, in: ...Date.now, displayedComponents: .date)
@@ -348,9 +348,9 @@ private struct DebtEditor: View {
         VStack(alignment: .leading, spacing: Space.x4) {
             PulseHeading(account.name)
             Form {
-                TextField("APR (%)", text: $apr)
-                TextField("Minimum payment", text: $minimum)
-                TextField("Limit (optional)", text: $limit)
+                TextField("APR (%)", text: $apr).accessibilityLabel("APR (%)")
+                TextField("Minimum payment", text: $minimum).accessibilityLabel("Minimum payment")
+                TextField("Limit (optional)", text: $limit).accessibilityLabel("Limit (optional)")
             }
             if invalid { PulseNote("Enter an APR from 0 to 100 and valid amounts in \(account.currency).") }
             HStack {

@@ -252,11 +252,11 @@ private struct StatementRowEditor: View {
             if isPrivate {
                 LabeledContent("Description", value: LedgerOverlay.privateLabel)
             } else {
-                TextField("Description", text: $merchant).accessibilityIdentifier("review-description")
+                TextField("Description", text: $merchant).accessibilityLabel("Description").accessibilityIdentifier("review-description")
             }
             DatePicker("Date", selection: $date, in: ...Date(), displayedComponents: .date)
             HStack {
-                TextField("Signed amount", text: $amount).accessibilityIdentifier("review-amount")
+                TextField("Signed amount", text: $amount).accessibilityLabel("Signed amount").accessibilityIdentifier("review-amount")
                 Button("Reverse sign") {
                     if let parsed = parsedMoney(amount, currency: currency) {
                         amount = NSDecimalNumber(decimal: -parsed).stringValue

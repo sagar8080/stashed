@@ -255,7 +255,7 @@ struct BudgetRingTile: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .ignore).accessibilityLabel(words)
+        .accessibilityElement(children: .ignore).accessibilityAddTraits(.isImage).accessibilityLabel(words)
     }
 
     /// "Groceries, $88 left. $612 of $700 spent. On track, 10 days left."
@@ -388,7 +388,7 @@ struct TrendTile: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.row).allowsHitTesting(action != nil)
-        .accessibilityElement(children: .ignore)
+        .accessibilityRemoveTraits(action == nil ? .isButton : [])
         .accessibilityLabel(trend.category + (trend.hasCurrentRecords ? ", " + money(trend.latest, currency) + " this month" : ", no records this month")
                             + (trend.hasUsual ? ", usually " + money(usual, currency) : ""))
     }
@@ -471,7 +471,7 @@ struct RankBars: View {
                     }.contentShape(Rectangle())
                 }
                 .buttonStyle(.row).allowsHitTesting(action != nil)
-                .accessibilityElement(children: .ignore)
+                .accessibilityRemoveTraits(action == nil ? .isButton : [])
                 .accessibilityLabel(item.name + ", " + money(item.amount, currency) + (item.detail.map { ", " + $0 } ?? ""))
             }
         }
@@ -508,7 +508,7 @@ struct WeekdayColumns: View {
                         .foregroundStyle(Color.textSecondary)
                 }
                 .frame(maxWidth: .infinity)
-                .accessibilityElement(children: .ignore)
+                .accessibilityElement(children: .ignore).accessibilityAddTraits(.isImage)
                 .accessibilityLabel((Calendar.current.weekdaySymbols.indices.contains(day.weekday - 1) ? Calendar.current.weekdaySymbols[day.weekday - 1] : "")
                                     + ", about " + money(day.average, currency))
             }
@@ -645,7 +645,7 @@ struct DivergingBars: View {
                     }.contentShape(Rectangle())
                 }
                 .buttonStyle(.row).allowsHitTesting(action != nil)
-                .accessibilityElement(children: .ignore)
+                .accessibilityRemoveTraits(action == nil ? .isButton : [])
                 .accessibilityLabel(item.name + ", " + money(abs(item.change), currency) + (item.change > 0 ? " more than usual" : " less than usual"))
             }
         }
@@ -717,7 +717,7 @@ struct WaterfallChart: View {
         .chartPlotStyle { $0.risesIn(columns: steps.count) }
         .motion(.value, value: steps.map(\.amount))
         .frame(height: height)
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: .ignore).accessibilityAddTraits(.isImage)
         .accessibilityLabel(steps.map { $0.name + " " + money($0.amount, currency) }.joined(separator: ", "))
     }
 }
@@ -882,7 +882,7 @@ struct DueTimeline: View {
             }
         }
         .frame(height: height)
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: .ignore).accessibilityAddTraits(.isImage)
         .accessibilityLabel(marks.map { $0.name + " " + signedMoney($0.amount, currency) + " on " + $0.date.formatted(.dateTime.month(.abbreviated).day()) }
             .joined(separator: ", "))
     }

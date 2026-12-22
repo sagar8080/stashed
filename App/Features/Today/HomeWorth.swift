@@ -36,7 +36,7 @@ struct HomeWorth: View {
                             AreaMark(x: .value("Month", shown[index].date), yStart: .value("Base", base), yEnd: .value("Balance", amountValue(amount)), series: .value("Run", runs[index]))
                                 .foregroundStyle(Color.accent.fade).accessibilityHidden(true)
                             LineMark(x: .value("Month", shown[index].date), y: .value("Balance", amountValue(amount)), series: .value("Run", runs[index]))
-                                .foregroundStyle(Color.accent).lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                                .foregroundStyle(Color.accent).lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round)).accessibilityHidden(true)
                             PointMark(x: .value("Month", shown[index].date), y: .value("Balance", amountValue(amount)))
                                 .symbol(shown[index].isEstimated ? .diamond : .circle).symbolSize(index == shown.count - 1 ? 60 : 20)
                                 .foregroundStyle(shown[index].isEstimated ? Color.dataNeutral : Color.accent)

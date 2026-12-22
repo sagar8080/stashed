@@ -75,7 +75,7 @@ struct RecoveryKeyField: View {
     @Binding var text: String
 
     var body: some View {
-        TextField("Recovery key", text: $text, prompt: Text("XXXX-XXXX-XXXX-…"))
+        TextField("Recovery key", text: $text, prompt: Text("XXXX-XXXX-XXXX-…")).accessibilityLabel("Recovery key")
             .font(.system(.body, design: .monospaced))
             .textFieldStyle(.roundedBorder)
             .autocorrectionDisabled()

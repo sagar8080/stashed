@@ -26,7 +26,7 @@ struct CategoryFinder: View {
         VStack(alignment: .leading, spacing: Space.x3) {
             HStack(spacing: Space.x2) {
                 Image(systemName: "magnifyingglass").foregroundStyle(Color.textSecondary).accessibilityHidden(true)
-                TextField("Type a category", text: $text).textFieldStyle(.plain).focused(focus)
+                TextField("Type a category", text: $text).accessibilityLabel("Type a category").textFieldStyle(.plain).focused(focus)
                     .onSubmit(submit)
                     .onKeyPress(.downArrow) { step(1) }.onKeyPress(.upArrow) { step(-1) }
                     .accessibilityIdentifier(identifier)

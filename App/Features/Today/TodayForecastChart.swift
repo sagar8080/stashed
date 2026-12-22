@@ -131,7 +131,7 @@ struct TodayForecastChart: View {
             .chartReadout(stops)
             .motion(.value, value: values)
             .frame(height: 210)
-            .accessibilityElement(children: .ignore)
+            .accessibilityElement(children: .ignore).accessibilityAddTraits(.isImage)
             .accessibilityLabel(summary)
             .accessibilityIdentifier("today-forecast")
 

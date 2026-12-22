@@ -53,7 +53,7 @@ struct PurchaseReview: View {
                         ForEach(years, id: \.self) { Text(String($0)).tag($0) }
                     }.frame(width: 140)
                     Toggle("Tagged only", isOn: $tagged)
-                    TextField("Find a merchant or category", text: $search)
+                    TextField("Find a merchant or category", text: $search).accessibilityLabel("Find a merchant or category")
                 }
                 HStack {
                     PulseFigure(value(flagged.reduce(0) { $0 - $1.amount }), PS.amount)
@@ -224,8 +224,8 @@ private struct ReceiptLines: View {
         VStack(alignment: .leading, spacing: Space.x2) {
             ForEach($lines) { $line in
                 HStack {
-                    TextField("Item", text: $line.label)
-                    TextField("Amount", text: $line.cost).frame(width: 105)
+                    TextField("Item", text: $line.label).accessibilityLabel("Item")
+                    TextField("Amount", text: $line.cost).accessibilityLabel("Amount").frame(width: 105)
                     Picker("Category", selection: $line.category) {
                         ForEach(planningCategories(state: state, selected: line.category), id: \.self) { category in
                             Text(category).tag(category)

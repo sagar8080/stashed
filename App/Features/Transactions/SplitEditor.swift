@@ -117,7 +117,7 @@ struct SplitEditor: View {
                     .frame(width: 110, alignment: .trailing).help("What is left").accessibilityLabel("Part \(number), what is left")
                     .accessibilityValue(money(part.amount, currency, cents: true)).accessibilityIdentifier("split-rest")
             } else {
-                TextField("Amount", text: Binding(get: { part.text }, set: { type($0, in: part.id) }))
+                TextField("Amount", text: Binding(get: { part.text }, set: { type($0, in: part.id) })).accessibilityLabel("Amount")
                     .multilineTextAlignment(.trailing).font(.role(.amount)).frame(width: 110)
                     .accessibilityLabel("Amount of part \(number)").accessibilityIdentifier("split-amount-\(number)")
             }

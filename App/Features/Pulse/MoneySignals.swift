@@ -182,8 +182,10 @@ extension PulseContent {
                     if let spending = month.spending, let saved = month.netCashFlow {
                         BarMark(x: .value("Month", month.date, unit: .month), y: .value("Spent", amountValue(spending)))
                             .foregroundStyle(PS.accent.opacity(0.5))
+                            .accessibilityLabel("Spent, " + month.date.formatted(.dateTime.month(.wide).year())).accessibilityValue(money(spending, cur, cents: true))
                         PointMark(x: .value("Month", month.date, unit: .month), y: .value("Saved", amountValue(saved)))
                             .foregroundStyle(saved < 0 ? PS.loss : PS.gain)
+                            .accessibilityLabel("Left, " + month.date.formatted(.dateTime.month(.wide).year())).accessibilityValue(money(saved, cur, cents: true))
                     }
                 }.chartPlotStyle { $0.risesIn(columns: months.count) }
                     .chartReadout(months.compactMap { month -> ChartStop<Date>? in

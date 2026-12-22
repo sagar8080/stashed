@@ -74,7 +74,7 @@ struct TransactionInspector: View {
             }
             if renaming {
                 HStack {
-                    TextField("Merchant name", text: $name).onSubmit { rename(entry) }.accessibilityIdentifier("transaction-name")
+                    TextField("Merchant name", text: $name).accessibilityLabel("Merchant name").onSubmit { rename(entry) }.accessibilityIdentifier("transaction-name")
                     Button("Save") { rename(entry) }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     Button("Cancel") { renaming = false; name = entry.displayName }
                 }
@@ -161,7 +161,7 @@ struct TransactionInspector: View {
         }
         if let offer, !masked { ruleOffer(offer) }
         HStack {
-            TextField("Custom category", text: $custom).onSubmit(saveCustom).accessibilityIdentifier("transaction-custom-category")
+            TextField("Custom category", text: $custom).accessibilityLabel("Custom category").onSubmit(saveCustom).accessibilityIdentifier("transaction-custom-category")
             Button("Apply", action: saveCustom).disabled(custom.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .accessibilityIdentifier("transaction-apply-category")
         }
@@ -232,7 +232,7 @@ struct TransactionInspector: View {
 
     @ViewBuilder private func notes(_ entry: LedgerTransaction) -> some View {
         let changed = note.trimmingCharacters(in: .whitespacesAndNewlines) != (entry.note ?? "")
-        TextField("Add a note", text: $note, axis: .vertical).lineLimit(1...4).accessibilityIdentifier("transaction-note")
+        TextField("Add a note", text: $note, axis: .vertical).accessibilityLabel("Add a note").lineLimit(1...4).accessibilityIdentifier("transaction-note")
         if changed {
             Button("Save note") { state.setNote(note, for: entry) }.accessibilityIdentifier("transaction-save-note")
         }
@@ -269,7 +269,7 @@ struct TransactionInspector: View {
         } else if refunding {
             let amount = parsedMoney(refundAmount, currency: state.currency)
             let valid = amount.map { $0 > 0 && $0 <= -entry.amount } ?? false
-            TextField("Refund amount (\(state.currency))", text: $refundAmount).accessibilityIdentifier("transaction-refund-amount")
+            TextField("Refund amount (\(state.currency))", text: $refundAmount).accessibilityLabel("Refund amount (\(state.currency))").accessibilityIdentifier("transaction-refund-amount")
             Stepper("Remind me after \(refundDays) days", value: $refundDays, in: 1...365)
             if !valid { Caption("Enter an amount up to " + money(-entry.amount, state.currency, cents: true) + ".") }
             HStack {
@@ -375,11 +375,11 @@ private struct HandEntryEditor: View {
         VStack(alignment: .leading, spacing: Space.x4) {
             Text("Edit entry").font(.role(.title))
             Form {
-                TextField("Merchant", text: $merchant).accessibilityIdentifier("entry-merchant")
+                TextField("Merchant", text: $merchant).accessibilityLabel("Merchant").accessibilityIdentifier("entry-merchant")
                 LabeledContent("Direction") {
                     Choice("Direction", selection: $incoming, [.init("Money out", false), .init("Money in", true)])
                 }
-                TextField("Amount (\(state.currency))", text: $amount).accessibilityIdentifier("entry-amount")
+                TextField("Amount (\(state.currency))", text: $amount).accessibilityLabel("Amount (\(state.currency))").accessibilityIdentifier("entry-amount")
                 DatePicker("Date", selection: $date, in: ...state.throughToday, displayedComponents: .date)
             }
             HStack {

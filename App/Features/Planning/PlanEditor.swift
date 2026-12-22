@@ -64,7 +64,7 @@ struct PlanEditorView: View {
                     }.font(.role(.body))
                 }
             case .goal:
-                TextField("Goal name", text: $name, prompt: Text("What are you saving for?")).textFieldStyle(.plain)
+                TextField("Goal name", text: $name, prompt: Text("What are you saving for?")).accessibilityLabel("Goal name").textFieldStyle(.plain)
                     .font(.role(.title)).accessibilityIdentifier("plan-name")
                 Rule()
                 bigAmount("Target", field: "Target (\(state.currency))")
@@ -107,7 +107,7 @@ struct PlanEditorView: View {
             Caption(label)
             HStack(alignment: .firstTextBaseline, spacing: Space.x1) {
                 Text(money(0, state.currency).replacingOccurrences(of: "0", with: "")).foregroundStyle(Color.textSecondary).accessibilityHidden(true)
-                TextField(field, text: $value, prompt: Text("0").foregroundStyle(Color.textTertiary)).textFieldStyle(.plain).accessibilityIdentifier("plan-value")
+                TextField(field, text: $value, prompt: Text("0").foregroundStyle(Color.textTertiary)).accessibilityLabel(field).textFieldStyle(.plain).accessibilityIdentifier("plan-value")
             }.font(.role(.display))
         }
     }
@@ -115,7 +115,7 @@ struct PlanEditorView: View {
     private func small(_ label: String, text: Binding<String>, id: String) -> some View {
         VStack(alignment: .leading, spacing: Space.x1) {
             Caption(label)
-            TextField(label, text: text).labelsHidden().textFieldStyle(.roundedBorder).font(.role(.amount)).accessibilityIdentifier(id)
+            TextField(label, text: text).accessibilityLabel(label).labelsHidden().textFieldStyle(.roundedBorder).font(.role(.amount)).accessibilityIdentifier(id)
         }
     }
 

@@ -116,8 +116,8 @@ private struct AddModelSheet: View {
             Text("Choose a compatible MLX model from Hugging Face or a folder. Stashed checks the files before use and blocks later changes. Only add models you trust. Models outside the list are untested.")
                 .font(.role(.body)).foregroundStyle(.textSecondary).fixedSize(horizontal: false, vertical: true)
             Form {
-                TextField("Repository", text: $repository, prompt: Text("mlx-community/Qwen3-4B-4bit"))
-                TextField("Revision", text: $revision, prompt: Text("main, a tag or a commit"))
+                TextField("Repository", text: $repository, prompt: Text("mlx-community/Qwen3-4B-4bit")).accessibilityLabel("Repository")
+                TextField("Revision", text: $revision, prompt: Text("main, a tag or a commit")).accessibilityLabel("Revision")
             }
             .formStyle(.columns)
             if let problem {

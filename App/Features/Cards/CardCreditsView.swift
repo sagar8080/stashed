@@ -295,7 +295,7 @@ struct NewCreditSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.x5) {
             Text("Credit on \(card.name)").font(.role(.heading))
-            TextField("What it’s for, such as Dining", text: $name).textFieldStyle(.roundedBorder).accessibilityIdentifier("credit-name")
+            TextField("What it’s for, such as Dining", text: $name).accessibilityLabel("What it’s for").textFieldStyle(.roundedBorder).accessibilityIdentifier("credit-name")
             HStack(spacing: Space.x3) {
                 AmountStepper(label: "Credit", value: amount, currency: state.currency, step: 10, identifier: "credit-new-amount", live: true) { amount = $0; return true }
                 Picker("Starts again", selection: $resets) {

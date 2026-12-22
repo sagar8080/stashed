@@ -24,7 +24,7 @@ struct CategoriesView: View {
                 VStack(alignment: .leading, spacing: Space.x2) {
                     Text("New category").font(.role(.bodyStrong))
                     HStack(spacing: Space.x2) {
-                        TextField("Name, such as Climbing", text: $name).textFieldStyle(.roundedBorder).frame(maxWidth: 260)
+                        TextField("Name, such as Climbing", text: $name).accessibilityLabel("Category name").textFieldStyle(.roundedBorder).frame(maxWidth: 260)
                             .onSubmit(add).accessibilityIdentifier("category-new-name")
                         Picker("Group", selection: $group) {
                             ForEach(names, id: \.self) { Text($0).tag($0) }
@@ -32,7 +32,7 @@ struct CategoriesView: View {
                             Text("New group").tag("")
                         }.fixedSize().accessibilityIdentifier("category-new-group")
                         if group.isEmpty {
-                            TextField("Group name", text: $newGroup).textFieldStyle(.roundedBorder).frame(maxWidth: 180)
+                            TextField("Group name", text: $newGroup).accessibilityLabel("Group name").textFieldStyle(.roundedBorder).frame(maxWidth: 180)
                                 .accessibilityIdentifier("category-new-group-name")
                         }
                         Button("Add", action: add).disabled(!canAdd).accessibilityIdentifier("category-add")
@@ -167,7 +167,7 @@ struct CategoriesView: View {
                       commit: @escaping () -> Void, cancel: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: Space.x3) {
             Text(title).font(.role(.heading))
-            TextField(prompt, text: text).textFieldStyle(.roundedBorder).onSubmit(commit)
+            TextField(prompt, text: text).accessibilityLabel(prompt).textFieldStyle(.roundedBorder).onSubmit(commit)
             if let note { Text(note).font(.role(.caption)).foregroundStyle(Color.textSecondary) }
             HStack {
                 Spacer()

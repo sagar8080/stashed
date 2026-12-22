@@ -96,7 +96,7 @@ struct SaveViewPopover: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.x3) {
             HStack(spacing: Space.x2) {
-                TextField("Name this view", text: $name).focused($focused).onSubmit { issue = save(name) }.accessibilityIdentifier("ledger-view-name")
+                TextField("Name this view", text: $name).accessibilityLabel("Name this view").focused($focused).onSubmit { issue = save(name) }.accessibilityIdentifier("ledger-view-name")
                 Button("Save") { issue = save(name) }.buttonStyle(PulseAction(primary: true)).accessibilityIdentifier("ledger-view-save")
             }
             if let issue { Caption(issue) }

@@ -5,7 +5,7 @@ final class ActivityUITests: XCTestCase {
     @MainActor private func launch() -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-personalWorkspace", "NO", "-ApplePersistenceIgnoreState", "YES", "-menuBarEnabled", "NO", "-reviewAsList", "NO",
+        app.launchArguments = ["-personalWorkspace", "NO", "-ApplePersistenceIgnoreState", "YES", "-menuBarEnabled", "NO",
                                "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         app.navigateToArea("2")
@@ -37,14 +37,19 @@ final class ActivityUITests: XCTestCase {
     func testReviewDecidesOneAtATimeAndUndoes() {
         let app = launch()
         click("Review", in: app)
+        // The choice of card or list is remembered. A launch argument would pin it, so it is set here.
+        click("review-deck", in: app)
         XCTAssertTrue(item("review-card", in: app).waitForExistence(timeout: 10))
         capture("Review card", in: app)
         let left = item("review-left", in: app)
-        let before = left.value as? String ?? left.label
+        // The count is plain text, which macOS reports as a label or as a value.
+        func count() -> String { left.exists ? [left.label, left.value as? String ?? ""].first { !$0.isEmpty } ?? "" : "" }
+        let before = count()
+        XCTAssertFalse(before.isEmpty)
         // Putting an item off takes it out of the queue, and Undo puts it back.
         app.typeKey("l", modifierFlags: .command)
         XCTAssertTrue(item("review-undo", in: app).waitForExistence(timeout: 8))
-        XCTAssertNotEqual(left.exists ? left.value as? String ?? left.label : "", before)
+        XCTAssertNotEqual(count(), before)
         click("review-undo", in: app)
         expect("review-left", before, in: app)
         // The same queue as a list, and back.

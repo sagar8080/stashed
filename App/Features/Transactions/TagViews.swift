@@ -22,7 +22,7 @@ struct TagEditor: View {
                     Button("\(ordered.count - shown.count) more") { showAll = true }.buttonStyle(TextLink()).font(.role(.caption)).frame(height: 28)
                 }
             }
-            TextField("Add a tag", text: $name).onSubmit(add).accessibilityIdentifier("transaction-add-tag")
+            TextField("Add a tag", text: $name).accessibilityLabel("Add a tag").onSubmit(add).accessibilityIdentifier("transaction-add-tag")
             if refused { Caption("That names a private merchant.") }
         }
         .onChange(of: name) { refused = false }
@@ -69,7 +69,7 @@ struct TagTotals: View {
                     if totals.count > 1 { Text(total.currency).foregroundStyle(Color.textSecondary) }
                     if total.moneyOut > 0 || total.moneyIn == 0 { Text(signedMoney(-total.moneyOut, total.currency, cents: true)).foregroundStyle(Color.text) }
                     if total.moneyIn > 0 { Text(signedMoney(total.moneyIn, total.currency, cents: true)).foregroundStyle(Color.gain) }
-                }.font(.role(.amount)).accessibilityElement(children: .ignore).accessibilityLabel(spoken(total))
+                }.font(.role(.amount)).accessibilityElement(children: .ignore).accessibilityAddTraits(.isStaticText).accessibilityLabel(spoken(total))
             }
         }
     }
@@ -109,7 +109,7 @@ struct TagList: View {
                     }
                 }.frame(height: min(320, CGFloat(book.tags.count) * 57)).scrollBounceBehavior(.basedOnSize)
             }
-            TextField("New tag", text: $name).onSubmit(add).accessibilityIdentifier("tag-new")
+            TextField("New tag", text: $name).accessibilityLabel("New tag").onSubmit(add).accessibilityIdentifier("tag-new")
             if let issue { Caption(issue) }
         }
         .padding(Space.x5).frame(width: 380).foregroundStyle(Color.text)
@@ -180,7 +180,7 @@ struct RenameField: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        TextField("Name", text: $text).focused($focused).onSubmit { save(text) }.onExitCommand(perform: cancel)
+        TextField("Name", text: $text).accessibilityLabel("Name").focused($focused).onSubmit { save(text) }.onExitCommand(perform: cancel)
             .onAppear { text = name; focused = true }.padding(.vertical, Space.x2).accessibilityIdentifier("rename-field")
     }
 }
