@@ -18,7 +18,7 @@ public struct CashCoverage: Sendable {
         let cal = analytics.calendar
         calendar = cal
         func month(_ date: Date) -> Date { cal.dateInterval(of: .month, for: date)?.start ?? date }
-        let holding = analytics.accounts.filter { $0.kind != .credit && $0.kind != .loan }
+        let holding = analytics.accounts.filter { $0.kind != .credit && $0.kind != .loan && !$0.isProperty }
         applies = !holding.isEmpty
         let rows = analytics.posted.filter { $0.date <= cutoff }
         let paid = Set(rows.filter {

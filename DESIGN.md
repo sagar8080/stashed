@@ -23,7 +23,7 @@ Eight areas, always in this order in the sidebar. An area with several screens s
 | Home | Home, Overview | ⌘1 |
 | Activity | Transactions, Review, Categories | ⌘2 |
 | Spending | Spending, Cash flow, Insights, Patterns, History | ⌘6 |
-| Plan | Budgets, Goals, Recurring, Opportunities | ⌘3 |
+| Plan | Budgets, Goals, Subscriptions, Recurring, Opportunities | ⌘3 |
 | Cards | Cards | ⌘7 |
 | Accounts | Accounts | ⌘8 |
 | Investments | Investments | ⌘9 |
@@ -33,7 +33,11 @@ Recurring keeps ⌘4. The numbers follow the shortcuts people already use, not t
 
 **Home** answers four questions in this order: what is safe to spend, what needs attention, what is due, and what I am worth. Overview opens All time.
 
-**Cards** leads with which card to use for what. Reminders appear only when a limit is nearly used, a quarter needs activating or a fee is due. Judge a fee by what the card earns beyond the next-best card held, and only with a full year of records.
+**Cards** leads with which card to use for what. Reminders appear only when a limit is nearly used, a quarter needs activating or a fee is due. Judge a fee by what the card earns beyond the next-best card held, and only with a full year of records. **Credits** is a checklist: one click marks a credit used, a popover marks part of it. Count a statement credit only when it names the credit, and offer the rest. A mark and a statement credit for the same period are the same money.
+
+**Subscriptions** answers what each service costs and what rose. **Recurring** answers what is due and when. Neither repeats the other. Say that Stashed doesn't cancel anything; it only watches for a later charge.
+
+**Property** on Accounts holds only what the person entered. Draw each value flat until the next one, never sloped between them, and show the date of a balance owed. It opens in place, since it has no transactions.
 
 ## Dashboards and Ask
 

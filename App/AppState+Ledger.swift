@@ -381,14 +381,14 @@ extension AppState {
 
     /// True for an account that came from statements or hand entry, which nothing will report again on its own.
     nonisolated static func isStatementAccount(_ account: FinancialAccount) -> Bool {
-        account.id.hasPrefix("manual-") || account.id.hasPrefix("csv:")
+        !account.isEnteredByHand && (account.id.hasPrefix("manual-") || account.id.hasPrefix("csv:"))
     }
 
     /// Pairs of accounts that look like one real account, which the person has not called distinct.
     /// Two connected accounts are never offered: the bank would report the merged one again.
     var accountMatches: [AccountMatch] {
         AccountMatch.suggestions(rawSnapshot.accounts, suffixes: overlay.accountSuffixes, balances: rawSnapshot.balances)
-            .filter { !overlay.distinctAccounts.contains($0.id) && (Self.isStatementAccount($0.first) || Self.isStatementAccount($0.second)) }
+            .filter { !overlay.distinctAccounts.contains($0.id) && !$0.first.isEnteredByHand && !$0.second.isEnteredByHand && (Self.isStatementAccount($0.first) || Self.isStatementAccount($0.second)) }
     }
 
     @discardableResult
@@ -409,6 +409,7 @@ extension AppState {
     /// Merges one account into another in the personal ledger. A connected account can only be the one kept.
     func mergeAccount(_ source: String, into target: String) async -> MergeSummary? {
         guard let from = rawSnapshot.accounts.first(where: { $0.id == source }), Self.isStatementAccount(from),
+              rawSnapshot.accounts.first(where: { $0.id == target })?.isEnteredByHand == false,
               let (summary, moves) = await changeHistory({ store in
                   var moves: [TransactionKey: TransactionKey] = [:]
                   let summary = try store.mergeAccount(source, into: target, following: PlanningRecords.setting) { data, found in
@@ -426,6 +427,13 @@ extension AppState {
         // The records in memory may have changed since, so they follow on their own. Doing it twice changes nothing.
         updateTags { $0.rekey(moves) }
         updateRecords { $0.follow(moves, from: source, into: target) }
+        let decided = reviewDecisions.bills.union(reviewDecisions.notBills)
+        if decided.contains(where: { RecurringPayment.id($0, movedFrom: source, to: target) != $0 }) {
+            updateDecisions { decisions in
+                decisions.bills = Set(decisions.bills.map { RecurringPayment.id($0, movedFrom: source, to: target) })
+                decisions.notBills = Set(decisions.notBills.map { RecurringPayment.id($0, movedFrom: source, to: target) })
+            }
+        }
         if let store, let plans = try? store.workspace() { preferences = plans }
         notice = "Merged " + from.name + ". " + Self.count(summary.moved, "transaction") + " moved, and " +
             String(summary.shared) + " both accounts had " + (summary.shared == 1 ? "is" : "are") + " kept once."
@@ -594,7 +602,7 @@ extension AppState {
     }
 
     /// Changes which rows the personal ledger holds, then reloads it in the background.
-    private func changeHistory<Value: Sendable>(_ work: @escaping @Sendable (LedgerStore) throws -> Value) async -> Value? {
+    func changeHistory<Value: Sendable>(_ work: @escaping @Sendable (LedgerStore) throws -> Value) async -> Value? {
         guard personalReady, let store else { return nil }
         let result = ResultBox<Value>()
         let done = await performOperation { [self] in

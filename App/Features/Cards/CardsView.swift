@@ -5,6 +5,7 @@ import SwiftUI
 /// What the card report depends on besides the ledger.
 private struct CardInput: Equatable, Sendable {
     let cards: [CardPreference]
+    let credits: CardCreditBook
 }
 
 /// Which card to use for what, what the past year earned and missed, and whether each card is worth keeping.
@@ -21,11 +22,12 @@ struct CardsView: View {
 
     var body: some View {
         let saved = planningCards(state), digits = currencyDigits(state.currency)
-        MonthlyReport(state: state, input: CardInput(cards: saved), currentMonth: true) { analytics, _, through, input -> CardPlan in
+        MonthlyReport(state: state, input: CardInput(cards: saved, credits: state.feature()), currentMonth: true, keepsWhileUpdating: true) { analytics, _, through, input -> CardPlan in
             let rules = input.cards.map { ($0, $0.rule(analytics.placements)) }
             return CardPlan(analytics: analytics, cards: rules.map(\.1),
                             linked: Dictionary(rules.compactMap { card, rule in card.accountID.map { ($0, rule) } }, uniquingKeysWith: { first, _ in first }),
                             fees: Dictionary(input.cards.compactMap { card in card.program?.feeDue.map { (card.id.uuidString, $0) } }, uniquingKeysWith: { first, _ in first }),
+                            credits: input.credits.credits(for: input.cards, rows: analytics.snapshot.transactions, through: through, digits: digits, calendar: analytics.calendar),
                             through: through, digits: digits)
         } content: { plan in
             VStack(alignment: .leading, spacing: PS.gap) {
@@ -34,6 +36,7 @@ struct CardsView: View {
                 if !unlinked.isEmpty { setup.reportSurface() }
                 if !saved.isEmpty {
                     picks(plan).leadSurface()
+                    CardCreditsView(state: state, cards: saved, credits: plan.credits) { editor = CardDraft(card: $0) }.reportSurface()
                     results(plan).reportSurface()
                     reviews(plan, saved: saved).reportSurface()
                     PurchaseCalculator(state: state, plan: plan).reportSurface()
@@ -113,6 +116,12 @@ struct CardsView: View {
                 case .fee(let card, let fee, let due):
                     AttentionRow("Fee due", title: "\(name(card)) charges its \(amount(fee)) fee around \(day(due))",
                                  info: "See below whether what it earns covers the fee.") { EmptyView() }
+                case .credits(let card, let items, let last):
+                    AttentionRow("Ends soon", title: "\(amount(items.reduce(0) { $0 + $1.left })) in \(name(card)) credits \(items.contains(where: \.isRough) ? "ends around" : "ends") \(day(last))",
+                                 brief: ListFormatter.localizedString(byJoining: items.map(\.credit.name)), symbol: "gift.fill") { EmptyView() }
+                case .bonus(let card, let bonus):
+                    AttentionRow("Welcome bonus", title: "Spend \(amount(bonus.left)) more with \(name(card)) by \(day(bonus.terms.ends))",
+                                 brief: "\(amount(bonus.perDay)) a day", amount: amount(bonus.terms.worth), urgent: true, symbol: "gift.fill") { EmptyView() }
                 }
                 Rule()
             }
@@ -217,7 +226,7 @@ struct CardsView: View {
 
     private func reviews(_ plan: CardPlan, saved: [CardPreference]) -> some View {
         VStack(alignment: .leading, spacing: Space.x4) {
-            SectionHeader("Your cards", info: "A fee is worth paying when the card earns more than your next-best card would have on the same purchases. Points count at the value you set, and credits at the amount you say you use. Insurance and sign-up offers aren’t counted.")
+            SectionHeader("Your cards", info: "A fee is worth paying when the card earns more than your next-best card would have on the same purchases. Points count at the value you set. Credits count at what you used in the last 12 months, or at the amount you gave while there is less than a year of records and it is higher. Insurance and sign-up offers aren’t counted.")
             VStack(spacing: 0) {
                 Rule()
                 ForEach(plan.reviews) { review in
@@ -246,7 +255,7 @@ struct CardsView: View {
                 Button("Edit") { editor = CardDraft(card: card) }.controlSize(.small)
                     .accessibilityLabel("Edit " + card.name).accessibilityIdentifier("card-edit-" + card.id.uuidString)
             }
-            Text(reasoning(review, others: plan.cards.count > 1)).font(.role(.body)).foregroundStyle(Color.textSecondary)
+            Text(reasoning(review, plan: plan)).font(.role(.body)).foregroundStyle(Color.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(review.value == nil ? [] : plan.limits.filter { $0.card == review.id }) { limit in
                 VStack(alignment: .leading, spacing: Space.x1) {
@@ -298,13 +307,14 @@ struct CardsView: View {
         }
     }
 
-    private func reasoning(_ review: CardPlan.Review, others: Bool) -> String {
-        let credits = review.card.creditsUsed
-        let fee = amount(review.card.annualFee) + " fee" + (credits > 0 ? " with the \(amount(credits)) in credits you use" : "")
+    private func reasoning(_ review: CardPlan.Review, plan: CardPlan) -> String {
+        let use = plan.credits.first { $0.card == review.id }?.use, credits = review.card.creditsUsed
+        let fee = amount(review.card.annualFee) + " fee"
+            + (credits > 0 ? " with the \(amount(credits)) in credits you \(use?.basis == .recorded ? "used" : "say you use")" : "")
         guard let value = review.value else { return "Link this card to its account to see what it earns." }
         let earned = value.purchases.isEmpty ? "No purchases in the last 12 months."
             : "Earned about \(amount(value.earned)) in the last 12 months"
-                + (others ? ", \(value.beyond >= 0 ? amount(value.beyond) + " more" : amount(-value.beyond) + " less") than your next-best card would have." : ".")
+                + (plan.cards.count > 1 ? ", \(value.beyond >= 0 ? amount(value.beyond) + " more" : amount(-value.beyond) + " less") than your next-best card would have." : ".")
         switch review.advice {
         case .unlinked: return "Link this card to its account to see what it earns."
         case .keepNoFee: return earned + " It has no fee, so keeping it costs nothing."

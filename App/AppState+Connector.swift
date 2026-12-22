@@ -95,7 +95,7 @@ extension AppState {
 
     private func connectorBook(session opened: UInt64) async throws -> AssistantBook {
         guard session == opened, connector != nil, mayConnect, CurrencyPrecision.isValid(currency) else { throw CancellationError() }
-        let key = ConnectorRecords.Key(session: session, revision: ledgerRevision, currency: currency, today: throughToday, notBills: Set(reviewDecisions.notBills))
+        let key = ConnectorRecords.Key(session: session, revision: ledgerRevision, currency: currency, today: throughToday, notBills: notRecurring)
         if connectorRecords?.key != key {
             connectorRecords?.book.cancel()
             let build = assistantBook(proposing: false)

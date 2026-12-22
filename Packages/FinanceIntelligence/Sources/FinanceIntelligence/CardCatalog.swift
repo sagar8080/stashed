@@ -174,7 +174,7 @@ public enum CardCatalog {
     // MARK: Notes several cards share
 
     private static let portal = "Travel booked through the issuer pays more, which bank records don’t show."
-    private static let credits = "Its yearly credits aren’t counted until you enter what you use."
+    private static let credits = "Its credits count against the fee once they are used. Mark them under Credits."
     private static let anniversary = "The limit resets on your card’s anniversary. Stashed counts the calendar year."
     private static let brands = "Hotels are recognized by name, so a brand your bank words differently may be missed."
     private static let firstYear = "The first year has no fee."

@@ -62,6 +62,10 @@ struct PlanningRecords: Codable, Equatable, Sendable {
         if let index = debts.firstIndex(where: { $0.accountID == source }) {
             if debts.contains(where: { $0.accountID == target }) { debts.remove(at: index) } else { debts[index].accountID = target }
         }
+        var book = feature(SubscriptionBook.self)
+        book.follow(from: source, into: target)
+        // Settings that can't be written stay as they were.
+        try? setFeature(book)
     }
 
     init() {}
@@ -263,7 +267,7 @@ extension AppState {
     /// Yearly and quarterly charges due in the next 30 days, in the current currency.
     var upcomingRenewals: [RecurringPayment] {
         guard isReady else { return [] }
-        return analytics.renewals(asOf: throughToday).filter { !reviewDecisions.notBills.contains($0.id) }
+        return analytics.renewals(asOf: throughToday).filter { !notRecurring.contains($0.id) }
     }
 
     // MARK: Why spending changed

@@ -83,7 +83,14 @@ private enum BillingPattern: Sendable, Equatable {
 
 public struct RecurringPayment: Identifiable, Sendable, Equatable {
     /// Stable while the bank's descriptor changes: account plus the merchant's grouping key.
-    public var id: String { "\(accountID.utf8.count):" + accountID + merchantKey }
+    public var id: String { Self.prefix(accountID) + merchantKey }
+
+    private static func prefix(_ accountID: String) -> String { "\(accountID.utf8.count):" + accountID }
+
+    /// The id a charge has once its account is merged into another. Any other account's id comes back as it is.
+    public static func id(_ id: String, movedFrom source: String, to target: String) -> String {
+        id.hasPrefix(prefix(source)) ? prefix(target) + id.dropFirst(prefix(source).count) : id
+    }
     /// Matches LedgerTransaction.merchantMatchKey, even when several bills share a private label.
     public let merchantKey: String
     /// The merchant as people read it, without the bank's reference numbers and location.
@@ -276,13 +283,19 @@ extension LedgerAnalytics {
         let amounts = recent.map { -$0.amount }
         guard let minimum = amounts.min(), let maximum = amounts.max(),
               // Two charges are thin evidence, so their prices must be closer.
-              maximum <= minimum * (found.count == 2 ? 5 : 6) / 4 else { return nil }
+              maximum <= minimum * (found.count == 2 ? 5 : 6) / 4 || Self.isPriceChange(Array(amounts)) else { return nil }
         let discretionary = ["shopping", "groceries", "dining", "restaurants", "travel"]
         if discretionary.contains(last.category.lowercased()), minimum != maximum { return nil }
         return RecurringPayment(merchantKey: last.merchantMatchKey, merchant: last.merchant,
                                 category: last.isSavingsMovement ? "Savings" : last.category, accountID: last.accountID,
                                 currency: currency, amount: -last.amount, previousAmount: -previous.amount,
                                 nextDate: next, frequency: found.frequency, lastDate: lastDay, occurrences: found.count, pattern: found.pattern)
+    }
+
+    /// One steady price that became another, such as 10, 10, 16: a plan that went up, not purchases that vary.
+    private static func isPriceChange(_ amounts: [Decimal]) -> Bool {
+        guard amounts.count >= 3, let first = amounts.first, let last = amounts.last, max(first, last) <= min(first, last) * 3 else { return false }
+        return zip(amounts, amounts.dropFirst()).count { $0 != $1 } == 1
     }
 
     /// Four charges on two fixed days of the month, such as the 1st and the 15th. Charges every

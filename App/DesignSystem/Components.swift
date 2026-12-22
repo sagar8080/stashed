@@ -480,6 +480,8 @@ struct AmountStepper: View {
     /// Whether none at all is a valid amount.
     var allowsZero = false
     let identifier: String
+    /// In a sheet with its own Save button: keeps each amount as it is typed, and zero while there is none.
+    var live = false
     /// Whether the amount was kept.
     let save: (Decimal) -> Bool
     @State private var text = ""
@@ -500,12 +502,13 @@ struct AmountStepper: View {
         .background(PS.ink.opacity(0.05), in: RoundedRectangle(cornerRadius: Radius.element, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radius.element, style: .continuous).strokeBorder(PS.ink.opacity(0.12)))
         .onAppear { reset() }
-        .onChange(of: value) { reset() }
+        .onChange(of: value) { if !(live && typing) { reset() } }
+        .onChange(of: text) { if live, typing { _ = save(max(0, parsedMoney(text, currency: currency) ?? 0)) } }
         .onChange(of: typing) { if !typing { commit() } }
     }
 
     private func nudge(_ symbol: String, _ change: Decimal) -> some View {
-        Button { let next = max(0, value + change); if accepts(next) { _ = save(next) } } label: {
+        Button { typing = false; let next = max(0, value + change); if accepts(next) { _ = save(next) } } label: {
             Image(systemName: symbol).frame(width: 30, height: 30).contentShape(Rectangle())
         }
         .buttonStyle(.pressable).foregroundStyle(PS.accent).disabled(value + change <= 0 && !(allowsZero && change < 0 && value > 0))

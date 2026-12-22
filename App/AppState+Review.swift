@@ -118,6 +118,7 @@ struct ReviewUndo: Identifiable, Sendable {
         case muted(String)
         case confirmedRecurring(Set<String>)
         case notRecurring(String)
+        case cancelled(String)
     }
 
     let id = UUID()
@@ -204,7 +205,7 @@ extension AppState {
     /// recurring charges waiting for a decision.
     var reviewCount: Int {
         guard isReady, !isLocked else { return 0 }
-        return reviewGroupCount + transfersToReview.count + watchedLedger.reviewCount(decisions: reviewDecisions)
+        return reviewGroupCount + transfersToReview.count + watchedLedger.reviewCount(decisions: settledDecisions)
     }
 
     private var learnedState: LearnedCategorizer {
@@ -484,6 +485,7 @@ extension AppState {
             case .notRecurring(let id):
                 updateDecisions { $0.notBills.remove(id) }
                 Task { await refreshReminders() }
+            case .cancelled(let id): restoreSubscription(id)
             }
         }
     }

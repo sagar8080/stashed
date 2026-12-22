@@ -14,6 +14,10 @@ extension AccountKind {
     }
 }
 
+extension FinancialAccount {
+    var ledgerSymbol: String { isProperty ? "key" : kind.ledgerSymbol }
+}
+
 extension AppState {
     /// An account's name with its bank and last four digits, so two cards both called "Credit Card" can be told apart.
     func label(for account: FinancialAccount) -> String {
@@ -90,17 +94,20 @@ struct AccountsView: View {
             report = value
             loaded = query
         }
+        .sheet(isPresented: Bindable(state).addingProperty) { AddPropertySheet(state: state) }
         .onChange(of: state.currency) { expanded = nil; scope = .all; merge = nil }
         .onChange(of: state.isSample) { expanded = nil; scope = .all; merge = nil }
     }
 
     @ViewBuilder private func content(_ report: AccountSummary) -> some View {
         let accounts = report.position.accounts
-        let groups = Dictionary(grouping: accounts.filter(scope.includes)) { $0.institution }
+        let held = accounts.filter { !$0.isEnteredByHand }
+        let groups = Dictionary(grouping: held.filter(scope.includes)) { $0.institution }
         VStack(alignment: .leading, spacing: PS.gap) {
             if !accounts.isEmpty {
                 NetWorthView(state: state)
             }
+            PropertyView(state: state, accounts: accounts).reportSurface()
             VStack(alignment: .leading, spacing: Space.x5) {
             ViewThatFits(in: .horizontal) {
                 HStack { Text("Accounts by institution").font(.role(.heading)).fixedSize(); Spacer(); scopePicker }
@@ -110,10 +117,10 @@ struct AccountsView: View {
                 Caption("No balance reported through today for " + ListFormatter.localizedString(byJoining: report.position.missing.map(\.name)) + ".")
                 LedgerLink(title: "Add a balance") { state.add() }
             } else if groups.isEmpty {
-                EmptyMessage(symbol: "building.columns", title: accounts.isEmpty ? "Add your first account" : "No accounts in this group",
-                             detail: accounts.isEmpty ? "Connect a bank, import a statement, or enter a balance." : "Choose another account group.",
-                             scene: accounts.isEmpty ? .harbour : nil) {
-                    if accounts.isEmpty { Button("Add account") { state.add() }.buttonStyle(PulseAction(primary: true)) }
+                EmptyMessage(symbol: "building.columns", title: held.isEmpty ? "Add your first account" : "No accounts in this group",
+                             detail: held.isEmpty ? "Connect a bank, import a statement, or enter a balance." : "Choose another account group.",
+                             scene: held.isEmpty ? .harbour : nil) {
+                    if held.isEmpty { Button("Add account") { state.add() }.buttonStyle(PulseAction(primary: true)) }
                 }
             }
             ForEach(groups.keys.sorted(), id: \.self) { institution in
@@ -263,8 +270,8 @@ struct AccountsView: View {
         }.menuStyle(.borderlessButton).fixedSize().accessibilityIdentifier("account-kind")
             .help("Correct the account type. Your choice stays when the account syncs.")
         let others = state.snapshot.accounts.filter {
-            $0.id != account.id && $0.currency.caseInsensitiveCompare(account.currency) == .orderedSame &&
-            (AppState.isStatementAccount($0) || AppState.isStatementAccount(account))
+            $0.id != account.id && !$0.isEnteredByHand && $0.currency.caseInsensitiveCompare(account.currency) == .orderedSame &&
+            !account.isEnteredByHand && (AppState.isStatementAccount($0) || AppState.isStatementAccount(account))
         }
         if !others.isEmpty, !state.isSample {
             Menu("Merge with another account") {

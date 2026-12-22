@@ -239,7 +239,7 @@ import SwiftUI
         }
         let destinations: [Destination] = [
             .today, .charts, .spend, .flow, .portfolio, .opportunities, .workbook, .today,
-            .overview, .transactions, .recurring, .history, .accounts, .budgets, .review, .categories,
+            .overview, .transactions, .recurring, .subscriptions, .history, .accounts, .budgets, .review, .categories,
             .savings, .cards, .workbook, .insights, .today, .overview, .transactions,
             .accounts, .history, .overview
         ]

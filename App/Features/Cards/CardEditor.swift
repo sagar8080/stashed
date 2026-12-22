@@ -182,9 +182,12 @@ struct CardEditor: View {
         .frame(width: 654, height: min(640, (NSScreen.main?.visibleFrame.height ?? 800) - 80)).background(PS.panel).tint(PS.accent)
         .confirmationDialog("Delete \(draft.name)?", isPresented: $deleting) {
             Button("Delete card", role: .destructive) {
-                if state.updatePreferences({ $0.cards.removeAll { $0.id == draft.id } }) { dismiss() }
+                if state.updatePreferences({ $0.cards.removeAll { $0.id == draft.id } }) {
+                    state.updateFeature(CardCreditBook.self) { $0.cards[draft.id.uuidString] = nil }
+                    dismiss()
+                }
             }.accessibilityIdentifier("card-confirm-delete")
-        } message: { Text("This removes the terms you saved. The account and its transactions stay.") }
+        } message: { Text("This removes the terms you saved and what you marked for it. The account and its transactions stay.") }
     }
 
     private var footer: some View {
@@ -230,6 +233,7 @@ struct CardEditor: View {
                 TextField("Annual fee (\(state.currency))", text: $draft.fee).accessibilityIdentifier("card-fee")
                 if (parsedMoney(draft.fee, currency: state.currency) ?? 0) > 0 {
                     TextField("Credits you use in a year (\(state.currency), optional)", text: $draft.credits).accessibilityIdentifier("card-credits")
+                        .help("Used until the credits you mark come to more, or cover a full year.")
                     Toggle("Remind me before the fee is due", isOn: $draft.hasFeeDate)
                     if draft.hasFeeDate { DatePicker("Fee date", selection: $draft.feeDue, displayedComponents: .date) }
                 }

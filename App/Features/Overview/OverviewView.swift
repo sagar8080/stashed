@@ -284,8 +284,8 @@ struct OverviewView: View {
         let active = Set(flow.postings.map(\.accountID))
         let dates = flow.postings.map(\.date)
         guard let first = dates.min(), let last = dates.max() else { return CoverageNote("No posted activity in this period", incomplete: true) }
-        let quiet = report.accounts.filter { !active.contains($0.id) }
-        return CoverageNote(accounts: report.accounts.count - quiet.count, of: report.accounts.count, from: first, through: last,
+        let accounts = report.accounts.filter { !$0.isEnteredByHand }, quiet = accounts.filter { !active.contains($0.id) }
+        return CoverageNote(accounts: accounts.count - quiet.count, of: accounts.count, from: first, through: last,
                             leftOut: quiet.isEmpty ? [] : ["no posted activity from " + ListFormatter.localizedString(byJoining: quiet.map(\.name))])
     }
 

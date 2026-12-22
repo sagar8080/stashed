@@ -141,6 +141,10 @@ final class AppState {
     }
 
     var ledgerRequest: LedgerRequest?
+    /// The Property section on Accounts: kept here because the screen reloads after each change.
+    var addingProperty = false
+    var openedProperty: String?
+    var propertyRequest: String?
     var insightRequest: String?
     var budgetRequest: UUID?
     var selectionDate = Date()
@@ -395,6 +399,12 @@ final class AppState {
         let id = transaction?.accountID ?? accountID
         if let id, let account = snapshot.accounts.first(where: { $0.id == id }) {
             currency = account.currency.uppercased()
+            // Property has no transactions, so it opens where its values are.
+            if account.isEnteredByHand, transaction == nil, category == nil, merchant == nil, selection == nil {
+                propertyRequest = account.isProperty ? id : feature(PropertyBook.self).items.first { $0.value.loan == id }?.key
+                destination = .accounts
+                return
+            }
         }
         if let date = transaction?.date ?? day ?? month { selectionDate = date }
         ledgerRequest = LedgerRequest(accountID: id, category: category, merchant: merchant, rowKey: transaction.map(Self.rowKey),
@@ -411,6 +421,7 @@ final class AppState {
     }
 
     var cloudModelsAllowed: Bool { personalReady && !intelligence.privacySettingsUnavailable }
+    @ObservationIgnored var subscriptionCache: (saved: Data?, book: SubscriptionBook)?
     @ObservationIgnored private var worthCache: (revision: UInt64, currency: String, limit: Date, value: Decimal?)?
     var currentWorth: Decimal? {
         let limit = throughToday
@@ -791,6 +802,9 @@ final class AppState {
         pulseQuestion = nil
         insightRequest = nil
         budgetRequest = nil
+        addingProperty = false
+        openedProperty = nil
+        propertyRequest = nil
         unlockedAuthentication?.context.invalidate()
         unlockedAuthentication = nil
         lockMinutes = 5
@@ -834,6 +848,7 @@ final class AppState {
         privateNames = nil
         lastDecision = nil
         worthCache = nil
+        subscriptionCache = nil
         lastStatementGroup = nil
         failedStatements = []
         statementDrafts = []
@@ -1044,7 +1059,7 @@ final class AppState {
         }
         guard !Task.isCancelled, generation == session, revision == ledgerRevision, personalReady,
               defaults.bool(forKey: "paymentReminders") else { return }
-        do { try await PaymentNotifications.refresh(snapshot, now: .now, excluding: reviewDecisions.notBills,
+        do { try await PaymentNotifications.refresh(snapshot, now: .now, excluding: notRecurring,
                                                     bufferDates: defaults.bool(forKey: "forecastReminders") ? bufferDates : []) }
         catch { if !Task.isCancelled && !isLocked { errorMessage = "The ledger was saved. Payment reminders could not be scheduled." } }
     }

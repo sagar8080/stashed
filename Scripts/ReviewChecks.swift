@@ -197,6 +197,13 @@ import Synchronization
     let lodgeKey = lodge.ledgerKey, refund = ExpectedRefund(purchase: lodgeKey, amount: 40, markedOn: day), slip = Receipt(merchant: "Fixture Lodge", total: 40)
     try check(state.updateRecords { $0.refunds.append(refund); $0.receipts[lodgeKey.rowKey] = slip; $0.cushions[account.id] = 75; $0.setAsideAccountID = account.id },
               "Could not save what should follow a merge")
+    func series(_ account: String, _ merchant: String) -> String { "\(account.utf8.count):" + account + merchant }
+    let stopped = try JSONDecoder().decode(CancelledSubscription.self, from: JSONSerialization.data(withJSONObject: [
+        "id": series(account.id, "fixture stream"), "accountID": account.id, "merchantKey": "fixture stream", "merchant": "Fixture Stream",
+        "category": "Streaming", "currency": "USD", "amount": 9, "perYear": 12, "on": day.timeIntervalSinceReferenceDate]))
+    try check(state.updateFeature(SubscriptionBook.self) { $0.cancelled = [stopped]; $0.kinds[series(account.id, "fixture gym")] = false } &&
+              state.updateDecisions { $0.bills.insert(series(account.id, "fixture rent")); $0.notBills.insert(series(account.id, "fixture cafe")) },
+              "Could not save what was said about recurring charges")
     let summary = await state.mergeAccount(account.id, into: kept.id)
     try check(summary != nil, "Could not merge the accounts")
     let lodgeNow = TransactionKey(accountID: kept.id, transactionID: "kept-1"), ferryNow = TransactionKey(accountID: kept.id, transactionID: "act-2")
@@ -204,10 +211,18 @@ import Synchronization
               state.tagBook.ids(for: ferryNow) == [trips.id] && state.tagBook.ids(for: lodge.ledgerKey).isEmpty, "Tags did not follow a merged account")
     try check(state.records.refunds.map(\.purchase) == [lodgeNow] && state.records.receipts == [lodgeNow.rowKey: slip] &&
               state.records.cushions == [kept.id: 75] && state.records.setAsideAccountID == kept.id, "A receipt, refund or reserve did not follow a merged account")
+    let said = state.reviewDecisions
+    try check(state.subscriptions.cancelled.map(\.id) == [series(kept.id, "fixture stream")] && state.subscriptions.cancelled.first?.accountID == kept.id &&
+              state.subscriptions.kinds == [series(kept.id, "fixture gym"): false] && said.bills.contains(series(kept.id, "fixture rent")) &&
+              said.notBills.contains(series(kept.id, "fixture cafe")) && !said.bills.union(said.notBills).contains { $0.hasPrefix(series(account.id, "")) },
+              "What was said about a recurring charge did not follow a merged account")
     let merged = state.tagBook, followed = state.records
     await relock()
     try check(state.tagBook == merged && state.records == followed, "What followed the merge was not saved")
-    try check(state.updateRecords { $0.refunds = []; $0.receipts = [:]; $0.cushions = [:]; $0.setAsideAccountID = nil }, "Could not clear up after the merge")
+    try check(state.updateRecords { $0.refunds = []; $0.receipts = [:]; $0.cushions = [:]; $0.setAsideAccountID = nil } &&
+              state.updateFeature(SubscriptionBook.self) { $0 = SubscriptionBook() } && state.updateDecisions {
+                  $0.bills.remove(series(kept.id, "fixture rent")); $0.notBills.remove(series(kept.id, "fixture cafe"))
+              }, "Could not clear up after the merge")
     let deleted = await state.deleteAccount(kept.id)
     try check(deleted && !state.tagBook.rows.keys.contains { $0.contains("activity-kept") }, "A deleted account left tags behind")
 

@@ -39,6 +39,8 @@ public struct BalanceJourney: Sendable {
         for account in scoped {
             record(AccountBalance(accountID: account.id, date: account.asOf, amount: account.balance))
         }
+        let entered = EnteredValues(scoped, balances: snapshot.balances.filter { $0.date <= through })
+        for id in entered.ids { reports[id] = nil }
         var inferred = [Date: Set<String>]()
         let eligible = Set(scoped.compactMap { account -> String? in
             guard connectedSince[account.id] != nil, [.checking, .savings, .credit].contains(account.kind) else { return nil }
@@ -93,6 +95,22 @@ public struct BalanceJourney: Sendable {
                 for (start, point) in segment {
                     reports[id, default: [:]][start] = point
                     inferred[start, default: []].insert(id)
+                }
+            }
+        }
+        // A property's value holds in every month the other accounts report, so entering it once doesn't break the line.
+        if !entered.ids.isEmpty {
+            var starts = Set(reports.values.flatMap(\.keys))
+            if starts.isEmpty {
+                let first = scoped.map(\.asOf) + snapshot.balances.filter { owners.contains($0.accountID) }.map(\.date)
+                let last = month(through)
+                var next = first.min().map(month)
+                while let start = next, start <= last { starts.insert(start); next = calendar.date(byAdding: .month, value: 1, to: start) }
+            }
+            for id in entered.ids {
+                for start in starts {
+                    guard let end = calendar.dateInterval(of: .month, for: start)?.end else { continue }
+                    reports[id, default: [:]][start] = entered.value(of: id, at: min(through, end.previousLedgerInstant))
                 }
             }
         }

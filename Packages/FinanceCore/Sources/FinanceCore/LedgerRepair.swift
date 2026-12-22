@@ -59,7 +59,7 @@ public struct AccountMatch: Sendable, Equatable, Identifiable {
             days[balance.accountID, default: []].insert("\(day)|\(balance.amount)")
         }
         var result: [AccountMatch] = []
-        let sorted = accounts.sorted { ($0.name, $0.id) < ($1.name, $1.id) }
+        let sorted = accounts.filter { !$0.isEnteredByHand }.sorted { ($0.name, $0.id) < ($1.name, $1.id) }
         for (index, first) in sorted.enumerated() {
             for second in sorted[(index + 1)...] where first.kind == second.kind &&
                 first.currency.caseInsensitiveCompare(second.currency) == .orderedSame {

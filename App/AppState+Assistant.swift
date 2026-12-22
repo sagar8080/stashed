@@ -50,7 +50,7 @@ extension AppState {
     /// Only a conversation can propose a change.
     func assistantBook(proposing: Bool) -> @Sendable () throws -> AssistantBook {
         let ledger = snapshot, unit = currency, through = throughToday, rev = ledgerRevision
-        let ignored = reviewDecisions.notBills
+        let ignored = notRecurring
         let hidden = journal?.presented.hidden ?? [], invalid = journal?.invalidSources ?? []
         let cache = watched.flatMap { $0.revision == rev && $0.through == through ? $0.recurring : nil }
         let edits = overlay, raw = rawSnapshot, plans = preferences

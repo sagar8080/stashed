@@ -8,6 +8,10 @@ private struct MonthlyRequest<Input: Equatable & Sendable>: Equatable, Sendable 
     let month: Date
     let through: Date
     let input: Input
+
+    func sameLedger(as other: Self) -> Bool {
+        (revision, currency, month, through) == (other.revision, other.currency, other.month, other.through) && calendar == other.calendar
+    }
 }
 
 /// Keep ledger scans out of SwiftUI layout. The cache holds only the most recent
@@ -16,6 +20,8 @@ struct MonthlyReport<Input: Equatable & Sendable, Report: Sendable, Content: Vie
     let state: AppState
     let input: Input
     var currentMonth = false
+    /// Keeps the last report up while a change to `input` alone is worked out, so a click doesn’t blank the screen.
+    var keepsWhileUpdating = false
     let calculate: @Sendable (LedgerAnalytics, Date, Date, Input) throws -> Report
     @ViewBuilder let content: (Report) -> Content
 
@@ -34,7 +40,7 @@ struct MonthlyReport<Input: Equatable & Sendable, Report: Sendable, Content: Vie
     var body: some View {
         let request = key
         Group {
-            if let result, result.0 == request, state.isReady, !state.isLocked {
+            if let result, result.0 == request || keepsWhileUpdating && result.0.sameLedger(as: request), state.isReady, !state.isLocked {
                 content(result.1)
             } else {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, Space.x3)

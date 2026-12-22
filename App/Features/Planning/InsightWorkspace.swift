@@ -17,7 +17,7 @@ struct InsightWorkspace: View {
 
     var body: some View {
         let query = Query(revision: state.ledgerRevision, currency: state.currency, period: state.selectionDate,
-                          cutoffDay: Calendar.current.startOfDay(for: state.periodEnd), excludedBills: state.reviewDecisions.notBills, preferences: state.preferences)
+                          cutoffDay: Calendar.current.startOfDay(for: state.periodEnd), excludedBills: state.notRecurring, preferences: state.preferences)
         let goals = state.preferences.goals.filter { $0.currency.caseInsensitiveCompare(state.currency) == .orderedSame && Calendar.current.isDate(state.reference, equalTo: state.selectionDate, toGranularity: .month) }
         VStack(alignment: .leading, spacing: Metrics.sectionGap) {
             VStack(alignment: .leading, spacing: Space.x5) {

@@ -56,7 +56,8 @@ public struct LedgerHistory: Sendable {
         accountCount = analytics.accounts.count
         let cal = analytics.calendar
         calendar = cal
-        coverage = analytics.accountCoverage(through: cutoff)
+        let entered = EnteredValues(analytics.accounts, balances: analytics.snapshot.balances)
+        coverage = analytics.accountCoverage(through: cutoff).filter { !entered.ids.contains($0.id) }
         let cash = analytics.cashCoverage(through: cutoff)
         self.cash = cash
         func month(_ date: Date) -> Date { cal.dateInterval(of: .month, for: date)!.start }
@@ -64,7 +65,7 @@ public struct LedgerHistory: Sendable {
         var reports: [Date: [String: AccountBalance]] = [:]
         let ids = Set(analytics.accounts.map(\.id))
         func record(_ observation: AccountBalance) {
-            guard ids.contains(observation.accountID), observation.date <= cutoff else { return }
+            guard ids.contains(observation.accountID), !entered.ids.contains(observation.accountID), observation.date <= cutoff else { return }
             let start = month(observation.date)
             if let previous = reports[start]?[observation.accountID], previous.date > observation.date { return }
             reports[start, default: [:]][observation.accountID] = observation
@@ -85,7 +86,8 @@ public struct LedgerHistory: Sendable {
             let until = min(cutoff, cal.dateInterval(of: .month, for: date)!.end.previousLedgerInstant)
             let observed = !activity.isEmpty || (entries.allSatisfy { $0.isMovement } &&
                 analytics.hasStatementCoverage(from: date, through: until))
-            let balances = reports[date] ?? [:]
+            var balances = reports[date] ?? [:]
+            for id in entered.ids { balances[id] = entered.value(of: id, at: until) }
             let complete = !ids.isEmpty && balances.count == ids.count
             result[date] = HistoryMonth(date: date, postedCount: entries.count,
                 postingAccounts: Set(entries.map(\.accountID)), transferCount: entries.filter { $0.isMovement }.count,

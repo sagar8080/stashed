@@ -355,7 +355,7 @@ private struct WorthExplorer: View {
                 Rule()
                 Button { state.openLedger(accountID: account.id, month: missing.contains(account.id) ? reading.date : account.asOf) } label: {
                     HStack(spacing: Space.x3) {
-                        Image(systemName: account.kind.ledgerSymbol).foregroundStyle(Color.textSecondary).frame(width: 22)
+                        Image(systemName: account.ledgerSymbol).foregroundStyle(Color.textSecondary).frame(width: 22)
                         VStack(alignment: .leading, spacing: Space.x1) {
                             Text(account.name).font(.role(.bodyStrong)).lineLimit(1)
                             if !account.institution.isEmpty { Caption(account.institution) }

@@ -18,7 +18,7 @@ struct AddDataView: View {
     private var personalReady: Bool { !state.isSample && state.isReady }
     private var availableAccounts: [FinancialAccount] {
         // A statement can go into a connected account too: rows the bank already reported are recognised and left out.
-        state.snapshot.accounts
+        state.snapshot.accounts.filter { !$0.isEnteredByHand }
             .sorted { ($0.name, $0.institution, $0.id) < ($1.name, $1.institution, $1.id) }
     }
 

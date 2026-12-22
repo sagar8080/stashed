@@ -8,6 +8,8 @@ public struct PossibleProblem: Identifiable, Equatable, Sendable {
         case duplicate, trialEnded, unusualCharge, fees
         /// From `ScheduleWatch` and `RefundTracker`.
         case billLate, chargeStopped, renewalDue, refundOverdue
+        /// From `SubscriptionWatch`.
+        case chargedAfterCancel
     }
 
     /// Stable while the evidence is the same, so a "Not a problem" decision sticks.
@@ -33,7 +35,7 @@ public struct PossibleProblem: Identifiable, Equatable, Sendable {
         case .fees: ("fees", "fees and interest")
         case .unusualCharge:
             ("unusualCharge|" + SpendingCategory.key(evidence.first?.category ?? ""), "unusual " + (evidence.first?.category ?? "") + " charges")
-        case .duplicate, .trialEnded, .billLate, .chargeStopped, .renewalDue, .refundOverdue:
+        case .duplicate, .trialEnded, .billLate, .chargeStopped, .renewalDue, .refundOverdue, .chargedAfterCancel:
             (kind.rawValue + "|" + (evidence.first?.merchantMatchKey ?? subject), Self.alertName(kind) + " from " + subject)
         }
     }
@@ -46,6 +48,7 @@ public struct PossibleProblem: Identifiable, Equatable, Sendable {
         case .chargeStopped: "stopped charges"
         case .renewalDue: "renewals"
         case .refundOverdue: "overdue refunds"
+        case .chargedAfterCancel: "charges after cancelling"
         case .fees, .unusualCharge: "alerts"
         }
     }
@@ -225,7 +228,7 @@ public enum ProblemFinder {
 
     // MARK: Fees and interest
 
-    static let feeCategories: Set<String> = ["fees", "fee", "bank fees", "fees & charges", "service charges", "interest", "interest charge", "finance charge"]
+    static let feeCategories: Set<String> = ["fees", "fee", "bank fees", "fees & charges", "service charges", "interest", "interest charge", "interest charges", "finance charge"]
     static let feePattern = #"\b(FEE|FEES|INTEREST CHARGED?|FINANCE CHARGE|OVERDRAFT|NSF|LATE CHARGE|SERVICE CHARGE)\b"#
 
     /// Fees and interest charged each month, one finding per month and currency.

@@ -17,6 +17,8 @@ struct WatchedLedger: Sendable {
     let schedule: [PossibleProblem]
     private(set) var expected: [ExpectedRefund] = []
     private var overdue: [PossibleProblem] = []
+    private(set) var cancelled: [CancelledSubscription] = []
+    private var chargedAfter: [PossibleProblem] = []
 
     static func make(snapshot: LedgerSnapshot, revision: UInt64, through: Date) -> Self {
         var priorIncome = [String: Decimal]()
@@ -38,6 +40,13 @@ struct WatchedLedger: Sendable {
         overdue = refunds.isEmpty ? [] : RefundTracker.problems(RefundTracker.status(of: refunds, in: snapshot, asOf: through), in: snapshot)
     }
 
+    /// Cancelling a subscription doesn't change the ledger either.
+    mutating func updateCancelled(_ items: [CancelledSubscription], in snapshot: LedgerSnapshot) {
+        guard cancelled != items else { return }
+        cancelled = items
+        chargedAfter = items.isEmpty ? [] : SubscriptionWatch.problems(items, in: snapshot, asOf: through)
+    }
+
     private func unresolved(_ problem: PossibleProblem, _ decisions: ReviewDecisions) -> Bool {
         !decisions.notProblems.contains(problem.id) && decisions.muted[problem.mute.key] == nil &&
             (decisions.snoozed[problem.id].map { $0 <= day } ?? true) &&
@@ -51,11 +60,11 @@ struct WatchedLedger: Sendable {
 
     func reviewCount(decisions: ReviewDecisions) -> Int {
         let issues = problems.count { unresolved($0, decisions) } + schedule.count { unresolved($0, decisions) }
-        return issues + overdue.count { unresolved($0, decisions) } + recurring.count { unconfirmed($0, decisions) }
+        return issues + (overdue + chargedAfter).count { unresolved($0, decisions) } + recurring.count { unconfirmed($0, decisions) }
     }
 
     func possibleProblems(decisions: ReviewDecisions) -> [PossibleProblem] {
-        (problems + schedule + overdue).filter { unresolved($0, decisions) }.sorted { ($0.date, $0.id) > ($1.date, $1.id) }
+        (problems + schedule + overdue + chargedAfter).filter { unresolved($0, decisions) }.sorted { ($0.date, $0.id) > ($1.date, $1.id) }
     }
 
     func recurringToReview(decisions: ReviewDecisions) -> [RecurringPayment] {
@@ -66,15 +75,16 @@ struct WatchedLedger: Sendable {
 extension AppState {
     var watchedLedger: WatchedLedger {
         let through = throughToday
-        let refunds = records.refunds
+        let refunds = records.refunds, stopped = subscriptions.cancelled
         var result: WatchedLedger
         if let watched, watched.revision == ledgerRevision, watched.through == through {
-            if watched.expected == refunds { return watched }
+            if watched.expected == refunds, watched.cancelled == stopped { return watched }
             result = watched
         } else {
             result = WatchedLedger.make(snapshot: snapshot, revision: ledgerRevision, through: through)
         }
         result.updateRefunds(refunds, in: snapshot)
+        result.updateCancelled(stopped, in: snapshot)
         watched = result
         return result
     }
@@ -86,13 +96,14 @@ extension AppState {
     /// that are overdue. A charge the person said isn't recurring raises nothing.
     var possibleProblems: [PossibleProblem] {
         guard isReady else { return [] }
-        return watchedLedger.possibleProblems(decisions: reviewDecisions)
+        return watchedLedger.possibleProblems(decisions: settledDecisions)
     }
 
     /// Recurring charges the person hasn't set aside, in every currency.
     var activeBills: [RecurringPayment] {
         guard isReady else { return [] }
-        return watchedLedger.recurring.filter { !reviewDecisions.notBills.contains($0.id) }
+        let hidden = notRecurring
+        return watchedLedger.recurring.filter { !hidden.contains($0.id) }
     }
 
     func setAside(_ problem: PossibleProblem) -> ReviewUndo? {
@@ -137,12 +148,12 @@ extension AppState {
     /// Recurring charges the person hasn't confirmed or set aside, soonest first.
     var recurringToReview: [RecurringPayment] {
         guard isReady else { return [] }
-        return watchedLedger.recurringToReview(decisions: reviewDecisions)
+        return watchedLedger.recurringToReview(decisions: settledDecisions)
     }
 
     /// Recurring charges in one currency, without the ones the person said aren't recurring.
     func recurring(asOf date: Date) -> [RecurringPayment] {
-        let hidden = reviewDecisions.notBills
+        let hidden = notRecurring
         if let watched, watched.revision == ledgerRevision, watched.through == date {
             let unit = currency.uppercased()
             return watched.recurring.filter { $0.currency.uppercased() == unit && !hidden.contains($0.id) }
@@ -184,8 +195,7 @@ extension AppState {
     /// recurring charge the person hasn't set aside.
     var paydayForecasts: [PaydayForecast] {
         guard isReady else { return [] }
-        let bills = watchedLedger.recurring.filter { !reviewDecisions.notBills.contains($0.id) }
-        return PaydayForecaster.forecasts(snapshot: forecastLedger, bills: bills, asOf: throughToday)
+        return PaydayForecaster.forecasts(snapshot: forecastLedger, bills: activeBills, asOf: throughToday)
             .filter { forecast in snapshot.accounts.first { $0.id == forecast.accountID }?.currency.uppercased() == currency }
     }
 }

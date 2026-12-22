@@ -64,12 +64,18 @@ public struct CardPlan: Sendable {
         case limit(Limit)
         case activate(card: String, rule: EarningRule)
         case fee(card: String, amount: Decimal, due: Date)
+        /// Credits with something left that end on the same day.
+        case credits(card: String, [CardCredits.Status], last: Date)
+        /// A welcome bonus that spending so far won't reach.
+        case bonus(card: String, CardCredits.Bonus)
 
         public var id: String {
             switch self {
             case .limit(let limit): "limit." + limit.id
             case .activate(let card, let rule): "activate." + card + rule.id.uuidString
             case .fee(let card, _, _): "fee." + card
+            case .credits(let card, _, let last): "credits." + card + String(Int(last.timeIntervalSinceReferenceDate))
+            case .bonus(let card, _): "bonus." + card
             }
         }
     }
@@ -85,6 +91,8 @@ public struct CardPlan: Sendable {
     public let categories: [CategoryResult]
     public let reviews: [Review]
     public let reminders: [Reminder]
+    /// Each card's credits and welcome bonus.
+    public let credits: [CardCredits]
     public let usage: CapUsage
     /// Purchases on every credit account in the period, linked to a card's terms or not.
     public let cardSpending: Decimal
@@ -97,8 +105,14 @@ public struct CardPlan: Sendable {
     /// Never negative: a refund can take back more on the best card than on the one used.
     public var missed: Decimal { max(0, categories.reduce(0) { $0 + $1.missed }) }
 
-    /// - Parameter fees: the next known fee date for each card, by card ID.
-    public init(analytics: LedgerAnalytics, cards: [RewardCard], linked: [String: RewardCard], fees: [String: Date] = [:], through end: Date, digits: Int) {
+    /// - Parameters:
+    ///   - fees: the next known fee date for each card, by card ID.
+    ///   - credits: each card's credits, whose use in the last 12 months counts against its fee.
+    public init(analytics: LedgerAnalytics, cards held: [RewardCard], linked links: [String: RewardCard], fees: [String: Date] = [:],
+                credits: [CardCredits] = [], through end: Date, digits: Int) {
+        let used = Dictionary(credits.map { ($0.card, $0.use.amount) }, uniquingKeysWith: { first, _ in first })
+        let cards = held.map { card in used[card.id].map(card.crediting) ?? card }
+        let linked = links.mapValues { card in used[card.id].map(card.crediting) ?? card }
         let calendar = analytics.calendar, today = calendar.startOfDay(for: end)
         let start = calendar.date(byAdding: .day, value: 1, to: calendar.date(byAdding: .year, value: -1, to: today) ?? today) ?? today
         let accounts = analytics.snapshot.accounts.filter { $0.currency.caseInsensitiveCompare(analytics.currency) == .orderedSame }
@@ -108,6 +122,7 @@ public struct CardPlan: Sendable {
         from = start
         through = end
         self.cards = cards
+        self.credits = credits
 
         var usage = CapUsage()
         for (account, card) in linked { usage.add(card.capUsage(rows, accountID: account, calendar: calendar)) }
@@ -186,6 +201,11 @@ public struct CardPlan: Sendable {
             if card.annualFee > 0, let due = fees[card.id].flatMap({ Self.next($0, after: today, calendar: calendar) }), due <= month {
                 reminders.append(.fee(card: card.id, amount: card.annualFee, due: due))
             }
+        }
+        for item in credits {
+            if let bonus = item.bonus, bonus.isAtRisk { reminders.append(.bonus(card: item.card, bonus)) }
+            let ending = Dictionary(grouping: item.statuses.filter { $0.isExpiring(on: today, calendar: calendar) }) { $0.lastDay ?? today }
+            for last in ending.keys.sorted() { reminders.append(.credits(card: item.card, ending[last] ?? [], last: last)) }
         }
         self.reminders = reminders
     }
