@@ -58,7 +58,9 @@ struct WorkbookEntryView: View {
                 Text("This search used a private merchant name. Start a new search by category or date to include those transactions.")
                     .font(.role(.body)).fixedSize(horizontal: false, vertical: true)
             case .search(let question, _): search(question)
-            case .claude(let answer): claude(answer)
+            case .claude(let answer):
+                if let proposal = state.proposal(entry.id) { ProposalCard(state: state, entry: entry.id, record: proposal, privacy: privacy) }
+                else { claude(answer) }
             }
         }
         .accessibilityElement(children: .contain)
@@ -571,7 +573,7 @@ private struct Chip: View {
 }
 
 /// Lays chips out in rows, wrapping to the next row when one is full.
-private struct ChipFlow: Layout {
+struct ChipFlow: Layout {
     var spacing: CGFloat = Space.x2
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

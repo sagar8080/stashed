@@ -111,6 +111,8 @@ private struct WorkbookContent: View {
     @State private var choosingProvider = false
     @State private var pendingChat: ChatPrompt?
     @State private var problem: String?
+    /// The one thing missing from a change the person asked for.
+    @State private var clarification: String?
     @State private var renaming: Workbook.Page?
     @State private var deleting: Workbook.Page?
     @FocusState private var focused: Bool
@@ -338,6 +340,7 @@ private struct WorkbookContent: View {
         selected = id
         text = id.flatMap { drafts[$0] } ?? ""
         problem = nil
+        clarification = nil
         focused = true
     }
 
@@ -438,6 +441,7 @@ private struct WorkbookContent: View {
             if let problem {
                 Text(problem).font(.role(.body)).foregroundStyle(.attention).lineLimit(3)
             }
+            if let clarification { Text(clarification).font(PS.strong).lineLimit(3).accessibilityIdentifier("ask-clarification") }
             if !isBusy, let entry = page?.entries.last, case .claude(let answer) = entry.answer,
                answer.snapshot == state.answerSnapshot, answer.currency == state.currency,
                let table = answer.tables.last, let result = table.presentation(currency: answer.currency) {
@@ -530,6 +534,7 @@ private struct WorkbookContent: View {
         let question = (question ?? text).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty, !isBusy, !state.snapshot.accounts.isEmpty else { return }
         problem = nil
+        clarification = nil
         guard let pageID = pageID ?? page?.id ?? state.addWorkbookPage() else { return }
         selected = pageID
         let id = UUID()
@@ -560,6 +565,17 @@ private struct WorkbookContent: View {
                     if text.trimmingCharacters(in: .whitespacesAndNewlines) == question { text = "" }
                     focused = true
                 } catch { if !Task.isCancelled { problem = "Couldn’t calculate this scenario. Please try again." } }
+                return
+            }
+            let (change, certain) = await state.readProposal(question)
+            guard preparationID == id, !Task.isCancelled, opened == state.session, page?.id == pageID, !state.isLocked else { return }
+            if change != .none, certain || local || state.assistantEngine?.engine.isCloud != true {
+                if case .ask(let missing, let choices) = change, choices.isEmpty {
+                    // The sentence stays in the field, ready to finish.
+                    clarification = missing
+                    if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { text = question }
+                } else if state.addProposal(change, question: question, to: pageID), text.trimmingCharacters(in: .whitespacesAndNewlines) == question { text = "" }
+                focused = true
                 return
             }
             guard let chat = await state.assistantChat(for: pageID, local: local) else {
@@ -594,7 +610,8 @@ private struct WorkbookContent: View {
 
     private func askAgain(_ entry: Workbook.Entry, on page: UUID, local: Bool = false) {
         guard privacy.display(entry.question) == entry.question else { return }
-        ask(entry.question, replacing: entry.id, on: page, local: local)
+        // An approved change keeps its own card, with Undo.
+        ask(entry.question, replacing: state.proposal(entry.id) == nil ? entry.id : nil, on: page, local: local)
     }
 
     private func sendChat(_ item: ChatPrompt) {

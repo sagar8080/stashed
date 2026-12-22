@@ -304,6 +304,7 @@ final class AppState {
     /// Replaces the engine in checks, so they don't depend on which models this Mac has.
     @ObservationIgnored var testEngine: (any MerchantCategorizing)?
     @ObservationIgnored var testAssistant: (any AssistantEngine)?
+    @ObservationIgnored var testProposalReader: (any ProposalWordingReader)?
     @ObservationIgnored var testChargeExplainer: (any ChargeExplaining)?
     #endif
     private(set) var imports: [ImportRecord] = []

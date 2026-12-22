@@ -43,14 +43,15 @@ extension AppState {
         let ignored = reviewDecisions.notBills, settings = intelligence
         let hidden = journal?.presented.hidden ?? [], invalid = journal?.invalidSources ?? []
         let cache = watched.flatMap { $0.revision == rev && $0.through == through ? $0.recurring : nil }
-        let edits = overlay, raw = rawSnapshot
+        let edits = overlay, raw = rawSnapshot, plans = preferences
         let book = try? await Self.background {
             let accounts = ledger.accounts.filter { $0.currency.uppercased() == unit }
                 .map { AssistantBook.Account(id: $0.id, name: $0.name, kind: Self.kindName($0.kind)) }
             let bills = cache ?? LedgerAnalytics(snapshot: ledger, currency: unit).recurring(asOf: through)
             return AssistantBook(snapshot: ledger, currency: unit, accounts: accounts, categories: edits.categoryNames(in: raw),
                                  recurring: bills.filter { !ignored.contains($0.id) }, today: through,
-                                 hidden: hidden, invalidSources: invalid)
+                                 hidden: hidden, invalidSources: invalid,
+                                 proposals: ProposalBook(presented: ledger, raw: raw, overlay: edits, budgets: plans.budgets, goals: plans.goals, currency: unit, today: through))
         }
         guard let book, isReady, !isLocked, session == opened, ledgerRevision == rev, unit == currency,
               settings == intelligence, !Task.isCancelled else { return nil }
@@ -88,6 +89,8 @@ final class AssistantChat {
         var steps: [AssistantStep] = []
         /// What each tool worked out, with exact figures, for the person.
         var tables: [AssistantTable] = []
+        /// A change the assistant asked Stashed to show, already checked by code.
+        var proposal: ProposalReading?
         /// The answer so far, with ids still in it.
         var text = ""
         var isWriting = true
@@ -290,12 +293,17 @@ final class AssistantChat {
         if let index = turns.indices.last {
             turns[index].steps.append(reply.step)
             if let table = reply.table { turns[index].tables.append(table) }
+            if let proposal = reply.proposal { turns[index].proposal = proposal }
         }
     }
 
     /// Puts a finished answer on the page, unless the ledger locked or changed workspace meanwhile.
     private func keep(_ turn: Turn) {
         guard let state, current else { return }
+        if let proposal = turn.proposal {
+            let id = turn.replaces ?? turn.id, steps = engine.isCloud ? [AssistantStep(title: "Your question", sent: turn.prompt)] + turn.steps : []
+            if state.addProposal(proposal, question: turn.question, to: page, entry: id, asked: turn.asked, engine: engine, steps: steps, replacing: turn.replaces) { return }
+        }
         let rendering = render(turn)
         let question = AssistantStep(title: "Your question", sent: turn.prompt)
         let answer = Workbook.ClaudeAnswer(text: rendering.text, tables: turn.tables, steps: engine.isCloud ? [question] + turn.steps : [],

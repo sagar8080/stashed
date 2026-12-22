@@ -175,6 +175,9 @@ public struct ProposalReader: Sendable {
         return read(sentence)
     }
 
+    /// Goals with the same name, whatever the case and punctuation.
+    public static func isSameName(_ a: String, _ b: String) -> Bool { fold(a) == fold(b) }
+
     /// Whether a line could be asking for a change at all. A cloud assistant can't propose one
     /// unless the person's own question passes this.
     public static func mayAskForChange(_ line: String) -> Bool {

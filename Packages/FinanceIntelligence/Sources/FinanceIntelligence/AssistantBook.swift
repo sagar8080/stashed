@@ -254,7 +254,10 @@ public actor AssistantBook {
 
     /// The opening message: today's date, the currency, category names, accounts by kind and
     /// the months with data, then the question.
-    public func opening(question: String) -> String {
+    public func opening(question: String) -> String { overview() + "\n\n" + followUp(question: question) }
+
+    /// The same context without a question, for an app that connects to Stashed.
+    public func overview() -> String {
         let months = rows.map(\.date)
         let range = months.min().flatMap { first in months.max().map { "\(month(first)) to \(month($0))" } } ?? "none"
         let categories = categoryNames.keys.sorted().map(categoryLabel)
@@ -264,8 +267,6 @@ public actor AssistantBook {
         Categories: \(categories.isEmpty ? "none" : categories.joined(separator: "; "))
         Accounts: \(accountLines.isEmpty ? "none" : accountLines.joined(separator: "; "))
         Months with transactions: \(range)
-
-        \(followUp(question: question))
         """
     }
 
@@ -446,6 +447,12 @@ public actor AssistantBook {
                                    context: context(.comparison, filter, grouping, b, rowsB, prior: a, earlier: rowsA,
                                                     groups: right, previous: left))
         return reply(title, lines.joined(separator: "\n"), table: table)
+    }
+
+    /// The search for an app the person connected, where the words are its whole question.
+    public func findMerchants(named words: [String]) -> AssistantReply {
+        setQuestion(words.joined(separator: " "))
+        return findMerchants(words)
     }
 
     /// Merchants whose names contain words the person typed. The model can't search for a word

@@ -76,6 +76,7 @@ extension AppState {
             guard let index = workbook.pages.firstIndex(where: { $0.id == page }) else { return }
             workbook.pages[index].entries.removeAll { $0.id == entry }
         }
+        if proposal(entry) != nil { saveProposal(nil, for: entry) }
     }
 
     func renameWorkbookPage(_ page: UUID, to title: String) {
@@ -94,6 +95,11 @@ extension AppState {
         updateWorkbook {
             $0.pages.removeAll { $0.id == page }
             if $0.lastConversation == page { $0.lastConversation = nil }
+        }
+        // Changes asked for on this page go with it.
+        let kept = Set(workbook.pages.flatMap(\.entries).map(\.id.uuidString))
+        if feature(SavedProposals.self).records.keys.contains(where: { !kept.contains($0) }) {
+            updateFeature(SavedProposals.self) { $0.records = $0.records.filter { kept.contains($0.key) } }
         }
     }
 
