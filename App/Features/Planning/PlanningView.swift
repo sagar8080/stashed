@@ -79,7 +79,7 @@ struct PlanningEntry: View {
         } label: {
             HStack(spacing: Space.x2) {
                 Text(row.date.formatted(.dateTime.month(.abbreviated).day())).font(.role(.caption)).foregroundStyle(Color.textSecondary).fixedSize()
-                CategoryIcon(category: row.category)
+                MerchantMark(name: row.displayName, category: row.category)
                 VStack(alignment: .leading, spacing: Space.x1) {
                     Text(row.displayName).lineLimit(1)
                     Text(row.category).font(.role(.caption)).foregroundStyle(Color.textSecondary).lineLimit(1)

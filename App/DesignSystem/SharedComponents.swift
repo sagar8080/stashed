@@ -134,7 +134,7 @@ struct AttentionRow<Actions: View>: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: Space.x3) {
-            if let category { CategoryIcon(category: category, size: 34) }
+            if let category { MerchantMark(name: title, category: category) }
             else {
                 Image(systemName: symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(urgent ? Color.attention : Color.accent)
                     .frame(width: 34, height: 34).background(PS.tint, in: RoundedRectangle(cornerRadius: 10, style: .continuous)).accessibilityHidden(true)

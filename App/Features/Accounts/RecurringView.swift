@@ -80,7 +80,7 @@ struct RecurringView: View {
                 Text("Renewing in the next 30 days").font(.role(.bodyStrong))
                 ForEach(due) { payment in
                     HStack {
-                        CategoryIcon(category: payment.category)
+                        MerchantMark(name: payment.merchantName, category: payment.category)
                         VStack(alignment: .leading, spacing: Space.half) {
                             Text(payment.merchantName)
                             Caption(payment.frequency.rawValue.capitalized + ", " + payment.nextDate.formatted(.dateTime.month(.abbreviated).day()))
@@ -196,6 +196,7 @@ struct RecurringView: View {
             HStack(spacing: Space.x3) {
                 Text(charge.date.formatted(.dateTime.month(.abbreviated).day())).font(.role(.caption))
                     .monospacedDigit().foregroundStyle(Color.textSecondary).frame(width: 44, alignment: .leading)
+                MerchantMark(name: payment.merchantName, category: payment.category)
                 VStack(alignment: .leading, spacing: Space.x1) {
                     Text(payment.merchantName).font(.role(.bodyStrong))
                     Text("\(payment.frequency.rawValue.capitalized), \(payment.category)").font(.role(.caption)).foregroundStyle(Color.textSecondary)

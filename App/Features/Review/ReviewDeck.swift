@@ -90,7 +90,7 @@ struct ReviewDeck: View {
                 Text(kind)
             }.font(.role(.bodyStrong)).foregroundStyle(urgent ? Color.attention : .textSecondary)
             HStack(alignment: .center, spacing: Space.x4) {
-                if let category { CategoryIcon(category: category, size: 48) }
+                if let category { MerchantMark(name: title, category: category, size: 48) }
                 else { Image(systemName: symbol).font(.role(.title)).foregroundStyle(Color.accent).frame(width: 48, height: 48)
                     .background(Color.accentWash, in: RoundedRectangle(cornerRadius: Radius.container)).accessibilityHidden(true) }
                 VStack(alignment: .leading, spacing: Space.half) {

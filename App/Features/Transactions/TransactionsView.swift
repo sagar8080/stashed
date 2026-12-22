@@ -462,11 +462,10 @@ struct TransactionRows: View {
                     Button { press(row.id, in: visible) } label: {
                         HStack(spacing: Space.x3) {
                             if picking { mark(isPicked) }
-                            Image(systemName: CategoryStyle.symbol(for: item.category))
-                                .pulseSymbol(.category(item.category)).accessibilityHidden(true)
+                            MerchantMark(name: item.displayName, category: item.category)
                             VStack(alignment: .leading, spacing: Space.x1) {
                                 HStack(spacing: Space.x2) { Text(item.displayName).font(PS.strong).lineLimit(1).layoutPriority(1); marks(item) }
-                                Text(item.category + " • " + row.accountName)
+                                Text(item.category + ", " + row.accountName)
                                     .font(PS.small).foregroundStyle(PS.secondary).lineLimit(1)
                             }
                             Spacer(minLength: Space.x1)
@@ -502,6 +501,7 @@ struct TransactionRows: View {
             }.width(min: 86, ideal: 108, max: 130)
             TableColumn("Merchant") { row in
                 HStack(spacing: Space.x2) {
+                    MerchantMark(name: row.transaction.displayName, category: row.transaction.category, size: 24, showsCategory: false)
                     Text(row.transaction.displayName).font(.role(.bodyStrong)).lineLimit(1).layoutPriority(1)
                     marks(row.transaction)
                     if row.transaction.isPending { Image(systemName: "clock").foregroundStyle(.textSecondary).help("Pending").accessibilityLabel("Pending") }
