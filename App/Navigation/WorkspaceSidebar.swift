@@ -1,7 +1,7 @@
 import FinanceCore
 import SwiftUI
 
-/// Pinned destinations live outside the scroll view, even in a compact window.
+/// The eight areas. The screens inside one are tabs at the top of the window.
 struct WorkspaceSidebar: View {
     let state: AppState
     let open: (Destination) -> Void
@@ -12,10 +12,6 @@ struct WorkspaceSidebar: View {
     @State private var browsing = false
     @State private var expanded = false
 
-    static let pinned: [Destination] = [.pulse, .overview, .workbook]
-    static let money: [Destination] = [.transactions, .spend, .flow, .portfolio]
-    static let explore: [Destination] = [.charts, .goalJourney, .opportunities]
-
     private var available: Bool { state.isReady && !state.workspaceHidden }
     private var needsReview: Bool { state.reviewIsPrepared && state.reviewCount > 0 }
     private var selected: Destination { state.destination }
@@ -24,25 +20,15 @@ struct WorkspaceSidebar: View {
         VStack(alignment: .leading, spacing: 0) {
             brand.padding(.vertical, compact ? Space.x2 : Space.x3)
             if available {
-                VStack(spacing: Space.half) {
-                    ForEach(Self.pinned) { destination in link(destination) }
-                }
-                Divider().padding(.horizontal, Space.x2).padding(.top, Space.x3)
                 ScrollView {
                     VStack(alignment: .leading, spacing: Space.half) {
-                        heading("Money")
-                        ForEach(Self.money) { destination in link(destination) }
-                        accounts
-                        heading("Explore")
-                        ForEach(Self.explore) { destination in link(destination) }
-                        if needsReview || (state.personalReady && !state.statementDrafts.isEmpty) {
-                            heading("Inbox")
-                            if needsReview { link(.review, count: state.reviewCount) }
-                            if state.personalReady && !state.statementDrafts.isEmpty {
-                                Button { state.showingStatementReview = true } label: {
-                                    row("Imports", symbol: "tray.and.arrow.down", count: state.statementDrafts.count)
-                                }.buttonStyle(.row).disabled(state.isBusy)
-                                .accessibilityIdentifier("review-statement-drafts")
+                        ForEach(Area.allCases) { area in
+                            switch area {
+                            case .accounts: accounts
+                            case .activity:
+                                link(area, count: needsReview ? state.reviewCount : nil)
+                                if state.personalReady, !state.statementDrafts.isEmpty { imports }
+                            default: link(area)
                             }
                         }
                     }.padding(.bottom, Space.x3)
@@ -59,12 +45,6 @@ struct WorkspaceSidebar: View {
         .onGeometryChange(for: Bool.self) { $0.size.height < 650 } action: { compact = $0 }
         .onChange(of: available) { if !available { expanded = false; browsing = false } }
         .onChange(of: state.isSample) { expanded = false; browsing = false }
-    }
-
-    private func heading(_ title: String) -> some View {
-        Text(title).font(.role(.caption)).fontWeight(.semibold).foregroundStyle(PS.secondary)
-            .padding(.leading, Space.x3).padding(.top, compact ? Space.x2 : Space.x4).padding(.bottom, Space.x1)
-            .accessibilityAddTraits(.isHeader)
     }
 
     private func row(_ name: String, symbol: String, active: Bool = false,
@@ -92,16 +72,24 @@ struct WorkspaceSidebar: View {
         if destination == .workbook { state.ask() } else { open(destination) }
     }
 
-    private func link(_ destination: Destination, count: Int? = nil) -> some View {
-        Button { navigate(destination) } label: {
-            row(destination.navigationTitle, symbol: destination.symbol, active: selected == destination,
-                count: count, shortcut: destination == .workbook)
+    private func link(_ area: Area, count: Int? = nil) -> some View {
+        let active = Area(selected) == area
+        return Button { navigate(area.destinations[0]) } label: {
+            row(area.rawValue, symbol: area.symbol, active: active, count: count, shortcut: area == .ask)
         }.buttonStyle(.row(radius: 8))
-        .accessibilityLabel(destination.navigationTitle)
-        .accessibilityValue(count.map(String.init) ?? "")
-        .help(destination.subtitle)
-        .accessibilityIdentifier("pulse-" + String(describing: destination))
-        .accessibilityAddTraits(selected == destination ? .isSelected : [])
+        .accessibilityLabel(area.rawValue)
+        .accessibilityValue(count.map { AppState.count($0, "item") + " to review" } ?? "")
+        .help(ListFormatter.localizedString(byJoining: area.destinations.map(\.navigationTitle)))
+        .accessibilityIdentifier("area-" + String(describing: area))
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    private var imports: some View {
+        Button { state.showingStatementReview = true } label: {
+            row("Imports", symbol: "doc.badge.clock", count: state.statementDrafts.count).padding(.leading, Space.x4)
+        }.buttonStyle(.row(radius: 8)).disabled(state.isBusy)
+            .accessibilityLabel("Imports to review").accessibilityValue(String(state.statementDrafts.count))
+            .accessibilityIdentifier("review-statement-drafts")
     }
 
     @ViewBuilder private var accounts: some View {
@@ -129,10 +117,8 @@ struct WorkspaceSidebar: View {
     }
 
     private var browserButton: some View {
-        let other = !(Self.pinned + Self.money + Self.explore + [.accounts]).contains(selected)
-            && !(selected == .review && needsReview)
-        return Button { browsing.toggle() } label: {
-            row("All screens", symbol: "square.grid.3x3", active: other)
+        Button { browsing.toggle() } label: {
+            row("All screens", symbol: "square.grid.3x3")
         }.buttonStyle(.row).accessibilityIdentifier("sidebar-all-screens")
             .popover(isPresented: $browsing, arrowEdge: .trailing) {
                 ScreenDirectory(current: selected, open: navigate)
@@ -189,15 +175,12 @@ struct ScreenDirectory: View {
     @State private var query = ""
     @FocusState private var searching: Bool
 
-    static let groups: [(title: String, screens: [Destination])] = [
-        ("Reports", [.pulse, .overview, .today, .netWorth, .history, .charts, .workbook]),
-        ("Money", [.accounts, .transactions, .review, .categories, .spend, .flow, .recurring]),
-        ("Planning", [.portfolio, .goalJourney, .opportunities, .budgets, .savings, .cards, .shopping, .insights])
-    ]
+    /// Three columns, so all eight areas fit without scrolling.
+    static let columns: [[Area]] = [[.home, .activity, .cards], [.spending, .accounts], [.plan, .investments, .ask]]
 
     static func results(for text: String) -> [Destination] {
         let term = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let all = groups.flatMap(\.screens)
+        let all = Area.allCases.flatMap(\.destinations)
         return term.isEmpty ? all : all.filter { $0.navigationTitle.localizedCaseInsensitiveContains(term) }
     }
 
@@ -217,29 +200,34 @@ struct ScreenDirectory: View {
                 Text("No matching screens").foregroundStyle(PS.secondary).padding(Space.x2)
             } else {
                 HStack(alignment: .top, spacing: Space.x2) {
-                    ForEach(Self.groups, id: \.title) { group in
-                        let matches = group.screens.filter(results.contains)
-                        if !matches.isEmpty {
-                            VStack(alignment: .leading, spacing: Space.half) {
-                                Text(group.title).font(.role(.caption)).fontWeight(.semibold)
-                                    .foregroundStyle(PS.secondary).padding(.leading, Space.x2).padding(.bottom, Space.x1)
-                                ForEach(matches) { screen in
-                                    Button { open(screen) } label: {
-                                        HStack(spacing: Space.x2) {
-                                            Image(systemName: screen.symbol).frame(width: 18)
-                                            Text(screen.navigationTitle).lineLimit(1)
-                                        }.font(PS.small).padding(.horizontal, Space.x2)
-                                            .frame(maxWidth: .infinity, minHeight: 29, alignment: .leading)
-                                            .foregroundStyle(screen == current ? PS.accent : PS.ink)
-                                            .background(screen == current ? PS.tint : Color.clear, in: RoundedRectangle(cornerRadius: 6))
-                                    }.buttonStyle(.row).accessibilityAddTraits(screen == current ? .isSelected : [])
-                                }
-                            }.frame(width: 158)
-                        }
+                    ForEach(Self.columns, id: \.self) { areas in
+                        VStack(alignment: .leading, spacing: Space.x3) {
+                            ForEach(areas) { area in
+                                let matches = area.destinations.filter(results.contains)
+                                if !matches.isEmpty { group(area, screens: matches) }
+                            }
+                        }.frame(width: 158, alignment: .topLeading)
                     }
                 }
             }
         }.frame(width: 490, height: 322, alignment: .topLeading)
             .padding(Space.x4).background(PS.sidebar).onAppear { searching = true }
+    }
+    private func group(_ area: Area, screens: [Destination]) -> some View {
+        VStack(alignment: .leading, spacing: Space.half) {
+            Text(area.rawValue).font(.role(.caption)).fontWeight(.semibold)
+                .foregroundStyle(PS.secondary).padding(.leading, Space.x2).padding(.bottom, Space.x1)
+            ForEach(screens) { screen in
+                Button { open(screen) } label: {
+                    HStack(spacing: Space.x2) {
+                        Image(systemName: screen.symbol).frame(width: 18)
+                        Text(screen.navigationTitle).lineLimit(1)
+                    }.font(PS.small).padding(.horizontal, Space.x2)
+                        .frame(maxWidth: .infinity, minHeight: 29, alignment: .leading)
+                        .foregroundStyle(screen == current ? PS.accent : PS.ink)
+                        .background(screen == current ? PS.tint : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                }.buttonStyle(.row).accessibilityAddTraits(screen == current ? .isSelected : [])
+            }
+        }
     }
 }

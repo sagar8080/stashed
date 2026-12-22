@@ -286,3 +286,49 @@ private func charge(_ id: String, _ date: Date, _ amount: Decimal, _ category: S
     #expect(!CardTemplate.isStale(rewardDay(2026, 12, 21), asOf: rewardDay(3, 1), calendar: rewardCalendar))
     #expect(CardTemplate.isStale(rewardDay(2026, 12, 21), asOf: rewardDay(3, 22), calendar: rewardCalendar))
 }
+
+@Test func theCardPlanPicksTheBestCardAndMovesOnWhenALimitIsUsed() {
+    let cap = EarningCap(amount: 1000, period: .quarter)
+    let grocery = RewardCard(id: "grocery", name: "Grocery", baseRate: 0.01, rules: [EarningRule(categories: ["Groceries"], rate: 0.05, capID: cap.id)],
+                             caps: [cap], annualFee: 50)
+    let flat = RewardCard(id: "flat", name: "Flat", baseRate: 0.02, rules: [])
+    func account(_ id: String, _ kind: AccountKind) -> FinancialAccount {
+        FinancialAccount(id: id, name: id, institution: "Harbor Bank", kind: kind, currency: "USD", balance: 0, asOf: rewardDay(3, 1))
+    }
+    func plan(_ rows: [LedgerTransaction]) -> CardPlan {
+        CardPlan(analytics: LedgerAnalytics(snapshot: LedgerSnapshot(accounts: [account("a", .credit), account("b", .credit), account("checking", .checking)],
+                                                                     transactions: rows), currency: "USD", calendar: rewardCalendar),
+                 cards: [grocery, flat], linked: ["a": grocery, "b": flat], fees: ["grocery": rewardDay(2020, 3, 20)], through: rewardDay(3, 1), digits: 2)
+    }
+    let early = charge("0", rewardDay(2026, 1, 5), 10, "Dining"), rent = charge("rent", rewardDay(1, 2), 1500, "Rent", on: "checking")
+    let first = plan([early, rent, charge("1", rewardDay(1, 5), 850, "Groceries"), charge("2", rewardDay(1, 6), 100, "Dining")])
+    #expect(first.picks.map(\.category) == ["Groceries"] && first.picks.first?.card == "grocery" && first.picks.first?.rate == Decimal(5) / 100)
+    #expect(first.everythingElse?.card == "flat" && first.everythingElse?.rate == Decimal(2) / 100)
+    // 42.50 + 1 earned. Dining would have earned 2 on the other card.
+    #expect(first.earned == Decimal(4350) / 100 && first.missed == 1 && first.cardSpending == 950)
+    #expect(first.limits.map(\.left) == [150] && first.limits.first?.lastDay == rewardDay(3, 31))
+    // 85% of the limit is used, and the fee falls due on March 20 each year.
+    #expect(first.reminders.map(\.id).sorted().map { $0.prefix(3) } == ["fee", "lim"])
+    // 43.50 against the 19 the flat card would have paid leaves 24.50, less than the fee.
+    let review = first.reviews.first { $0.id == "grocery" }
+    #expect(review?.value?.beyond == Decimal(2450) / 100 && review?.advice == .downgrade)
+    #expect(first.reviews.first { $0.id == "flat" }?.advice == .keepNoFee)
+
+    let second = plan([early, charge("1", rewardDay(1, 5), 1000, "Groceries")])
+    #expect(second.picks.isEmpty && second.limits.map(\.left) == [0])
+    // Without a year of records the fee isn't judged.
+    let short = plan([charge("1", rewardDay(1, 5), 100, "Groceries")])
+    #expect(short.reviews.first { $0.id == "grocery" }?.advice == .tooEarly(since: rewardDay(1, 5)))
+}
+
+@Test func activationRemindersRunFromTwoWeeksBeforeAQuarterUntilItEnds() {
+    func reminders(on day: Date, activated: Bool = false) -> Int {
+        let card = RewardCard(id: "r", name: "R", baseRate: 0.01, rules: [EarningRule(categories: ["Groceries"], rate: 0.05, from: rewardDay(1, 1),
+                                                                                     through: rewardDay(3, 31), needsActivation: true, isActivated: activated)])
+        return CardPlan(analytics: LedgerAnalytics(snapshot: LedgerSnapshot(accounts: []), currency: "USD", calendar: rewardCalendar), cards: [card],
+                        linked: [:], through: day, digits: 2).reminders.count
+    }
+    #expect(reminders(on: rewardDay(2026, 12, 17)) == 0 && reminders(on: rewardDay(2026, 12, 18)) == 1)
+    #expect(reminders(on: rewardDay(3, 31)) == 1 && reminders(on: rewardDay(4, 1)) == 0)
+    #expect(reminders(on: rewardDay(2, 1), activated: true) == 0)
+}

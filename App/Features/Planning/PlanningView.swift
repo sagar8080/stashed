@@ -10,8 +10,6 @@ struct PlanningView: View {
             switch state.destination {
             case .budgets: BudgetWorkspace(state: state) { editor = .budget($0) }
             case .savings: GoalWorkspace(state: state) { editor = .goal($0) }
-            case .cards: CardWorkspace(state: state) { editor = .card($0) }
-            case .shopping: PurchaseWorkspace(state: state)
             case .insights: InsightWorkspace(state: state) { editor = .goal($0) }
             default: EmptyView()
             }

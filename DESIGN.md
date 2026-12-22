@@ -14,15 +14,36 @@ Use the same warm canvas, paper panels, petrol selection, type scale and spacing
 
 Explain sharing in ordinary language. Show the reviewed question, recipient, context and local alternative before sending. Keep saved answers readable without exposing model instructions, serialized requests or diagnostic codes. Make a copy of the prepared details available only on explicit request. A saved failure describes a past attempt. Every waiting state needs a way out.
 
-## Pulse and Ask
+## Areas and screens
 
-Use [the Insights prototype](Design/Mockups/stashed-insights.html) as the visual reference for Pulse, Insights, Spending, Cash flow, Investments, Goals, Opportunities and Ask Stashed. These screens use the adaptive surfaces, typography, chart colors and illustrated cards in `App/DesignSystem/PulseStyle.swift`. Keep Pulse, Overview and Ask Stashed pinned above the scrolling list. Overview opens All Time. Group everyday destinations by purpose, put balances behind the Accounts disclosure, and keep every destination in the searchable All screens panel. Preserve the Navigate menu shortcuts. Use small monochrome symbols, one selected row and a single footer for workspace and appearance controls.
+Eight areas, always in this order in the sidebar. An area with several screens shows them as tabs at the top of the window, and opens on the first.
+
+| Area | Screens | Shortcut |
+| --- | --- | --- |
+| Home | Home, Overview | ⌘1 |
+| Activity | Transactions, Review, Categories | ⌘2 |
+| Spending | Spending, Cash flow, Insights, Patterns, History | ⌘6 |
+| Plan | Budgets, Goals, Recurring, Opportunities | ⌘3 |
+| Cards | Cards | ⌘7 |
+| Accounts | Accounts | ⌘8 |
+| Investments | Investments | ⌘9 |
+| Ask Stashed | Ask Stashed | ⌘5, ⌘K |
+
+Recurring keeps ⌘4. The numbers follow the shortcuts people already use, not the sidebar order. Put a new screen inside an area; don't add a ninth. Two screens that answer the same question become one. Every screen stays in the searchable All screens panel. Statements waiting for a decision show as Imports under Activity, and Activity carries the number of items to review. Use small monochrome symbols, one selected row and a single footer for workspace and appearance controls.
+
+**Home** answers four questions in this order: what is safe to spend, what needs attention, what is due, and what I am worth. Overview opens All time.
+
+**Cards** leads with which card to use for what. Reminders appear only when a limit is nearly used, a quarter needs activating or a fee is due. Judge a fee by what the card earns beyond the next-best card held, and only with a full year of records.
+
+## Dashboards and Ask
+
+Use [the Insights prototype](Design/Mockups/stashed-insights.html) as the visual reference for Insights, Spending, Cash flow, Investments, Opportunities and Ask Stashed. These screens use the adaptive surfaces, typography and chart colors in `App/DesignSystem/PulseStyle.swift`.
 
 - Default to all available net worth history. Break the line at missing months and distinguish estimates from reported balances.
 - Default monthly trends to full calendar months and the current month to date. Offer a separate same-day comparison. Keep the gauge, selection and entry list on the same dates. Leave missing periods blank. Show a rolling average only with three covered, comparable periods. Keep refunds in category changes.
 - Let people inspect the underlying ledger or continue in Ask. A suggested question stays editable until the person sends it. On wide screens supporting charts sit beside the answer. On narrow screens keep them in the conversation.
 - Keep hypothetical contributions separate from recorded balances. Show the rate, time horizon and contribution assumptions alongside projections. Scenario controls never move money.
-- Use the approved landscape illustrations as decoration. Amounts, account labels, merchants and charts come from the active workspace. Clear temporary choices on lock and workspace changes.
+- Use an illustration only where there is no content yet. Once there is, the content takes its place. Amounts, account labels, merchants and charts come from the active workspace. Clear temporary choices on lock and workspace changes.
 
 ## System
 
@@ -131,8 +152,7 @@ so sizes are fixed and the system text-size setting governs only the sidebar.
   marker where spending would be at an even pace, and a `BudgetStatusLabel` in words and a symbol beside it.
   A running month compares with the same days of the month before ("vs Oct 1–14"), never with a whole month;
   on its last day it compares with the whole month before.
-- **Sidebar** keeps Pulse, Overview and Ask Stashed pinned while Money, Explore and Inbox scroll.
-  Show Inbox only when there are transactions or imports to review. Expanding Accounts reveals exact
+- **Sidebar** lists the eight areas. Show Imports only when statements wait for a decision. Expanding Accounts reveals exact
   balances in the selected currency, grouped by type. Selecting an account opens its transactions.
   Debt keeps its minus sign and stays neutral. Keep the searchable All screens button above the footer.
 - **Toolbar** has at most three groups with one primary action on the trailing side.
@@ -208,8 +228,22 @@ Every figure on screen is exact or says that it is not.
 ## One frame for every screen
 
 - Every screen starts with `ScreenHeader` (name, one line without a full stop, controls on the right), inside `Metrics.screenInset` and capped at `Metrics.contentWidth`.
-- Use `MonthStepper` for calendar months. In a balance history, navigate only among dates with usable readings.
+- Use `PeriodControl` for months, and for "All time" where a screen offers it. In a balance history, navigate only among dates with usable readings.
 - Sheets are 654 pt wide and never change width while open.
+
+## Shared components
+
+One way to show each of these. Use the component, never a local version.
+
+| Component | Shows | Rules |
+| --- | --- | --- |
+| `AccountLabel` | An account: type symbol, name, bank, last four digits | In every row that names an account. Pickers and menus, which hold only text, use `AppState.label(for:)`, which has the same parts in the same order |
+| `EmptyMessage` | What belongs here, what is missing and the one action that fills it | Add a preview from the person's own records where there are any. Never sample figures |
+| `CoverageNote` | Which accounts and dates a figure includes, and what is left out | Beside any total that covers less than everything. Names the accounts left out |
+| `PeriodControl` | The month a screen shows, with All time where offered | On the right of `ScreenHeader`. Shared by every screen that follows the selected month |
+| `AttentionRow` | One problem: a word for its kind, what happened, why it matters and what to do | A symbol joins the word when it is urgent. One main action |
+| `StatCard` | One figure with one change line and an optional trend | Every card in a row has the same height and lines up, with or without a change or trend |
+| `TransactionInspector` | One transaction | Always in this order: name, facts, category, note, transfer, refund, receipt, corrections, privacy |
 
 ## The Floor, for SwiftUI
 
@@ -227,5 +261,5 @@ Not waivable. `Scripts/design-check.sh` enforces the mechanical ones outside `Ap
 
 ## Exports
 
-The tokens live in `App/DesignSystem/` (`Palette.swift`, `Tokens.swift`, `Money.swift`, `Components.swift`).
+The tokens live in `App/DesignSystem/` (`Palette.swift`, `Tokens.swift`, `Money.swift`, `Components.swift`, `SharedComponents.swift`).
 `Scripts/design-check.sh --table` prints every role's resolved hex value per appearance and every contrast ratio.

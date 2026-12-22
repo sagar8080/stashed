@@ -218,13 +218,7 @@ struct ReviewView: View {
             LazyVStack(spacing: 0) {
                 ForEach(problems) { problem in
                     VStack(alignment: .leading, spacing: Space.x2) {
-                        HStack(alignment: .firstTextBaseline, spacing: Space.x4) {
-                            VStack(alignment: .leading, spacing: Space.x1) {
-                                Text(problem.title).font(.role(.bodyStrong))
-                                Text(problem.detail).font(.role(.body)).foregroundStyle(.textSecondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            Spacer(minLength: Space.x2)
+                        AttentionRow(problem.label.text, title: problem.title, detail: problem.detail, urgent: problem.label.urgent) {
                             Button("Not a problem") { perform(state.setAside(problem)) }
                                 .accessibilityIdentifier("review-not-problem")
                         }
@@ -238,7 +232,7 @@ struct ReviewView: View {
                                 .font(.role(.caption)).foregroundStyle(.textSecondary)
                         }
                     }
-                    .padding(.vertical, Space.x3)
+                    .padding(.bottom, Space.x3)
                     Rule()
                 }
             }
@@ -282,19 +276,13 @@ struct ReviewView: View {
             }
             LazyVStack(spacing: 0) {
                 ForEach(payments) { payment in
-                    HStack(alignment: .center, spacing: Space.x4) {
-                        VStack(alignment: .leading, spacing: Space.x1) {
-                            Text(payment.merchantName).font(.role(.bodyStrong)).lineLimit(1)
-                            Text("\(payment.frequency.rawValue.capitalized), next on \(day(payment.nextDate)), \(accountName(payment.accountID))")
-                                .font(.role(.caption)).foregroundStyle(.textSecondary).lineLimit(1)
-                        }
-                        Spacer(minLength: Space.x2)
-                        Text(money(payment.amount, payment.currency, cents: true)).font(.role(.amount))
+                    AttentionRow("Recurring", title: payment.merchantName,
+                                 detail: "\(payment.frequency.rawValue.capitalized), next on \(day(payment.nextDate)), \(accountName(payment.accountID))",
+                                 amount: money(payment.amount, payment.currency, cents: true)) {
                         Button("Confirm") { perform(state.confirm([payment])) }
                         Button("Not recurring") { perform(state.setAside(payment)) }
                             .accessibilityIdentifier("review-not-recurring")
                     }
-                    .padding(.vertical, Space.x3)
                     Rule()
                 }
             }

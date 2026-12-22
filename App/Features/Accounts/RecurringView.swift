@@ -33,7 +33,7 @@ struct RecurringView: View {
             ScreenHeader(Destination.recurring.rawValue, subtitle: Destination.recurring.subtitle) {
                 if !payments.isEmpty {
                     let months = (0...12).reversed().compactMap { calendar.date(byAdding: .month, value: $0, to: current) }
-                    MonthStepper(month: Binding(get: { month }, set: { selectedMonth = $0 }), months: months, latest: months.first ?? current)
+                    PeriodControl(month: Binding(get: { month }, set: { selectedMonth = $0 }), months: months, latest: months.first ?? current)
                 }
             }
             VStack(alignment: .leading, spacing: PS.gap) {

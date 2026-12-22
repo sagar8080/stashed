@@ -18,7 +18,7 @@ struct StashedWidget: Widget {
             VStack(alignment: .leading, spacing: 12) {
                 Label("Stashed", systemImage: "waveform.path.ecg").font(.headline)
                 HStack(spacing: 8) {
-                    action("Pulse", "chart.bar", "pulse")
+                    action("Home", "house", "pulse")
                     action("Bills", "calendar", "bills")
                     action("Invest", "chart.line.uptrend.xyaxis", "portfolio")
                     action("Ask", "sparkles", "ask")

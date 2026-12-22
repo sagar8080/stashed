@@ -5,7 +5,7 @@ enum QuickDestination: String, AppEnum {
     case pulse, bills, portfolio, ask
     static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Stashed screen")
     static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [
-        .pulse: "Financial pulse", .bills: "Recurring payments", .portfolio: "Investments", .ask: "Ask Stashed"
+        .pulse: "Home", .bills: "Recurring payments", .portfolio: "Investments", .ask: "Ask Stashed"
     ]
     init?(url: URL) {
         guard let choice = Self(rawValue: url.lastPathComponent),
@@ -15,7 +15,7 @@ enum QuickDestination: String, AppEnum {
     @MainActor func open(in state: AppState) {
         guard state.isReady, !state.workspaceHidden, !state.isLocked else { return }
         switch self {
-        case .pulse: state.destination = .pulse
+        case .pulse: state.destination = .today
         case .bills: state.destination = .recurring
         case .portfolio: state.destination = .portfolio
         case .ask: state.ask()

@@ -110,23 +110,20 @@ struct StashedApp: App {
                     .disabled(state.workspaceHidden || state.isBusy)
             }
             CommandMenu("Navigate") {
-                ForEach(Destination.primary) { destination in
-                    Button(destination.navigationTitle) {
-                        openWindow(id: "workspace")
-                        if destination == .overview { state.overviewMonthly = false }
-                        state.destination = destination
-                    }
-                }
-                Divider()
-                ForEach(Array(Area.allCases.enumerated()), id: \.element) { index, area in
+                ForEach(Area.allCases) { area in
                     Button(area.rawValue) { openWindow(id: "workspace"); state.destination = area.destinations[0] }
-                        .keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
+                        .keyboardShortcut(KeyEquivalent(area.shortcut))
                 }
+                Button("Recurring") { openWindow(id: "workspace"); state.destination = .recurring }.keyboardShortcut("4")
                 Divider()
                 ForEach(Area.allCases.filter { $0.destinations.count > 1 }) { area in
                     Menu(area.rawValue) {
                         ForEach(area.destinations) { item in
-                            Button(item.navigationTitle) { openWindow(id: "workspace"); state.destination = item }
+                            Button(item.navigationTitle) {
+                                openWindow(id: "workspace")
+                                if item == .overview { state.overviewMonthly = false }
+                                state.destination = item
+                            }
                         }
                     }
                 }

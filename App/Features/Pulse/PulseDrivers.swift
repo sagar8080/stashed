@@ -89,7 +89,7 @@ extension PulseContent {
         }.pulseCard()
     }
 
-    private struct Merchant: Identifiable {
+    struct Merchant: Identifiable {
         let id: String
         let name: String
         let now: Decimal
@@ -97,7 +97,7 @@ extension PulseContent {
         let rows: [LedgerTransaction]
         var change: Decimal { now-before }
     }
-    private func merchants(_ category: PulseCategory) -> [Merchant] {
+    func merchants(_ category: PulseCategory) -> [Merchant] {
         let groups = Dictionary(grouping: category.rows + category.priorRows) { MerchantName.key($0.merchant) }
         return groups.compactMap { pair -> Merchant? in
             guard let first = pair.value.first else { return nil }

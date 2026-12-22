@@ -196,14 +196,13 @@ struct NetWorthView: View {
             if loaded != query {
                 ProgressView("Preparing balances").frame(maxWidth: .infinity).padding(Space.x8)
             } else if report == nil {
-                Label("Couldn’t prepare balances. Reopen Net Worth to try again.", systemImage: "exclamationmark.circle")
+                Label("Couldn’t prepare balances. Reopen Accounts to try again.", systemImage: "exclamationmark.circle")
                     .foregroundStyle(Color.attention)
             } else if let report, !report.readings.isEmpty {
                 WorthExplorer(state: state, readings: report.readings, currency: query.currency)
             } else {
-                VStack(spacing: Space.x2) {
-                    EmptyMessage(symbol: "chart.line.uptrend.xyaxis", title: "No balance reports yet",
-                                 detail: "Add a balance or connect an account to see your net worth in \(query.currency).")
+                EmptyMessage(symbol: "chart.line.uptrend.xyaxis", title: "No balance reports yet",
+                             detail: "Add a balance or connect an account to see your net worth in \(query.currency).") {
                     Button("Add account") { state.add() }.buttonStyle(PulseAction(primary: true))
                 }
             }

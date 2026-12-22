@@ -56,10 +56,9 @@ struct OverviewView: View {
                        let flow = report.lifetime ?? report.cashFlows[selectedMonth],
                        let transfers = report.transferDetails[selectedMonth] {
                         if let warning = state.bankWarning(currency: state.currency, month: allTime ? nil : selectedMonth) {
-                            HStack {
-                                Label(warning, systemImage: "clock").foregroundStyle(Color.attention)
+                            AttentionRow("Bank", title: warning, detail: "Totals may be missing recent entries.", urgent: true) {
                                 Button("Check bank activity") { state.add(.plaid) }
-                            }.font(.role(.caption)).padding(.bottom, Space.x3)
+                            }.padding(.top, Space.x3)
                         }
                         if state.personalReady, state.plaid?.banks.contains(where: {
                             $0.connected && $0.lastSync != nil && $0.needsCategoryRefresh
@@ -98,7 +97,7 @@ struct OverviewView: View {
                                 openLedger(.flow(branch, nil), proxy: proxy)
                             }, openWorth: {
                                 state.selectionDate = state.reference
-                                state.destination = .netWorth
+                                state.destination = .accounts
                             })
                             .reportSurface().padding(.top, Space.x5).id(OverviewSection.balance)
                         }
@@ -195,17 +194,14 @@ struct OverviewView: View {
     }
 
     private var firstAccount: some View {
-        VStack(alignment: .leading, spacing: Space.x4) {
-            Caption("Personal workspace")
-            Text("Your first account").font(.role(.title)).foregroundStyle(Color.text)
-            Text("Connect a bank or import a statement to see your cash flow. You can also record an account balance manually.")
-                .font(.role(.body)).foregroundStyle(Color.textSecondary).frame(maxWidth: 440, alignment: .leading)
+        EmptyMessage(symbol: "building.columns", title: "Your first account",
+                     detail: "Connect a bank or import a statement to see your cash flow. You can also record an account balance yourself.") {
             HStack {
                 Button("Connect SimpleFIN") { state.add(.bank) }.buttonStyle(.borderedProminent)
                 Button("Import a statement") { state.add(.file) }
                 Button("Add a balance") { state.add(.manual) }
             }
-        }.padding(.vertical, Space.x12).frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     private func masthead(_ period: BalanceBridgeMonth, flow: MonthlyCashFlow, report: OverviewReport) -> some View {
@@ -215,18 +211,11 @@ struct OverviewView: View {
         let spending = linked(cards.spending, flow: .spending)
         let net = linked(cards.net, flow: .all)
         return VStack(alignment: .leading, spacing: Space.x5) {
-            ScreenHeader("Overview", subtitle: allTime ? coverage(flow) : nil) {
-                HStack(spacing: Space.x3) {
-                    if !allTime {
-                        MonthStepper(month: Binding(get: { state.selectionDate }, set: { state.selectionDate = $0 }),
-                                     months: state.months, latest: state.reference, identifier: "overview-month")
-                    }
-                    Picker("Overview period", selection: Binding(get: { state.overviewMonthly }, set: { state.overviewMonthly = $0 })) {
-                        Text("All Time").tag(false)
-                        Text("Monthly").tag(true)
-                    }.pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityIdentifier("overview-period")
-                }
+            ScreenHeader("Overview", subtitle: allTime ? "Everything recorded" : "One month at a time") {
+                PeriodControl(month: Binding(get: { state.selectionDate }, set: { state.selectionDate = $0 }), months: state.months, latest: state.reference,
+                              allTime: Binding(get: { !state.overviewMonthly }, set: { state.overviewMonthly = !$0 }), identifier: "overview-month")
             }
+            coverage(flow, report: report)
             Group {
                 if contentWidth >= 820 {
                     // Net worth takes about a third, the three flows share the rest.
@@ -290,18 +279,19 @@ struct OverviewView: View {
         }.font(.role(.body)).accessibilityIdentifier("overview-income-details")
     }
 
-    private func coverage(_ flow: MonthlyCashFlow) -> String {
-        guard let first = flow.postings.last, let last = flow.postings.first else { return "No posted activity" }
-        let style = Date.FormatStyle.dateTime.month(.abbreviated).day().year()
-        let range = calendar.isDate(first.date, inSameDayAs: last.date) ? first.date.formatted(style)
-            : first.date.formatted(style) + " – " + last.date.formatted(style)
-        return "Posted activity, " + range
+    private func coverage(_ flow: MonthlyCashFlow, report: OverviewReport) -> CoverageNote {
+        let active = Set(flow.postings.map(\.accountID))
+        let dates = flow.postings.map(\.date)
+        guard let first = dates.min(), let last = dates.max() else { return CoverageNote("No posted activity in this period", incomplete: true) }
+        let quiet = report.accounts.filter { !active.contains($0.id) }
+        return CoverageNote(accounts: report.accounts.count - quiet.count, of: report.accounts.count, from: first, through: last,
+                            leftOut: quiet.isEmpty ? [] : ["no posted activity from " + ListFormatter.localizedString(byJoining: quiet.map(\.name))])
     }
 
     private func linked(_ card: StatCard, flow: CashFlowFilter?) -> some View {
         Button {
             if let flow { state.openLedger(month: selectedMonth, flow: flow, allTime: allTime) }
-            else { state.selectionDate = selectedMonth; state.destination = .netWorth }
+            else { state.selectionDate = selectedMonth; state.destination = .accounts }
         } label: { card }
         .buttonStyle(.row)
         .accessibilityIdentifier(card.identifier ?? "")

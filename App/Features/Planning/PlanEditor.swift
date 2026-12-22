@@ -18,19 +18,17 @@ func planningCategories(state: AppState, selected: String) -> [String] {
 }
 
 enum PlanEditor: Identifiable {
-    case budget(BudgetLimit?), goal(SavingsPlan?), card(CardPreference?)
+    case budget(BudgetLimit?), goal(SavingsPlan?)
     var id: String {
         switch self {
         case .budget(let model): "budget" + (model?.id.uuidString ?? "")
         case .goal(let model): "goal" + (model?.id.uuidString ?? "")
-        case .card(let model): "card" + (model?.id.uuidString ?? "")
         }
     }
     var title: String {
         switch self {
         case .budget(let x): x == nil ? "New budget" : "Edit budget"
         case .goal(let x): x == nil ? "New savings goal" : "Edit savings goal"
-        case .card(let x): x == nil ? "Add a rewards card" : "Edit rewards card"
         }
     }
 }
@@ -43,12 +41,6 @@ struct PlanEditorView: View {
     @State private var value = ""
     @State private var second = ""
     @State private var third = ""
-    @State private var fee = "0"
-    @State private var cap = ""
-    @State private var promo = false
-    @State private var begins = Date()
-    @State private var ends = Date()
-    @State private var accountID = ""
     @State private var confirmDelete = false
     var categories: [String] {
         planningCategories(state: state, selected: category)
@@ -66,22 +58,6 @@ struct PlanEditorView: View {
                     TextField("Target (\(state.currency))", text: $value).accessibilityIdentifier("plan-value")
                     TextField("Saved so far", text: $second).accessibilityIdentifier("plan-second")
                     TextField("Monthly contribution", text: $third).accessibilityIdentifier("plan-third")
-                case .card:
-                    TextField("Card name", text: $name).accessibilityIdentifier("plan-name")
-                    TextField("Base cashback (%)", text: $value).accessibilityIdentifier("plan-value")
-                    categoryPicker
-                    TextField("Category cashback (%)", text: $second).accessibilityIdentifier("plan-second")
-                    TextField("Monthly bonus spend limit (optional)", text: $cap)
-                    Toggle("Limited-time category rate", isOn: $promo)
-                    if promo {
-                        DatePicker("Starts", selection: $begins, displayedComponents: .date)
-                        DatePicker("Through", selection: $ends, displayedComponents: .date)
-                    }
-                    Picker("Account", selection: $accountID) {
-                        Text("Unlinked").tag("")
-                        ForEach(state.snapshot.accounts.filter { $0.kind == .credit && $0.currency.uppercased() == state.currency }) { Text(state.label(for: $0)).tag($0.id) }
-                    }.accessibilityIdentifier("plan-account")
-                    TextField("Annual fee (\(state.currency))", text: $fee).accessibilityIdentifier("plan-fee")
                 }
             }.textFieldStyle(.roundedBorder)
             HStack {
@@ -113,16 +89,10 @@ struct PlanEditorView: View {
             guard parsedMoney(value, currency: state.currency) != nil, let saved = parsedMoney(second, currency: state.currency),
                   let monthly = parsedMoney(third, currency: state.currency) else { return false }
             return !trimmed.isEmpty && first > 0 && saved >= 0 && monthly >= 0
-        case .card(let prior):
-            guard let bonus = parsedDecimal(second), let annual = parsedMoney(fee, currency: state.currency),
-                  cap.isEmpty || (parsedMoney(cap, currency: state.currency) ?? 0) > 0,
-                  !promo || Calendar.current.startOfDay(for: begins) <= Calendar.current.startOfDay(for: ends) else { return false }
-            return !trimmed.isEmpty && (0...100).contains(first) && (0...100).contains(bonus) && annual >= 0 &&
-                (accountID.isEmpty || !state.preferences.cards.contains { $0.accountID == accountID && $0.id != prior?.id })
         }
     }
     private var editing: Bool {
-        switch editor { case .budget(let x): x != nil; case .card(let x): x != nil; case .goal(let x): x != nil }
+        switch editor { case .budget(let x): x != nil; case .goal(let x): x != nil }
     }
     private func populate() {
         func str(_ n: Decimal) -> String { NSDecimalNumber(decimal: n).stringValue }
@@ -138,19 +108,6 @@ struct PlanEditorView: View {
         case .goal(let x):
             if let x { name = x.name; value = str(x.target); second = str(x.saved); third = str(x.monthly) }
             else { second = "0"; third = "0" }
-        case .card(let x):
-            if let x {
-                cap = x.terms?.monthlySpendCap.map(str) ?? ""
-                promo = x.terms?.from != nil
-                begins = x.terms?.from ?? Date()
-                ends = x.terms?.through ?? Date()
-                name = x.name; value = str(x.baseRate); category = x.category; second = str(x.bonusRate); fee = str(x.annualFee); accountID = x.accountID ?? "" }
-            else {
-                let available = state.snapshot.accounts.filter { account in
-                    account.kind == .credit && account.currency.uppercased() == state.currency && !state.preferences.cards.contains { $0.accountID == account.id }
-                }
-                if available.count == 1 { accountID = available[0].id }
-            }
         }
     }
     private func save() {
@@ -168,15 +125,6 @@ struct PlanEditorView: View {
                 let item = SavingsPlan(id: x?.id ?? UUID(), name: title, target: first, saved: saved, monthly: monthly, currency: state.currency)
                 if let i = prefs.goals.firstIndex(where: { $0.id == item.id }) { prefs.goals[i] = item }
                 else { prefs.goals.append(item) }
-            case .card(let x):
-                guard let bonus = parsedDecimal(second), let annual = parsedMoney(fee, currency: state.currency) else { return }
-                var item = CardPreference(id: x?.id ?? UUID(), name: title, baseRate: first, category: category, bonusRate: bonus, accountID: accountID.isEmpty ? nil : accountID, annualFee: annual, currency: state.currency)
-                if !cap.isEmpty || promo {
-                    item.terms = BonusTerms(monthlySpendCap: parsedMoney(cap, currency: state.currency),
-                                            from: promo ? begins : nil, through: promo ? ends : nil)
-                }
-                if let i = prefs.cards.firstIndex(where: { $0.id == item.id }) { prefs.cards[i] = item }
-                else { prefs.cards.append(item) }
             }
         }
         if written { dismiss() }
@@ -186,7 +134,6 @@ struct PlanEditorView: View {
             switch editor {
             case .budget(let x): prefs.budgets.removeAll { $0.id == x?.id }
             case .goal(let x): prefs.goals.removeAll { $0.id == x?.id }
-            case .card(let x): prefs.cards.removeAll { $0.id == x?.id }
             }
         }
         if written { dismiss() }

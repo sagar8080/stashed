@@ -15,8 +15,7 @@ private struct TodayReport: Sendable {
     var transfers = 0
     var recurring = 0
     var budgets: [BudgetSnapshot] = []
-    var worth: Decimal?
-    var worthTrend: [Decimal] = []
+    var worthHistory: [HistoryMonth] = []
     var recent: SpendingChange?
 
     var reviewCount: Int { problems.count + uncategorized + transfers + recurring }
@@ -59,6 +58,7 @@ struct TodayView: View {
         var accountID: String?
         var horizon: Int
         var trial: Decimal?
+        var bankStart: [String: Date]
     }
 
     private var calendar: Calendar { .current }
@@ -68,7 +68,7 @@ struct TodayView: View {
 
     private var request: Request {
         Request(revision: state.ledgerRevision, currency: currency, day: today, records: state.records, decisions: state.reviewDecisions,
-                saving: state.preferences.goals, budgets: state.preferences.budgets, accountID: accountID, horizon: horizon, trial: trial)
+                saving: state.preferences.goals, budgets: state.preferences.budgets, accountID: accountID, horizon: horizon, trial: trial, bankStart: state.bankHistoryStart)
     }
 
     var body: some View {
@@ -81,10 +81,12 @@ struct TodayView: View {
                 } else if let report {
                     LedgerHealthView(state: state)
                     lead(report).reportSurface()
-                    if !report.budgets.isEmpty { budgetStrip(report.budgets) }
                     lists(report).reportSurface()
+                    recap
+                    if !report.budgets.isEmpty { budgetStrip(report.budgets) }
+                    HomeWorth(history: report.worthHistory, currency: currency) { state.selectionDate = today; state.destination = .accounts }.reportSurface()
                     TodayInsights(state: state, events: report.base?.events, wide: wide)
-                    recent(report).reportSurface()
+                    if report.recent != nil { recent(report).reportSurface() }
                 } else {
                     ProgressView("Working out today").frame(maxWidth: .infinity).padding(Space.x12)
                 }
@@ -98,11 +100,11 @@ struct TodayView: View {
         .onChange(of: accountID) { resetTrial() }
         .task(id: query) {
             guard state.isReady, state.reviewIsPrepared, !state.snapshot.accounts.isEmpty, query == request else { return }
-            let analytics = state.analytics, bills = state.activeBills, through = state.throughToday, reference = state.reference
+            let analytics = state.analytics, original = state.rawSnapshot, bills = state.activeBills, through = state.throughToday, reference = state.reference
             let problems = state.possibleProblems, uncategorized = state.reviewGroupCount
             let transfers = state.suggestedTransfers.count, recurring = state.recurringToReview.count
             guard var next = try? await state.screenReport(for: query, build: {
-                try Self.load(query, analytics: analytics, bills: bills, through: through, reference: reference)
+                try Self.load(query, analytics: analytics, original: original, bills: bills, through: through, reference: reference)
             }), !Task.isCancelled, state.reviewIsPrepared, query == request else { return }
             next.problems = problems
             next.uncategorized = uncategorized
@@ -124,7 +126,7 @@ struct TodayView: View {
 
     // MARK: Working it out
 
-    nonisolated private static func load(_ query: Request, analytics: LedgerAnalytics, bills: [RecurringPayment],
+    nonisolated private static func load(_ query: Request, analytics: LedgerAnalytics, original: LedgerSnapshot, bills: [RecurringPayment],
                                          through: Date, reference: Date) throws -> TodayReport {
         let accountID = query.accountID, horizon = query.horizon, trial = query.trial
         let today = query.day, calendar = analytics.calendar
@@ -147,8 +149,7 @@ struct TodayView: View {
             }
         }
         try Task.checkCancellation()
-        result.worthTrend = analytics.netWorthHistory(ending: through).map(\.amount)
-        result.worth = result.worthTrend.last
+        result.worthHistory = PulseReport.history(analytics, original: original, through: through, bankStart: query.bankStart)
         result.budgets = analytics.outerBudgets(query.budgets).map { limit in
             BudgetSnapshot(limit: limit, activity: analytics.budgetActivity(category: limit.category, month: today, through: through))
         }.sorted { left, right in
@@ -176,7 +177,7 @@ struct TodayView: View {
     // MARK: Header
 
     private var header: some View {
-        ScreenHeader("Today", subtitle: state.reference.formatted(.dateTime.weekday(.wide).month(.wide).day())) {
+        ScreenHeader("Home", subtitle: state.reference.formatted(.dateTime.weekday(.wide).month(.wide).day())) {
             if let report, report.safe.count > 1, let current = chosen(report) {
                 Picker("Account", selection: Binding(get: { current.accountID }, set: { accountID = $0 })) {
                     ForEach(report.safe) { Text(accountName($0.accountID)).tag($0.accountID) }
@@ -192,17 +193,27 @@ struct TodayView: View {
     }
 
     private var firstAccount: some View {
-        VStack(alignment: .leading, spacing: Space.x4) {
-            Text("Your first account").font(.role(.heading))
-            Text("Connect your accounts to track cash flow, upcoming bills and spending.")
-                .font(.role(.body)).foregroundStyle(.textSecondary).frame(maxWidth: 440, alignment: .leading)
+        EmptyMessage(symbol: "building.columns", title: "Your first account",
+                     detail: "Connect your accounts to see what is safe to spend, what is due and what needs a look.") {
             HStack {
                 Button("Connect a bank") { state.add(.plaid) }.buttonStyle(.borderedProminent)
                 Button("Import a statement") { state.add(.file) }
                 Button("Add a balance") { state.add(.manual) }
             }
         }
-        .padding(.vertical, Space.x8).frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Last month in a few sentences, for the first week of a new one.
+    @ViewBuilder private var recap: some View {
+        if calendar.component(.day, from: state.reference) <= 7, let last = calendar.date(byAdding: .month, value: -1, to: state.reference),
+           let recap = state.recap(of: last) {
+            VStack(alignment: .leading, spacing: Space.x3) {
+                SectionHeader(last.formatted(.dateTime.month(.wide)) + " in review") {
+                    Button("Open the month") { state.showOverview(month: last) }.buttonStyle(.link)
+                }
+                ForEach(recap.lines.prefix(4), id: \.self) { Text($0).fixedSize(horizontal: false, vertical: true) }
+            }.reportSurface().accessibilityElement(children: .contain).accessibilityIdentifier("home-recap")
+        }
     }
 
     // MARK: Safe to spend and the forecast
@@ -476,7 +487,7 @@ struct TodayView: View {
     private func review(_ report: TodayReport) -> some View {
         let shown = Array(report.problems.prefix(3))
         return VStack(alignment: .leading, spacing: Space.x3) {
-            SectionHeader("To review") {
+            SectionHeader("Needs attention") {
                 if report.reviewCount > 0 {
                     Button("Show all \(report.reviewCount)") { state.destination = .review }
                         .buttonStyle(.link).accessibilityIdentifier("today-review-all")
@@ -514,62 +525,21 @@ struct TodayView: View {
         .accessibilityIdentifier("today-review")
     }
 
-    private func kind(_ problem: PossibleProblem) -> (label: String, urgent: Bool) {
-        switch problem.kind {
-        case .billLate: ("Late", true)
-        case .refundOverdue: ("Overdue", true)
-        case .duplicate: ("Duplicate", true)
-        case .unusualCharge: ("Unusual", true)
-        case .fees: ("Fees", false)
-        case .trialEnded: ("Trial ended", false)
-        case .chargeStopped: ("Stopped", false)
-        case .renewalDue: ("Renewal", false)
-        }
-    }
-
-    private func kindLabel(_ text: String, urgent: Bool) -> some View {
-        HStack(spacing: Space.x1) {
-            if urgent { Image(systemName: "exclamationmark.triangle.fill").imageScale(.small).accessibilityHidden(true) }
-            Text(text)
-        }
-        .font(.role(.bodyStrong)).foregroundStyle(urgent ? Color.attention : Color.textSecondary)
-        .frame(width: 96, alignment: .leading)
-    }
-
     private func problemRow(_ problem: PossibleProblem) -> some View {
-        let kind = kind(problem)
+        let kind = problem.label
+        let row = problem.evidence.first
         let estimate = [.billLate, .renewalDue].contains(problem.kind)
-        return HStack(alignment: .top, spacing: Space.x3) {
-            kindLabel(kind.label, urgent: kind.urgent)
-            VStack(alignment: .leading, spacing: Space.x1) {
-                Text(problem.title).font(.role(.bodyStrong))
-                Text(problem.detail).font(.role(.caption)).foregroundStyle(.textSecondary).lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: Space.x2)
-            if let row = problem.evidence.first {
-                Text((estimate ? "~" : "") + money(abs(row.amount), row.currencyCode(in: state.snapshot) ?? currency, cents: true))
-                    .font(.role(.amount))
-                Button("Show charges") { state.openLedger(transaction: row) }.controlSize(.small)
-            }
-            Button("Review") { state.destination = .review }.controlSize(.small)
+        return AttentionRow(kind.text, title: problem.title, detail: problem.detail,
+                            amount: row.map { (estimate ? "~" : "") + money(abs($0.amount), $0.currencyCode(in: state.snapshot) ?? currency, cents: true) },
+                            urgent: kind.urgent) {
+            if let row { Button("Show charges") { state.openLedger(transaction: row) } }
+            Button("Review") { state.destination = .review }
         }
-        .padding(.vertical, Space.x3)
-        .accessibilityElement(children: .contain)
     }
 
     private func countRow(_ label: String, _ title: String, _ detail: String) -> some View {
         VStack(spacing: 0) {
-            HStack(alignment: .top, spacing: Space.x3) {
-                kindLabel(label, urgent: false)
-                VStack(alignment: .leading, spacing: Space.x1) {
-                    Text(title).font(.role(.bodyStrong))
-                    Text(detail).font(.role(.caption)).foregroundStyle(.textSecondary)
-                }
-                Spacer(minLength: Space.x2)
-                Button("Review") { state.destination = .review }.controlSize(.small)
-            }
-            .padding(.vertical, Space.x3)
+            AttentionRow(label, title: title, detail: detail) { Button("Review") { state.destination = .review } }
             Rule()
         }
     }
@@ -619,10 +589,6 @@ struct TodayView: View {
     // MARK: The last 30 days
 
     private func recent(_ report: TodayReport) -> some View {
-        let trend = report.worthTrend
-        let worthChange: Change? = trend.count > 1 && trend[trend.count - 2] > 0
-            ? Change(amount: trend[trend.count - 1] - trend[trend.count - 2], fraction: (trend[trend.count - 1] - trend[trend.count - 2]) / trend[trend.count - 2],
-                     period: "this month", currency: currency) : nil
         func against(_ now: Decimal, _ before: Decimal, risingIsGood: Bool) -> Change? {
             before > 0 ? Change(amount: now - before, fraction: (now - before) / before, period: "vs the 30 days before",
                                 currency: currency, risingIsGood: risingIsGood) : nil
@@ -630,10 +596,6 @@ struct TodayView: View {
         return VStack(alignment: .leading, spacing: Space.x3) {
             SectionHeader("The last 30 days")
             HStack(alignment: .top, spacing: Space.x3) {
-                card(.netWorth, StatCard(label: state.snapshot.accounts.filter { $0.currency.uppercased() == currency }.count == 1 ? "Account balance" : "Reported balances", value: report.worth.map { money($0, currency) } ?? "—", change: worthChange, note: report.worth == nil ? "Missing balances" : "Latest balances",
-                                         explanation: "Assets less debts, at each account’s latest balance",
-                                         trend: trend.map { Optional($0) },
-                                         trendTint: worthChange.map { Color.change($0.amount) } ?? .accent, identifier: "today-worth"))
                 if let recent = report.recent {
                     card(.overview, StatCard(label: "Spending", value: money(recent.spentAfter, currency),
                                              change: against(recent.spentAfter, recent.spentBefore, risingIsGood: false),
@@ -652,6 +614,22 @@ struct TodayView: View {
     private func card(_ destination: Destination, _ card: StatCard) -> some View {
         Button { state.selectionDate = today; state.destination = destination } label: { card }
             .buttonStyle(.row).help("Open \(destination.rawValue)")
+    }
+}
+
+extension PossibleProblem {
+    /// One word for its kind, and whether it can't wait.
+    var label: (text: String, urgent: Bool) {
+        switch kind {
+        case .billLate: ("Late", true)
+        case .refundOverdue: ("Overdue", true)
+        case .duplicate: ("Duplicate", true)
+        case .unusualCharge: ("Unusual", true)
+        case .fees: ("Fees", false)
+        case .trialEnded: ("Trial ended", false)
+        case .chargeStopped: ("Stopped", false)
+        case .renewalDue: ("Renewal", false)
+        }
     }
 }
 

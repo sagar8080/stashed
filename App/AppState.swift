@@ -121,7 +121,7 @@ final class AppState {
     #if DEBUG
     static let sampleDate = Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 23, minute: 59))!
     #endif
-    var destination = Destination.pulse {
+    var destination = Destination.today {
         didSet {
             if destination != .overview { overviewMonthly = false }
             if destination != .transactions { transactionsAllTime = false }
@@ -828,7 +828,7 @@ final class AppState {
         purchaseCategory = request.category
         purchaseMerchant = request.merchant
         currency = "USD"
-        destination = .shopping
+        destination = .cards
         if isSample { privacyMonitor.arm() }
     }
     private func applyQueuedPurchase() {
@@ -888,7 +888,7 @@ final class AppState {
         selectionDate = .now
         currency = "USD"
         pulseQuestion = nil
-        destination = .pulse
+        destination = .today
         ledgerRevision &+= 1
     }
 

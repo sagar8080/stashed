@@ -35,10 +35,16 @@ private struct AccountSummary: Sendable {
     let position: BalancePosition
     let reports: [String: [Date: AccountBalance]]
     let recent: [String: [LedgerTransaction]]
+    let coverage: [String: AccountCoverage]
+    let months: [Date]
 
     init(ledger: LedgerSnapshot, query: BalanceQuery) {
         let accounts = LedgerAnalytics(snapshot: ledger, currency: query.currency, calendar: query.calendar)
             .reportedAccounts(asOf: query.through)
+        let analytics = LedgerAnalytics(snapshot: ledger, currency: query.currency, calendar: query.calendar)
+        coverage = Dictionary(analytics.accountCoverage(through: query.through).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let current = query.calendar.dateInterval(of: .month, for: query.through)?.start ?? query.through
+        months = (-11...0).compactMap { query.calendar.date(byAdding: .month, value: $0, to: current) }
         let all = ledger.accounts.filter { $0.currency.uppercased() == query.currency }
         position = BalancePosition(accounts: accounts, all: all, through: query.through)
         let history = Dictionary(grouping: ledger.balances, by: \.accountID)
@@ -93,11 +99,7 @@ struct AccountsView: View {
         let groups = Dictionary(grouping: accounts.filter(scope.includes)) { $0.institution }
         VStack(alignment: .leading, spacing: Space.x5) {
             if !accounts.isEmpty {
-                BalanceHeadline(position: report.position, currency: state.currency, title: "Net worth")
-                BalanceComposition(position: report.position, currency: state.currency) { account in
-                    scope = .all
-                    expanded = expanded == account.id ? nil : account.id
-                }.accessibilityIdentifier("accounts-holdings")
+                NetWorthView(state: state)
             }
             Rule()
             ViewThatFits(in: .horizontal) {
@@ -109,8 +111,9 @@ struct AccountsView: View {
                 LedgerLink(title: "Add a balance") { state.add() }
             } else if groups.isEmpty {
                 EmptyMessage(symbol: "building.columns", title: accounts.isEmpty ? "Add your first account" : "No accounts in this group",
-                             detail: accounts.isEmpty ? "Connect a bank, import a statement, or enter a balance." : "Choose another account group.")
-                if accounts.isEmpty { LedgerLink(title: "Add account") { state.add() } }
+                             detail: accounts.isEmpty ? "Connect a bank, import a statement, or enter a balance." : "Choose another account group.") {
+                    if accounts.isEmpty { Button("Add account") { state.add() }.buttonStyle(PulseAction(primary: true)) }
+                }
             }
             ForEach(groups.keys.sorted(), id: \.self) { institution in
                 let members = (groups[institution] ?? []).sorted { ($0.name, $0.id) < ($1.name, $1.id) }
@@ -123,7 +126,8 @@ struct AccountsView: View {
                     }.padding(.bottom, Space.x2)
                     Rule()
                     ForEach(members) { account in
-                        accountRow(account, reports: report.reports[account.id] ?? [:], recent: report.recent[account.id] ?? [])
+                        accountRow(account, reports: report.reports[account.id] ?? [:], recent: report.recent[account.id] ?? [],
+                                   coverage: report.coverage[account.id].map { coverageNote($0, months: report.months) })
                     }
                 }
             }
@@ -158,23 +162,28 @@ struct AccountsView: View {
         } message: { _ in Text("The new name appears everywhere in Stashed. Your bank’s records don’t change.") }
     }
 
+    /// Which of the last 12 months the account has activity for.
+    private func coverageNote(_ account: AccountCoverage, months: [Date]) -> CoverageNote {
+        guard let start = account.start else { return CoverageNote("No transactions recorded for this account", incomplete: true) }
+        let first = "Records from " + start.formatted(.dateTime.month(.abbreviated).year())
+        let missing = months.filter { $0 >= start && !account.record(in: $0).hasActivityRecord }
+        guard !missing.isEmpty else { return CoverageNote(first + ", no gaps in the last 12 months") }
+        return CoverageNote(first + ". No activity recorded in " + (missing.count > 3 ? "\(missing.count) of the last 12 months"
+            : ListFormatter.localizedString(byJoining: missing.map { $0.formatted(.dateTime.month(.wide).year()) })), incomplete: true)
+    }
+
     private var scopePicker: some View {
         Picker("Show accounts", selection: $scope) {
             ForEach(AccountScope.allCases, id: \.self) { Text($0.rawValue).tag($0) }
         }.pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityIdentifier("accounts-scope")
     }
 
-    @ViewBuilder private func accountRow(_ account: FinancialAccount, reports: [Date: AccountBalance], recent: [LedgerTransaction]) -> some View {
+    @ViewBuilder private func accountRow(_ account: FinancialAccount, reports: [Date: AccountBalance], recent: [LedgerTransaction], coverage: CoverageNote?) -> some View {
         Button {
             expanded = expanded == account.id ? nil : account.id
         } label: {
             HStack(spacing: Space.x3) {
-                Image(systemName: account.kind.ledgerSymbol).font(.role(.heading))
-                    .foregroundStyle(Color.textSecondary).frame(width: 27).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: Space.x1) {
-                    Text(account.name).font(.role(.bodyStrong))
-                    Text(account.kind.rawValue.capitalized + (state.overlay.accountSuffixes[account.id].map { ", ending " + $0 } ?? "")).font(.role(.caption)).foregroundStyle(Color.textSecondary)
-                }
+                AccountLabel(account, digits: state.overlay.accountSuffixes[account.id], detail: account.kind.title)
                 Spacer(minLength: 6)
                 let trail = reportMonths(ending: account.asOf).map { reports[$0]?.amount }
                 if trail.compactMap({ $0 }).count > 1 {
@@ -194,12 +203,13 @@ struct AccountsView: View {
         }.buttonStyle(.row).accessibilityLabel("\(account.name), \(money(account.balance, account.currency, cents: true))")
          .accessibilityHint("Shows balance reports and recent activity")
          .accessibilityIdentifier("account-row-" + account.id)
-        if expanded == account.id { accountDetail(account, reports: reports, rows: recent) }
+        if expanded == account.id { accountDetail(account, reports: reports, rows: recent, coverage: coverage) }
         Rule()
     }
 
-    private func accountDetail(_ account: FinancialAccount, reports: [Date: AccountBalance], rows: [LedgerTransaction]) -> some View {
+    private func accountDetail(_ account: FinancialAccount, reports: [Date: AccountBalance], rows: [LedgerTransaction], coverage: CoverageNote?) -> some View {
         return VStack(alignment: .leading, spacing: Space.x3) {
+            if let coverage { coverage.accessibilityIdentifier("account-coverage") }
             AccountReportHistory(account: account, reports: reports) { month in
                 state.openLedger(accountID: account.id, month: month)
             }

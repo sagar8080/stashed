@@ -1,12 +1,13 @@
 import SwiftUI
 import FinanceCore
+import Charts
 
 extension PulseContent {
     @ViewBuilder var spending: some View {
         PulsePair(width:mainWidth) {
             VStack(alignment:.leading,spacing:PS.gap) {
                 VStack(alignment:.leading,spacing:Space.x4) {
-                    PulseHeading("Where your money went") { rows(report.now.expenses,"Current spending") }
+                    PulseHeading("Where your money went") { rows(report.now.expenses,"Spending, " + report.now.rangeLabel) }
                     HStack(spacing:Space.x6) {
                         if !mix.isEmpty {
                             PulseRing(slices:mix,center:value(report.now.flow.spent),caption:"Categories").frame(width:206,height:206)
@@ -14,7 +15,7 @@ extension PulseContent {
                         VStack(alignment:.leading,spacing:Space.x3) {
                             if report.now.observed {
                                 Text(value(report.now.flow.netSpending)).pulseMetric()
-                                PulseNote("Net spending so far")
+                                PulseNote(report.now.days == report.now.monthDays ? "Net spending in " + report.now.rangeLabel : "Net spending, " + report.now.rangeLabel)
                                 if report.now.flow.refunds>0 { PulseNote("Reduced by "+value(report.now.flow.refunds)+" in refunds beyond purchases in the same category.") }
                                 if let item = report.increases.first {
                                     Text(item.name+" rose "+value(item.delta)).font(PS.heading)
@@ -60,6 +61,15 @@ extension PulseContent {
                         Text(value(item.amount)).pulseMetric()
                         if report.comparable { PulseNote(signedMoney(item.delta,cur)+" vs. "+report.prior.label) }
                     }.pulseTile(PS.tint)
+                    let places = merchants(item).filter { $0.now > 0 }.sorted { $0.now == $1.now ? $0.name < $1.name : $0.now > $1.now }
+                    if !places.isEmpty {
+                        Text("Merchants").font(PS.heading)
+                        RankBars(items: places.prefix(6).map { RankItem(name: $0.name, amount: $0.now, color: tone(item.name)) }, currency: cur, labelWidth: 130) { bar in
+                            guard let place = places.first(where: { $0.name == bar.name }) else { return }
+                            rows(place.rows.filter { $0.date >= report.now.id }, place.name + ", " + report.now.rangeLabel)
+                        }.accessibilityElement(children: .contain).accessibilityIdentifier("spending-merchants")
+                        if places.count > 6 { PulseNote("The 6 largest of \(places.count) merchants.") }
+                    }
                     PulseHeading("Purchases and credits") { rows(item.rows+item.priorRows,item.name) }
                     ForEach(Array(item.rows.sorted { $0.date>$1.date }.prefix(8).enumerated()),id:\.offset) { _,entry in
                         Button { state.openLedger(transaction:entry) } label: {
@@ -110,5 +120,23 @@ extension PulseContent {
                 Button("Open all-time overview") { state.overviewMonthly=false; show(.overview) }.buttonStyle(PulseAction())
             }.pulseCard()
         }
+    }
+    private var miniFlow: some View {
+        VStack(alignment:.leading,spacing:Space.x3) {
+            PulseHeading("Last six months")
+            Text(report.now.value(2).map { signedMoney($0,cur) } ?? "—").pulseMetric()
+            PulseNote(report.now.observed && !report.now.incomeRecorded ? "Income not recorded in " + report.now.label : "Income less spending, " + report.now.rangeLabel)
+            Chart(report.calendarPeriods.suffix(6)) { p in
+                if p.observed {
+                    if p.incomeRecorded {
+                        BarMark(x:.value("Period",p.label), y:.value("Income",amountValue(p.flow.netIncome)))
+                            .position(by:.value("Measure","Income")).foregroundStyle(PS.sea).cornerRadius(4)
+                    }
+                    BarMark(x:.value("Period",p.label),y:.value("Spending",amountValue(p.flow.netSpending)))
+                        .position(by:.value("Measure","Spending")).foregroundStyle(PS.peach).cornerRadius(4)
+                }
+            }.chartXScale(domain:report.calendarPeriods.suffix(6).map(\.label)).chartYAxis(.hidden).frame(height:96)
+            HStack { PulseLegend("Income",PS.sea); PulseLegend("Spending",PS.peach); PulseNote(report.now.rangeLabel) }
+        }.pulseCard()
     }
 }

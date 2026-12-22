@@ -17,9 +17,9 @@ struct WorkspaceView: View {
         } detail: {
             VStack(spacing: 0) {
                 if state.isReady, !state.workspaceHidden, let notice = state.notice { noticeBanner(notice) }
-                // The screens of the current area. In the window, not the toolbar, so they stay
+                // The screens of the current area, on every screen of it. In the window, not the toolbar, so they stay
                 // in reach when full screen hides the toolbar.
-                if state.isReady, !state.workspaceHidden, !state.destination.dashboard, Area(state.destination).destinations.count > 1 {
+                if state.isReady, !state.workspaceHidden, Area(state.destination).destinations.count > 1 {
                     let screens = Area(state.destination).destinations
                     ViewThatFits(in: .horizontal) {
                         PulseTabs(labels: screens.map(\.navigationTitle), value: Binding(
@@ -70,17 +70,9 @@ struct WorkspaceView: View {
                             if state.destination != .recurring {
                                 ScreenHeader(state.destination.navigationTitle, subtitle: state.destination.subtitle) {
                                     if state.destination == .transactions {
-                                        HStack(spacing: Space.x2) {
-                                            PulseTabs(labels: ["All time", "Month"], value: Binding(
-                                                get: { state.transactionsAllTime ? 0 : 1 },
-                                                set: { state.transactionsAllTime = $0 == 0 }
-                                            ))
-                                            if !state.transactionsAllTime {
-                                                MonthStepper(month: $state.selectionDate, months: state.months, latest: state.reference)
-                                            }
-                                        }
-                                    } else if [.budgets, .cards, .insights].contains(state.destination) {
-                                        MonthStepper(month: $state.selectionDate, months: state.months, latest: state.reference)
+                                        PeriodControl(month: $state.selectionDate, months: state.months, latest: state.reference, allTime: $state.transactionsAllTime)
+                                    } else if [.budgets, .insights].contains(state.destination) {
+                                        PeriodControl(month: $state.selectionDate, months: state.months, latest: state.reference)
                                     }
                                 }
                             }
@@ -243,16 +235,16 @@ struct WorkspaceView: View {
 
     @ViewBuilder private var detail: some View {
         switch state.destination {
-        case .today, .overview, .pulse, .charts, .spend, .flow, .portfolio, .goalJourney, .opportunities: EmptyView()
+        case .today, .overview, .charts, .spend, .flow, .portfolio, .opportunities: EmptyView()
         case .accounts: AccountsView(state: state)
         case .review: ReviewView(state: state)
         case .transactions: TransactionsView(state: state)
         case .categories: CategoriesView(state: state)
         case .recurring: RecurringView(state: state)
-        case .netWorth: NetWorthView(state: state)
         case .history: HistoryView(state: state)
         case .workbook: EmptyView()
-        case .budgets, .savings, .cards, .shopping, .insights: PlanningView(state: state)
+        case .cards: CardsView(state: state)
+        case .budgets, .savings, .insights: PlanningView(state: state)
         }
     }
 }

@@ -15,10 +15,11 @@ struct PulseQuery: Equatable, Sendable {
     let cards: [CardPreference]
     let bills: [RecurringPayment]
 
-    @MainActor init(_ state: AppState) {
+    /// - Parameter end: the last moment to report on. Leave it out for today.
+    @MainActor init(_ state: AppState, end date: Date? = nil) {
         revision = state.ledgerRevision
         session = state.session
-        end = state.throughToday
+        end = date ?? state.throughToday
         currency = state.currency
         records = state.records
         budgets = state.preferences.budgets.filter { $0.isInCurrency(state.currency) }

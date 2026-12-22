@@ -121,7 +121,7 @@ extension AppState {
                 notice = "Imported \(added) new transaction\(added == 1 ? "" : "s")." +
                     (already == 0 ? "" : " \(already) were already in the ledger.")
             }
-            destination = .pulse
+            destination = .today
         }
     }
 }

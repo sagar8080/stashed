@@ -85,7 +85,9 @@ struct Change: Equatable {
 /// then the period moves to its own line.
 struct ChangeLabel: View {
     let change: Change
-    init(_ change: Change) { self.change = change }
+    /// Drops the period, then the percent, instead of wrapping. Hover and VoiceOver still give both.
+    var oneLine = false
+    init(_ change: Change, oneLine: Bool = false) { self.change = change; self.oneLine = oneLine }
 
     private var amountText: String { money(abs(change.amount), change.currency) }
     private var percentText: String? {
@@ -96,13 +98,19 @@ struct ChangeLabel: View {
         ViewThatFits(in: .horizontal) {
             line(percent: true, period: true)
             line(percent: false, period: true)
-            VStack(alignment: .leading, spacing: 2) {
+            if oneLine {
                 line(percent: true, period: false)
-                if let period = change.period {
-                    Text(period).font(.role(.caption)).foregroundStyle(.textSecondary)
+                line(percent: false, period: false)
+            } else {
+                VStack(alignment: .leading, spacing: 2) {
+                    line(percent: true, period: false)
+                    if let period = change.period {
+                        Text(period).font(.role(.caption)).foregroundStyle(.textSecondary)
+                    }
                 }
             }
         }
+        .help(oneLine ? change.period ?? "" : "")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
     }
@@ -157,15 +165,14 @@ struct StatCard: View {
             Text(value)
                 .font(.role(lead ? .figureLead : .figure)).foregroundStyle(tint)
                 .lineLimit(1).minimumScaleFactor(0.6).figureMotion(value)
-            if let change {
-                ChangeLabel(change)
-            } else if let note {
-                Text(note).font(.role(.body)).foregroundStyle(.textSecondary).lineLimit(1)
-            }
+            // One line, kept even when empty, so figures and trends line up across a row of cards.
+            Group {
+                if let change { ChangeLabel(change, oneLine: true) }
+                else { Text(note ?? " ").font(.role(.body)).foregroundStyle(.textSecondary).lineLimit(1) }
+            }.frame(height: 18, alignment: .leading)
             Spacer(minLength: Space.x2)
             if trend.compactMap({ $0 }).count > 1 {
-                Sparkline(points: trend, tint: trendTint, showsZero: trendCrossesZero)
-                    .frame(height: lead ? 34 : 26)
+                Sparkline(points: trend, tint: trendTint, showsZero: trendCrossesZero).frame(height: 30)
             }
         }
         .padding(Space.x4)
@@ -338,23 +345,6 @@ struct StatusLabel: View {
     }
 }
 
-/// What belongs in an empty region and the one action that fills it.
-struct EmptyMessage: View {
-    let symbol: String
-    let title: String
-    let detail: String
-    var body: some View {
-        VStack(spacing: Space.x2) {
-            Image(systemName: symbol).pulseSymbol().accessibilityHidden(true)
-            Text(title).font(PS.heading).foregroundStyle(PS.ink).multilineTextAlignment(.center)
-            Text(detail).font(PS.note).foregroundStyle(PS.secondary).multilineTextAlignment(.center)
-                .frame(maxWidth: 420)
-        }
-        .frame(maxWidth: .infinity).padding(.vertical, Space.x8)
-        .accessibilityElement(children: .combine)
-    }
-}
-
 /// A self-contained region set apart from the canvas by a quiet fill, never a border and a shadow.
 /// Use it for a widget or a hard boundary. Records are rows, not wells.
 struct Panel<Content: View>: View {
@@ -394,7 +384,7 @@ struct ScreenHeader<Trailing: View>: View {
     }
 }
 
-/// The month a screen shows: back, a menu of months with records, forward. The same control on every screen that has a month.
+/// The month half of `PeriodControl`: back, a menu of months with records, forward.
 struct MonthStepper: View {
     @Binding var month: Date
     /// Months that can be chosen, newest first.

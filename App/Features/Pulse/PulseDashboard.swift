@@ -28,8 +28,6 @@ final class PulseSession {
     var period = PulseReport.trendLength - 1
     var sameDays = false
     var selected: String?
-    var worthRange = 3
-    var slide = 0
     var month = 1
     var day = 1
     var rent = false
@@ -54,18 +52,17 @@ struct PulseDashboard: View {
     @State private var review = false
     @State private var width: CGFloat = 0
 
-    private var query: PulseQuery { PulseQuery(state) }
-    var mainWidth: CGFloat { min(1340, max(300, width - 2 * Metrics.screenInset)) }
+    /// Spending, Cash flow, Trends and Changes follow the chosen month. The calendar, projections and plans start from today.
+    private var hasPeriod: Bool { [.spend, .flow].contains(state.destination) || state.destination == .charts && lens < 2 }
+    private var query: PulseQuery { PulseQuery(state, end: hasPeriod ? state.periodEnd : nil) }
+    var mainWidth: CGFloat { min(Metrics.contentWidth, max(300, width - 2 * Metrics.screenInset)) }
     var cur: String { state.currency }
     var lens: Int { session.lens }
-    var title: String {
-        state.destination == .pulse ? "Financial pulse" : state.destination.navigationTitle
-    }
+    var title: String { state.destination.navigationTitle }
     var subtitle: String {
         switch state.destination {
-        case .pulse: state.reference.formatted(.dateTime.weekday(.wide).month(.wide).day().year())
         case .charts: ["How are income and spending changing?", "What changed since last month?", "When does my money move?", "How could my choices add up?"][lens]
-        case .spend, .flow: "Through " + state.reference.formatted(.dateTime.month(.wide).day().year())
+        case .spend, .flow: "Through " + query.end.formatted(.dateTime.month(.wide).day().year())
         default: state.destination.subtitle
         }
     }
@@ -76,10 +73,9 @@ struct PulseDashboard: View {
             VStack(alignment: .leading, spacing: PS.gap) {
                 header
                 if state.snapshot.accounts.isEmpty {
-                    ContentUnavailableView {
-                        Label("Start with an account", systemImage: "building.columns")
-                    } description: { Text("Connect a bank or import your first statement.") }
-                    actions: { Button("Add data") { state.add() }.buttonStyle(PulseAction(primary: true)) }
+                    EmptyMessage(symbol: "building.columns", title: "Start with an account", detail: "Connect a bank or import your first statement.") {
+                        Button("Add data") { state.add() }.buttonStyle(PulseAction(primary: true))
+                    }
                 } else if let result, result.query == key && width > 0 {
                     PulseContent(state: state, session: session, report: result, mainWidth: mainWidth)
                 } else if failed {
@@ -122,11 +118,15 @@ struct PulseDashboard: View {
                 PulseNote(subtitle)
             }
             Spacer(minLength: 0)
-            if isChart && mainWidth > 975 { tabs }
+            if isChart && mainWidth > 1100 { tabs }
+            if hasPeriod {
+                PeriodControl(month: Binding(get: { state.selectionDate }, set: { state.selectionDate = $0; session.selected = nil }),
+                              months: state.months, latest: state.reference)
+            }
             if state.destination == .spend {
                 Button("Receipts and taxes") { review = true }.buttonStyle(PulseAction())
-            } else if !isChart && mainWidth > 770 {
-                Button { show(.charts, state.destination == .spend ? 1 : state.destination == .flow ? 2 : state.destination == .pulse ? 0 : 3) } label: {
+            } else if !isChart && mainWidth > 900 {
+                Button { show(.charts, state.destination == .flow ? 0 : 3) } label: {
                     Label("Explore insights",systemImage: "chart.bar")
                 }.buttonStyle(.pressable).foregroundStyle(PS.secondary)
             }
@@ -137,10 +137,11 @@ struct PulseDashboard: View {
                     let period = selected?.rangeLabel ?? "this month"
                     let comparison = session.sameDays || selected?.days != selected?.monthDays
                         ? "the same days in the previous three months" : "the previous three months"
+                    let month = query.end.formatted(.dateTime.month(.wide).year())
                     let metric = ["income","spending","net cash flow"][session.metric]
                     state.pulseQuestion = [
                         "How did my \(metric) in \(period) compare with \(comparison)?",
-                        "Which merchants changed my spending the most this month?",
+                        "Which merchants changed my spending the most in \(month)?",
                         "Which upcoming payments will affect my cash balance?",
                         "What would monthly contributions mean over \(session.horizon) years?"
                     ][lens]
@@ -150,7 +151,7 @@ struct PulseDashboard: View {
                 Label("Ask Stashed",systemImage: Destination.workbook.symbol)
             }.buttonStyle(PulseAction(primary: true))
         }
-        if isChart && mainWidth <= 975 { tabs }
+        if isChart && mainWidth <= 1100 { tabs }
     }
 }
 
@@ -160,13 +161,12 @@ struct PulseContent: View {
     let report: PulseReport
     let mainWidth: CGFloat
     @State private var flowKey: CashFlowBranch?
-    @State var addingGoal = false
     var cur: String { report.currency }
     var lens: Int { session.lens }
     func value(_ amount: Decimal) -> String { money(amount, cur, cents: true) }
     func show(_ target: Destination, _ index: Int? = nil) {
         if let index { session.lens = index }
-        if target == .budgets { state.selectionDate = state.reference }
+        if target == .budgets || target == .accounts { state.selectionDate = state.reference }
         state.destination = target
     }
     func rows(_ rows: [LedgerTransaction], _ label: String) {
@@ -190,11 +190,10 @@ struct PulseContent: View {
         case .spend: spending
         case .flow: flowView(selection: $flowKey)
         case .portfolio: WealthStudio(state: state, report: report) { portfolio }
-        case .goalJourney: goals
         case .opportunities:
             safety
             opportunities
-        default: pulse
+        default: EmptyView()
         }
     }
 }

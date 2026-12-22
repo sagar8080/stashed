@@ -35,57 +35,6 @@ extension PulseContent {
             PulseNote("From next month, \(value(goal.monthly)) plus \(value(freed)) each month until the target. No interest assumed.")
         }
     }
-    @ViewBuilder var goals: some View {
-        if let goal=selectedGoal {
-            PulsePair(width:mainWidth) {
-                VStack(alignment:.leading,spacing:Space.x5) {
-                    HStack {
-                        Text(goal.name).font(PS.title)
-                        Spacer()
-                        goalPicker(goal)
-                    }
-                    Text(value(goal.saved)+" of "+value(goal.target)).pulseMetric(PS.amount)
-                    PulseBar(fraction:goal.target>0 ? amountValue(goal.saved/goal.target) : 0)
-                    postcard
-                    PulseHeading("Next five months") { show(.opportunities) }
-                    HStack { PulseLegend("Current plan",PS.slate); PulseLegend("With changes",PS.accent) }
-                    Chart(1...5,id:\.self) { i in
-                        let date = Calendar.current.date(byAdding:.month,value:i,to:report.now.id) ?? report.now.id
-                        let label = date.formatted(.dateTime.month(.abbreviated))
-                        let current = goal.saved+Decimal(i)*goal.monthly
-                        BarMark(x:.value("Month",label),y:.value("Current",amountValue(min(goal.target,current))))
-                            .position(by:.value("Plan","Current")).foregroundStyle(PS.slate).cornerRadius(6)
-                        BarMark(x:.value("Month",label),y:.value("Adjusted",amountValue(min(goal.target,current+Decimal(i)*freed))))
-                            .position(by:.value("Plan","Adjusted")).foregroundStyle(PS.accent).cornerRadius(6)
-                    }.frame(height:174)
-                }.pulseCard()
-            } trailing: {
-                VStack(spacing:PS.gap) {
-                    VStack(alignment:.leading,spacing:Space.x4) {
-                        PulseHeading("Savings goals") { show(.savings) }
-                        ForEach(report.query.goals) { item in
-                            Button { session.goalID=item.id } label: {
-                                PulseLegend(item.name,item.id==goal.id ? PS.accent:PS.slate,value(item.saved))
-                            }.buttonStyle(.row)
-                        }
-                        Button("Manage goals and contributions") { show(.savings) }.buttonStyle(PulseAction())
-                    }.pulseCard()
-                    VStack(alignment:.leading,spacing:Space.x5) {
-                        Label(goal.name,systemImage:"target").foregroundStyle(PS.accent)
-                        goalDates(goal)
-                        Button("Compare with investing") { session.choice=1; show(.opportunities) }.buttonStyle(PulseAction(primary:true))
-                    }.pulseCard()
-                }
-            }
-        } else {
-            VStack(alignment:.leading,spacing:Space.x5) {
-                Text("What are you saving for?").font(PS.title)
-                PulseNote("Add a goal in \(cur) to see your timeline and compare monthly contributions.")
-                Button("Add a goal") { addingGoal=true }.buttonStyle(PulseAction(primary:true)).accessibilityIdentifier("goal-add")
-                postcard
-            }.pulseCard().sheet(isPresented:$addingGoal) { PlanEditorView(state:state,editor:.goal(nil)) }
-        }
-    }
     var opportunities: some View {
         @Bindable var ui = session
         return PulsePair(width:mainWidth) {
@@ -162,7 +111,7 @@ extension PulseContent {
                     else {
                         postcard
                         goalDates(goal)
-                        Button("See timeline") { show(.goalJourney) }.buttonStyle(PulseAction(primary:true))
+                        Button("See timeline") { show(.savings) }.buttonStyle(PulseAction(primary:true))
                     }
                 } else {
                     postcard

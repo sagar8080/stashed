@@ -1,0 +1,190 @@
+import FinanceCore
+import Foundation
+
+/// Which card to use for what, what the past year earned and missed, and whether each card is worth keeping.
+/// Every figure comes from posted transactions and the terms saved for each card.
+public struct CardPlan: Sendable {
+    /// The best card for one category today, with limits already used taken into account.
+    public struct Pick: Sendable, Equatable, Identifiable {
+        public var id: String { category }
+        public let category: String
+        public let card: String
+        /// Cashback per currency unit on the next purchase.
+        public let rate: Decimal
+        public let rule: EarningRule?
+        /// Card purchases in this category over the period.
+        public let spent: Decimal
+    }
+
+    /// How much of a spending limit is used in the current month, quarter or year.
+    public struct Limit: Sendable, Equatable, Identifiable {
+        public var id: String { card + cap.id.uuidString }
+        public let card: String
+        public let cap: EarningCap
+        public let used: Decimal
+        /// The last day of the current period.
+        public let lastDay: Date
+        public var left: Decimal { max(0, cap.amount - used) }
+        public var share: Decimal { cap.amount > 0 ? used / cap.amount : 1 }
+    }
+
+    /// Purchases less refunds on linked cards in one category.
+    public struct CategoryResult: Sendable, Equatable, Identifiable {
+        public var id: String { SpendingCategory.key(category) }
+        public let category: String
+        public let spent: Decimal
+        public let earned: Decimal
+        public let missed: Decimal
+        public let rows: [LedgerTransaction]
+    }
+
+    public enum Advice: Sendable, Equatable {
+        /// No account is linked, so there is nothing to judge.
+        case unlinked
+        /// It has a fee and less than a year of records to weigh it against.
+        case tooEarly(since: Date?)
+        case keepNoFee
+        /// Its extra cashback covers the fee.
+        case keep
+        /// It earns something extra, but less than its fee.
+        case downgrade
+        /// Another card held would have earned as much without it.
+        case cancel
+    }
+
+    public struct Review: Sendable, Identifiable {
+        public var id: String { card.id }
+        public let card: RewardCard
+        public let value: CardValue?
+        public let advice: Advice
+        public let check: CashbackCheck?
+    }
+
+    public enum Reminder: Sendable, Equatable, Identifiable {
+        case limit(Limit)
+        case activate(card: String, rule: EarningRule)
+        case fee(card: String, amount: Decimal, due: Date)
+
+        public var id: String {
+            switch self {
+            case .limit(let limit): "limit." + limit.id
+            case .activate(let card, let rule): "activate." + card + rule.id.uuidString
+            case .fee(let card, _, _): "fee." + card
+            }
+        }
+    }
+
+    public let from: Date
+    public let through: Date
+    public let cards: [RewardCard]
+    /// Categories where one card beats the best everyday rate, by spending.
+    public let picks: [Pick]
+    /// The card for everything else.
+    public let everythingElse: Pick?
+    public let limits: [Limit]
+    public let categories: [CategoryResult]
+    public let reviews: [Review]
+    public let reminders: [Reminder]
+    public let usage: CapUsage
+    /// Purchases on every credit account in the period, linked to a card's terms or not.
+    public let cardSpending: Decimal
+    /// The categories behind `cardSpending`, largest first.
+    public let topCategories: [String]
+    /// Rewards payouts that could belong to more than one card.
+    public let unmatchedPayouts: [LedgerTransaction]
+
+    public var earned: Decimal { categories.reduce(0) { $0 + $1.earned } }
+    /// Never negative: a refund can take back more on the best card than on the one used.
+    public var missed: Decimal { max(0, categories.reduce(0) { $0 + $1.missed }) }
+
+    /// - Parameter fees: the next known fee date for each card, by card ID.
+    public init(analytics: LedgerAnalytics, cards: [RewardCard], linked: [String: RewardCard], fees: [String: Date] = [:], through end: Date, digits: Int) {
+        let calendar = analytics.calendar, today = calendar.startOfDay(for: end)
+        let start = calendar.date(byAdding: .day, value: 1, to: calendar.date(byAdding: .year, value: -1, to: today) ?? today) ?? today
+        let accounts = analytics.snapshot.accounts.filter { $0.currency.caseInsensitiveCompare(analytics.currency) == .orderedSame }
+        let ids = Set(accounts.map(\.id)), credit = Set(accounts.filter { $0.kind == .credit }.map(\.id))
+        let rows = analytics.snapshot.transactions.filter { ids.contains($0.accountID) && !$0.isPending && $0.date <= end }
+        let recent = rows.filter { $0.date >= start }
+        from = start
+        through = end
+        self.cards = cards
+
+        var usage = CapUsage()
+        for (account, card) in linked { usage.add(card.capUsage(rows, accountID: account, calendar: calendar)) }
+        self.usage = usage
+
+        // Only categories already paid by card: rent from checking can't move to one.
+        let purchases = recent.filter { credit.contains($0.accountID) && $0.amount < 0 && RewardCard.earns($0) }
+        let byCategory = Dictionary(grouping: purchases) { SpendingCategory.key($0.category) }
+        let spending = byCategory.values.map { rows in (name: rows[0].category, spent: rows.reduce(Decimal.zero) { $0 - $1.amount }) }
+            .sorted { $0.spent == $1.spent ? $0.name < $1.name : $0.spent > $1.spent }
+        cardSpending = spending.reduce(0) { $0 + $1.spent }
+        topCategories = spending.map(\.name)
+
+        func best(_ category: String, spent: Decimal) -> Pick? {
+            // One unit of spending gives the rate the next purchase starts at.
+            PurchaseOptimizer.rankedCards(amount: 1, category: category, cards: cards, fractionDigits: 9, date: end, usage: usage, calendar: calendar).first
+                .map { Pick(category: category, card: $0.id, rate: $0.reward, rule: $0.earning.rule, spent: spent) }
+        }
+        let other = best("", spent: 0)
+        everythingElse = other
+        picks = spending.compactMap { best($0.name, spent: $0.spent) }.filter { $0.rate > (other?.rate ?? 0) }
+
+        limits = cards.flatMap { card in
+            card.caps.filter { cap in card.rules.contains { $0.capID == cap.id && $0.isInEffect(on: end, calendar: calendar) } }.map { cap in
+                let next = cap.period.end(containing: end, calendar: calendar)
+                return Limit(card: card.id, cap: cap, used: usage.spent(on: cap, card: card.id, at: end, calendar: calendar),
+                             lastDay: calendar.date(byAdding: .day, value: -1, to: next) ?? next)
+            }
+        }
+
+        let choices = PurchaseOptimizer.choices(rows: rows, linked: linked, cards: cards, from: start, through: end, calendar: calendar, digits: digits)
+        categories = Dictionary(grouping: choices) { SpendingCategory.key($0.transaction.category) }.values.map { group in
+            CategoryResult(category: group[0].transaction.category, spent: group.reduce(0) { $0 - $1.transaction.amount },
+                           earned: group.reduce(0) { $0 + $1.earned }, missed: group.reduce(0) { $0 + $1.missed },
+                           rows: group.map(\.transaction).sorted { ($0.date, $0.id) > ($1.date, $1.id) })
+        }.sorted { $0.spent == $1.spent ? $0.category < $1.category : $0.spent > $1.spent }
+
+        let payouts = CashbackDeposits.find(in: recent, accounts: accounts, linked: linked)
+        unmatchedPayouts = payouts.filter { $0.card == nil }.map(\.transaction)
+        reviews = cards.map { card in
+            guard let account = linked.first(where: { $0.value.id == card.id })?.key else {
+                return Review(card: card, value: nil, advice: .unlinked, check: nil)
+            }
+            let value = PurchaseOptimizer.value(of: card, rows: rows, linked: linked, cards: cards, from: start, through: end, calendar: calendar, digits: digits)
+            let paid = payouts.filter { $0.card == card.id }.map(\.transaction)
+            let first = rows.lazy.filter { $0.accountID == account }.map(\.date).min()
+            let advice: Advice
+            if card.annualFee <= 0 { advice = .keepNoFee }
+            else if first.map({ calendar.startOfDay(for: $0) > start }) ?? true { advice = .tooEarly(since: first) }
+            else if value.beyond >= card.annualFee { advice = .keep }
+            else { advice = value.beyond > 0 ? .downgrade : .cancel }
+            return Review(card: card, value: value, advice: advice,
+                          check: paid.isEmpty ? nil : CashbackCheck(estimated: value.earned, payouts: paid))
+        }
+
+        let soon = calendar.date(byAdding: .day, value: 14, to: today) ?? today
+        let month = calendar.date(byAdding: .day, value: 30, to: today) ?? today
+        var reminders = limits.filter { $0.share >= Decimal(8) / 10 }.map(Reminder.limit)
+        for card in cards {
+            for rule in card.rules where rule.needsActivation && !rule.isActivated {
+                // From two weeks before it starts until it ends.
+                let begun = rule.from.map { calendar.startOfDay(for: $0) <= soon } ?? true
+                let ended = rule.through.map { calendar.startOfDay(for: $0) < today } ?? false
+                if begun && !ended { reminders.append(.activate(card: card.id, rule: rule)) }
+            }
+            if card.annualFee > 0, let due = fees[card.id].flatMap({ Self.next($0, after: today, calendar: calendar) }), due <= month {
+                reminders.append(.fee(card: card.id, amount: card.annualFee, due: due))
+            }
+        }
+        self.reminders = reminders
+    }
+
+    /// The first anniversary of a date that hasn't passed.
+    static func next(_ date: Date, after today: Date, calendar: Calendar) -> Date? {
+        let day = calendar.startOfDay(for: date)
+        if day >= today { return day }
+        let years = calendar.dateComponents([.year], from: day, to: today).year ?? 0
+        return [years, years + 1].lazy.compactMap { calendar.date(byAdding: .year, value: $0, to: day) }.first { $0 >= today }
+    }
+}

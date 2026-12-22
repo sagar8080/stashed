@@ -196,12 +196,12 @@ extension PulseContent {
     @ViewBuilder var worthBridge: some View {
         if report.signals.steps.isEmpty {
             VStack(alignment: .leading) {
-                PulseHeading("Net worth movement") { show(.netWorth) }
+                PulseHeading("Net worth movement") { show(.accounts) }
                 PulseNote("Compare once each account has a balance in this month and the previous one.")
             }.reportSurface()
         } else {
             WorthBridge(steps: report.signals.steps, currency: cur) { step in
-                if step.entries.isEmpty { show(.netWorth) } else { rows(step.entries, step.id) }
+                if step.entries.isEmpty { show(.accounts) } else { rows(step.entries, step.id) }
             }
         }
     }
