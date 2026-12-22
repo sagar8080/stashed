@@ -55,7 +55,7 @@ typealias PS = PulseStyle
 extension View {
     func pulseCard(_ fill: Color = PS.panel) -> some View {
         padding(PS.inset).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .cardSurface(fill)
+            .modifier(CardUnlessInside(fill: fill))
     }
     /// A full-width surface for forms and reports. Preserve intrinsic height in scroll views.
     func reportSurface() -> some View {
@@ -146,6 +146,8 @@ private struct LeadSurface: ViewModifier {
     }
 }
 extension EnvironmentValues {
+    /// Whether the view already stands on a card, so it doesn't draw another.
+    @Entry var insideCard = false
     /// Whether the view is on the lead panel.
     @Entry var onLead = false
     /// The paint of this area's lead panels.
@@ -251,21 +253,32 @@ struct PulseBar: View {
         }.frame(height: 7)
     }
 }
-/// Collapse a row to a vertical stack when there isn't room for readable chart labels.
+/// Two views of one subject on one card, divided by a hairline: side by side when the labels have room, stacked when not.
 struct PulsePair<A: View,B: View>: View {
     var width: CGFloat
     var fraction: CGFloat = 0.635
     @ViewBuilder var leading: () -> A
     @ViewBuilder var trailing: () -> B
     var body: some View {
-        if width >= 1000 {
-            HStack(alignment: .top,spacing: PS.gap) {
-                leading().frame(width: (width - PS.gap) * fraction)
-                trailing()
+        Group {
+            if width >= 1000 {
+                HStack(alignment: .top,spacing: 0) {
+                    leading().frame(width: (width - PS.gap) * fraction)
+                    Rectangle().fill(PS.rule).frame(width: Metrics.hairline).padding(.vertical, PS.inset)
+                    trailing()
+                }.fixedSize(horizontal: false, vertical: true)
+            } else {
+                VStack(spacing: 0) { leading(); Rule().padding(.horizontal, PS.inset); trailing() }
             }
-        } else {
-            VStack(spacing: PS.gap) { leading(); trailing() }
-        }
+        }.environment(\.insideCard, true)
+            .clipShape(RoundedRectangle(cornerRadius: PS.radius, style: .continuous)).cardSurface()
+    }
+}
+private struct CardUnlessInside: ViewModifier {
+    let fill: Color
+    @Environment(\.insideCard) private var inside
+    @ViewBuilder func body(content: Content) -> some View {
+        if inside { content.background(fill) } else { content.cardSurface(fill) }
     }
 }
 
