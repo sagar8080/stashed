@@ -54,6 +54,8 @@ public struct SubscriptionReport: Sendable {
         public let subscription: CancelledSubscription
         /// Posted after the day it was cancelled, newest first.
         public let later: [LedgerTransaction]
+        /// Whether the account has records from after that day. Without them, no charge proves nothing.
+        public let hasNewerRecords: Bool
     }
 
     /// The most expensive over a year first.
@@ -92,8 +94,10 @@ public struct SubscriptionReport: Sendable {
             guard let rise = item.rise, rise.on > year else { return total }
             return total + (rise.to - rise.from) * item.payment.frequency.perYear
         }
-        self.cancelled = cancelled.sorted { ($1.on, $0.id) < ($0.on, $1.id) }.map {
-            Cancelled(subscription: $0, later: SubscriptionWatch.charges(after: $0, in: rows, through: end, calendar: calendar))
+        self.cancelled = cancelled.sorted { ($1.on, $0.id) < ($0.on, $1.id) }.map { item in
+            let day = calendar.startOfDay(for: item.on)
+            return Cancelled(subscription: item, later: SubscriptionWatch.charges(after: item, in: rows, through: end, calendar: calendar),
+                             hasNewerRecords: rows.contains { $0.accountID == item.accountID && !$0.isPending && $0.date <= end && calendar.startOfDay(for: $0.date) > day })
         }
     }
 

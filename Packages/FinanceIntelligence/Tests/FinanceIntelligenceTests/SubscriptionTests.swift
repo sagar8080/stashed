@@ -76,6 +76,7 @@ import Testing
         #expect(found.map(\.kind) == [.chargedAfterCancel] && found.first?.evidence.map(\.id) == ["late"])
         #expect(found.first?.mute.name == "charges after cancelling from Harbor Stream" && found.first?.recurringID == nil)
         let status = report(rows, on: day(5, 11), cancelled: [cancelled])
+        #expect(status.cancelled.first?.hasNewerRecords == true && report(before, on: day(3, 21), cancelled: [cancelled]).cancelled.first?.hasNewerRecords == false)
         #expect(status.subscriptions.isEmpty && status.cancelled.first?.later.map(\.id) == ["late"])
     }
 

@@ -12,8 +12,10 @@ public struct BalanceComparison: Sendable {
         public let imbalances: [LedgerHealth.Imbalance]
         public let outsideCount: Int
         public let outsideAmount: Decimal
+        /// Its balance is a value the person entered, so no posting could explain a change.
+        public let isEntered: Bool
         public var difference: Decimal? {
-            guard let first, let last else { return nil }
+            guard !isEntered, let first, let last else { return nil }
             return last.amount - first.amount - activity
         }
     }
@@ -30,11 +32,11 @@ public struct BalanceComparison: Sendable {
         return accounts.compactMap(\.last).reduce(0) { $0 + $1.amount }
     }
     public var outsideAmount: Decimal { accounts.reduce(0) { $0 + $1.outsideAmount } }
-    public var uncheckedCount: Int { accounts.filter { $0.difference == nil }.count }
+    public var uncheckedCount: Int { accounts.filter { !$0.isEntered && $0.difference == nil }.count }
     public var mismatchCount: Int { accounts.filter { !$0.imbalances.isEmpty || ($0.difference ?? 0) != 0 }.count }
     /// Avoid reporting a match if discrepancies in two accounts offset each other.
     public var difference: Decimal? {
-        guard !accounts.isEmpty, uncheckedCount == 0 else { return nil }
+        guard accounts.contains(where: { !$0.isEntered }), uncheckedCount == 0 else { return nil }
         return accounts.compactMap(\.difference).reduce(0, +)
     }
 }
@@ -92,7 +94,7 @@ extension LedgerAnalytics {
             // one account must not clear an earlier statement discrepancy.
             let days = daily.keys.filter { $0 >= (first ?? lower) }.sorted()
             var gaps = [LedgerHealth.Imbalance]()
-            if days.count > 1 {
+            if days.count > 1, !account.isEnteredByHand {
                 let entries = (rows[account.id] ?? []).sorted { $0.date < $1.date }
                 var cursor = 0
                 for (start, finish) in zip(days, days.dropFirst()) {
@@ -110,7 +112,7 @@ extension LedgerAnalytics {
             return .init(id: account.id, name: account.name,
                          first: first == last ? nil : first.flatMap { daily[$0] },
                          last: last.flatMap { daily[$0] }, activity: activity, imbalances: gaps,
-                         outsideCount: count, outsideAmount: outside)
+                         outsideCount: count, outsideAmount: outside, isEntered: account.isEnteredByHand)
         }
         let hiddenCount = hidden.lazy.filter { row in
             guard !row.isPending, ids.contains(row.accountID), row.date <= end else { return false }

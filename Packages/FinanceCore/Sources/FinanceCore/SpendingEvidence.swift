@@ -54,7 +54,8 @@ extension LedgerAnalytics {
             if CashTotals.isIncome(row) { earned[index+1] += row.amount }
             else { spent[index+1] -= row.amount }
         }
-        let scope = accounts.filter { [.checking,.savings,.credit,.other].contains($0.kind) || observed[$0.id] != nil }
+        // A home has no spending to be missing.
+        let scope = accounts.filter { !$0.isEnteredByHand && ([.checking,.savings,.credit,.other].contains($0.kind) || observed[$0.id] != nil) }
         let statements = Dictionary(grouping: snapshot.statementIntervals ?? [], by: \.accountID)
         let linked = Dictionary(grouping: feeds, by: \.accountID)
         for account in scope {
@@ -112,10 +113,22 @@ extension LedgerAnalytics {
     public func worthMovement(through end: Date) -> [WorthStep] {
         guard let current = calendar.dateInterval(of:.month, for:end)?.start,
               let prior = calendar.date(byAdding:.month,value:-1,to:current) else { return [] }
-        let opening = reportedAccounts(asOf: current.previousLedgerInstant)
-        let closing = reportedAccounts(asOf: end)
+        let entered = EnteredValues(accounts, balances: snapshot.balances)
+        func reports(_ date: Date) -> [FinancialAccount] {
+            let known = Dictionary(reportedAccounts(asOf: date).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            return accounts.compactMap { account in
+                guard account.isEnteredByHand else { return known[account.id] }
+                return entered.value(of: account.id, at: date).map { value in
+                    var account = account
+                    account.balance = value.amount
+                    account.asOf = value.date
+                    return account
+                }
+            }
+        }
+        let opening = reports(current.previousLedgerInstant), closing = reports(end)
         guard !accounts.isEmpty, opening.count == accounts.count, closing.count == accounts.count,
-              opening.allSatisfy({ $0.asOf >= prior }), closing.allSatisfy({ $0.asOf >= current }) else { return [] }
+              opening.allSatisfy({ $0.asOf >= prior || $0.isEnteredByHand }), closing.allSatisfy({ $0.asOf >= current || $0.isEnteredByHand }) else { return [] }
         let rows = Dictionary(grouping: posted, by: \.accountID)
         var amounts = [String:Decimal](), evidence = [String:[LedgerTransaction]]()
         for (index, pair) in zip(opening,closing).enumerated() {
@@ -132,7 +145,8 @@ extension LedgerAnalytics {
                 evidence[name,default:[]].append(row)
                 change -= row.amount
             }
-            if change != 0 { amounts[a.name + (opening.filter { $0.name == a.name }.count > 1 ? " #\(index + 1)" : "") + " • unreconciled", default:0] += change }
+            if change != 0, a.isEnteredByHand { amounts[a.name + ", new value", default: 0] += change }
+            else if change != 0 { amounts[a.name + (opening.filter { $0.name == a.name }.count > 1 ? " #\(index + 1)" : "") + " • unreconciled", default:0] += change }
         }
         var result = [WorthStep(id:"Prior",amount:opening.reduce(0){$0+$1.balance},entries:[])]
         for name in amounts.keys.sorted() where amounts[name] != 0 {

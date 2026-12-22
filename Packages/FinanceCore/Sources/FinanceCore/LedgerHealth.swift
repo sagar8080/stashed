@@ -83,7 +83,8 @@ public struct LedgerHealth: Sendable, Equatable {
             let original = rows.sorted { $0.date < $1.date }
             let reportDay = day(account.asOf)
             let last = [reportDay <= today ? reportDay : nil, original.last.map { day($0.date) }].compactMap { $0 }.max()
-            let behind = last.flatMap { calendar.dateComponents([.day], from: $0, to: today).day } ?? 0
+            // A value entered by hand has no postings to fall behind or to explain its changes.
+            let behind = account.isEnteredByHand ? 0 : last.flatMap { calendar.dateComponents([.day], from: $0, to: today).day } ?? 0
 
             // One balance per day, the day's last report winning; then each neighbouring pair is a period to explain.
             var reports = balances[account.id] ?? []
@@ -96,7 +97,7 @@ public struct LedgerHealth: Sendable, Equatable {
             // The rows and intervals are both chronological. Visit each posting only once.
             var cursor = 0
             var imbalances: [Imbalance] = [], balanced = 0
-            for (old, new) in zip(points, points.dropFirst()) {
+            for (old, new) in zip(points, points.dropFirst()) where !account.isEnteredByHand {
                 var activity: Decimal = 0
                 while cursor < original.count {
                     let row = original[cursor], posting = day(row.date)

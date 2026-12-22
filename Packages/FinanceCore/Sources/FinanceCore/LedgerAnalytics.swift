@@ -138,7 +138,7 @@ public struct LedgerAnalytics: Sendable {
         let spans = Dictionary(grouping: snapshot.statementIntervals ?? [], by: \.accountID)
         let last = calendar.startOfDay(for: cutoff)
         var gaps = [StatementInterval]()
-        for account in accounts.sorted(by: { $0.id < $1.id }) {
+        for account in accounts.filter({ !$0.isEnteredByHand }).sorted(by: { $0.id < $1.id }) {
             var next = calendar.startOfDay(for: start)
             for span in (spans[account.id] ?? []).sorted(by: { $0.firstDay < $1.firstDay }) {
                 let first = calendar.startOfDay(for: span.firstDay)
@@ -183,10 +183,11 @@ public struct LedgerAnalytics: Sendable {
     /// the most recent report available at the end of that month.
     public func netWorthHistory(ending date: Date, months: Int = 6) -> [BalancePoint] {
         guard !accounts.isEmpty, months > 0, let month = calendar.dateInterval(of: .month, for: date) else { return [] }
+        let entered = EnteredValues(accounts, balances: snapshot.balances)
         return (0..<months).reversed().compactMap { offset in
             guard let monthEnd = calendar.date(byAdding: .month, value: -offset, to: month.end) else { return nil }
             let cutoff = offset == 0 ? date : monthEnd.previousLedgerInstant
-            let balances = accounts.compactMap { latestReport(of: $0, asOf: cutoff)?.amount }
+            let balances = accounts.compactMap { ($0.isEnteredByHand ? entered.value(of: $0.id, at: cutoff) : latestReport(of: $0, asOf: cutoff))?.amount }
             guard balances.count == accounts.count else { return nil }
             return BalancePoint(date: cutoff, amount: balances.reduce(0, +))
         }
