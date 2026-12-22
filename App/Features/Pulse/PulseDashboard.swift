@@ -194,8 +194,8 @@ struct PulseContent: View {
         case .flow: flowView(selection: $flowKey)
         case .portfolio: WealthStudio(state: state, report: report) { portfolio }
         case .opportunities:
-            safety
             opportunities
+            safety
         default: EmptyView()
         }
     }

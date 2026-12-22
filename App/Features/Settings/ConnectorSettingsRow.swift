@@ -46,10 +46,8 @@ struct ConnectorSettingsRow: View {
     @ViewBuilder private func ready(_ port: UInt16, _ token: String) -> some View {
         Label("Listening while Stashed is unlocked", systemImage: "checkmark.circle")
             .font(.role(.body)).foregroundStyle(.textSecondary).accessibilityIdentifier("connector-status")
-        Picker("Set up", selection: $client) {
-            ForEach(Client.allCases) { Text($0.rawValue).tag($0) }
-        }
-        .pickerStyle(.segmented).accessibilityIdentifier("connector-client").onChange(of: client) { copied = false }
+        Choice("Set up", selection: $client, Client.allCases.map { .init($0.rawValue, $0) })
+            .accessibilityIdentifier("connector-client").onChange(of: client) { copied = false }
         Text(client.setup(port: port, token: "••••••••"))
             .font(.role(.caption)).monospaced().foregroundStyle(.textSecondary)
             .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)

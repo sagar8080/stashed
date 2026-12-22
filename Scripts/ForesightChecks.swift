@@ -139,9 +139,35 @@ private struct SavedFeature: WorkspaceFeature {
     try check(state.updateFeature(ConnectorSettings.self) { $0 = .init() }, "Could not clear the connector's settings")
 }
 
+/// Home's order, the setup steps and the moments already shown.
+@MainActor private func checkHome(_ state: AppState, relock: () async -> Void) async throws {
+    try check(state.feature(HomeLayout.self).shown == HomeSection.allCases, "Home didn't start in its own order")
+    try check(state.updateFeature(HomeLayout.self) { $0.move(.worth, by: -1); $0.hidden = [.recent] }, "Home's order wasn't saved")
+    try check(state.updateFeature(FirstSteps.self) { $0.skipped = ["goal"] }, "A skipped setup step wasn't saved")
+    let goal = SavingsPlan(name: "Reached before", target: 100, saved: 100, monthly: 0, currency: state.currency), kept = state.preferences.goals
+    try check(state.updatePreferences { $0.goals = [goal] } && state.nextMoment() == nil, "The first look announced what was already done")
+    let next = SavingsPlan(name: "Reached now", target: 50, saved: 50, monthly: 0, currency: state.currency)
+    try check(state.updatePreferences { $0.goals.append(next) }, "Could not save a goal")
+    guard let moment = state.nextMoment() else { throw Failure("A reached goal wasn’t announced") }
+    try check(moment.kind == .goal(name: "Reached now", target: 50), "The wrong moment was announced")
+    try check(state.updateFeature(SeenMoments.self) { $0.seen.insert(moment.id) }, "A moment couldn't be put away")
+    state.lock()
+    try check(state.monthReview == nil && state.moments.isEmpty, "Home kept something after locking")
+    await relock()
+    let expected: [HomeSection] = [.attention, .budgets, .worth, .next, .month]
+    try check(state.feature(HomeLayout.self).shown == expected && state.feature(FirstSteps.self).skipped == ["goal"], "Home's order didn't survive a lock")
+    try check(state.nextMoment() == nil, "A moment was announced twice")
+    let later = Data(#"{"order":["recent","from-a-later-version","recent"],"hidden":["gone"]}"#.utf8)
+    let read = try JSONDecoder().decode(HomeLayout.self, from: later)
+    try check(read.order.first == .recent && Set(read.order) == Set(HomeSection.allCases) && read.order.count == HomeSection.allCases.count && read.hidden.isEmpty,
+              "An unknown Home section wasn't dropped")
+    try check(state.updatePreferences { $0.goals = kept } && state.updateRecords { $0.features = [:] }, "Could not clear Home's documents")
+}
+
 @MainActor func checkForesight(state: AppState, relock: () async -> Void) async throws {
     try checkPulseCalculations()
     try await checkFeatures(state, relock: relock)
+    try await checkHome(state, relock: relock)
     try check(state.personalReady, "Could not open the personal workspace for the foresight checks")
     let calendar = Calendar.current
     let now = Date()

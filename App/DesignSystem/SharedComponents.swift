@@ -107,10 +107,7 @@ struct PeriodControl: View {
                 MonthStepper(month: $month, months: months, latest: latest, identifier: identifier)
             }
             if let allTime {
-                Picker("Period", selection: allTime) {
-                    Text("All time").tag(true)
-                    Text("Month").tag(false)
-                }.pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityIdentifier("period")
+                Choice("Period", selection: allTime, [.init("All time", true), .init("Month", false)]).accessibilityIdentifier("period")
             }
         }
     }

@@ -316,11 +316,8 @@ private struct WorthExplorer: View {
             }
             Spacer(minLength: 0)
             if readings.count > 1 {
-                Picker("History range", selection: $length) {
-                    Text("3M").tag(3).accessibilityLabel("3 months")
-                    Text("6M").tag(6).accessibilityLabel("6 months")
-                    Text("1Y").tag(12).accessibilityLabel("1 year")
-                }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                Choice("History range", selection: $length, [.init("3M", 3, spoken: "3 months"), .init("6M", 6, spoken: "6 months"),
+                                                             .init("1Y", 12, spoken: "1 year")])
                     .accessibilityIdentifier("worth-history-range")
                     .onChange(of: length) { end = date }
             }

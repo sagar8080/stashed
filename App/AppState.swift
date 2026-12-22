@@ -209,6 +209,10 @@ final class AppState {
     }
     var statementNotice = false
     var unlockIssue: UnlockIssue?
+    /// This Mac has no workspace yet, so there is nothing to unlock.
+    private(set) var isNewWorkspace = false
+    /// The month whose review is open.
+    var monthReview: ReviewedMonth?
     var showingRestore = false
     /// Shown once after Stashed creates a recovery key. Locking clears it.
     var pendingRecoveryKey: RecoveryKey?
@@ -506,6 +510,7 @@ final class AppState {
         #else
         isLocked = true
         #endif
+        if !isSample { isNewWorkspace = (try? vault.status()) == .empty }
         await prepareReminders()
         periodicSync = Task { [weak self] in
             while !Task.isCancelled {
@@ -720,6 +725,7 @@ final class AppState {
         self.store = opening.store
         statementDrafts = drafts
         self.isLocked = false
+        isNewWorkspace = false
         unlockIssue = nil
         pendingRecoveryKey = opening.newRecoveryKey
         recoveryConfirmed = opening.recoveryConfirmed
@@ -766,6 +772,7 @@ final class AppState {
 
     private func clearWorkspaceDetails() {
         stopConnector()
+        monthReview = nil
         workspaceHidden = false
         pulseQuestion = nil
         insightRequest = nil

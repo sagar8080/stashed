@@ -349,10 +349,9 @@ private struct HandEntryEditor: View {
             Text("Edit entry").font(.role(.title))
             Form {
                 TextField("Merchant", text: $merchant).accessibilityIdentifier("entry-merchant")
-                Picker("Direction", selection: $incoming) {
-                    Text("Money out").tag(false)
-                    Text("Money in").tag(true)
-                }.pickerStyle(.segmented)
+                LabeledContent("Direction") {
+                    Choice("Direction", selection: $incoming, [.init("Money out", false), .init("Money in", true)])
+                }
                 TextField("Amount (\(state.currency))", text: $amount).accessibilityIdentifier("entry-amount")
                 DatePicker("Date", selection: $date, in: ...state.throughToday, displayedComponents: .date)
             }

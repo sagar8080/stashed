@@ -22,6 +22,10 @@ struct LockedWorkspaceView: View {
     @State private var useRecovery = false
 
     var body: some View {
+        if state.isNewWorkspace, state.unlockIssue == nil { WelcomeView(state: state) } else { locked }
+    }
+
+    private var locked: some View {
         VStack(spacing: Space.x3) {
             switch state.unlockIssue {
             case nil:

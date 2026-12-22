@@ -669,6 +669,8 @@ extension Scenery {
 struct SceneryPanel<Content: View>: View {
     let scene: Scenery
     var progress: Double = 0.62
+    /// The words stand at the foot of the panel, so the scrim stays as deep down there.
+    var wordsLow = false
     @ViewBuilder let content: () -> Content
     @Environment(\.colorScheme) private var scheme
 
@@ -683,7 +685,7 @@ struct SceneryPanel<Content: View>: View {
                         LinearGradient(stops: [.init(color: ink(0x070B24, 0.70), location: 0), .init(color: ink(0x070B24, 0.70), location: 0.62),
                                                .init(color: ink(0x070B24, 0), location: 1)], startPoint: .leading, endPoint: .trailing)
                             .frame(width: 560)
-                            .mask { LinearGradient(stops: [.init(color: ink(0), location: 0.60), .init(color: ink(0, 0.25), location: 1)], startPoint: .top, endPoint: .bottom) }
+                            .mask { LinearGradient(stops: [.init(color: ink(0), location: 0.60), .init(color: ink(0, wordsLow ? 1 : 0.25), location: 1)], startPoint: .top, endPoint: .bottom) }
                             .allowsHitTesting(false)
                     }
                     .id(scene).transition(.opacity)

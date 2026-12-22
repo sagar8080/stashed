@@ -108,10 +108,7 @@ extension PulseContent {
                 }
             }
             HStack {
-                Picker("Comparison period", selection: $ui.sameDays) {
-                    Text("Calendar months").tag(false)
-                    Text("Same days").tag(true)
-                }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                Choice("Comparison period", selection: $ui.sameDays, [.init("Calendar months", false), .init("Same days", true)])
                 Spacer()
                 PulseLegend(ui.sameDays ? "Through day \(report.now.days)" : "\(report.now.label) to date", color)
                 if averages.contains(where: { $0 != nil }) {

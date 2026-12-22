@@ -78,6 +78,17 @@ enum Area: String, CaseIterable, Identifiable {
         }
     }
 
+    /// The paint of its lead panels, from the same place as its scene.
+    var lead: Palette.Lead {
+        switch self {
+        case .plan: .moss
+        case .cards: .plum
+        case .accounts: .ink
+        case .investments: .dusk
+        default: .petrol
+        }
+    }
+
     /// Command-number shortcuts. 1, 2, 3 and 5 are older than the areas, as is 4 for Recurring, so they keep their places.
     var shortcut: Character {
         switch self {

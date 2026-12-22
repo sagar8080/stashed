@@ -33,8 +33,7 @@ enum PulseStyle {
     /// Separators and gridlines on the lead panel, where a grey turns brown against the petrol.
     static let leadRule = bright.opacity(0.13)
     static let night = color(0x173538)
-    static let leadTop = fixed(Palette.lead.top), leadBottom = fixed(Palette.lead.bottom)
-    private static func fixed(_ value: OKLCH) -> Color { Color(.sRGB, red: value.sRGB.r, green: value.sRGB.g, blue: value.sRGB.b) }
+    static func fixed(_ value: OKLCH) -> Color { Color(.sRGB, red: value.sRGB.r, green: value.sRGB.g, blue: value.sRGB.b) }
     static let chart = [accent, sea, peach, color(0x566799, 0x98abda), color(0x954f65, 0xd697ac),
                         color(0x77793a, 0xbabd75), color(0xa07621, 0xe4bf73), slate]
     static func series(_ i: Int) -> Color { chart[i % chart.count] }
@@ -56,7 +55,7 @@ typealias PS = PulseStyle
 extension View {
     func pulseCard(_ fill: Color = PS.panel) -> some View {
         padding(PS.inset).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .cardSurface(fill)
+            .modifier(CardUnlessInside(fill: fill))
     }
     /// A full-width surface for forms and reports. Preserve intrinsic height in scroll views.
     func reportSurface() -> some View {
@@ -70,7 +69,7 @@ extension View {
         }
         .overlay(RoundedRectangle(cornerRadius: PS.radius, style: .continuous).strokeBorder(PS.ink.opacity(0.07)))
     }
-    /// The one panel a screen is about. Deep petrol in both appearances, so its content always takes the dark roles.
+    /// The one panel a screen is about. Its area's deep colour in both appearances, so its content always takes the dark roles.
     func leadSurface(inset: CGFloat = 28) -> some View { modifier(LeadSurface(inset: inset)) }
     func pulseTile(_ fill: Color = PS.soft) -> some View {
         padding(16).frame(maxWidth: .infinity, alignment: .leading)
@@ -125,17 +124,18 @@ struct QuietButton: ButtonStyle {
 }
 private struct LeadSurface: ViewModifier {
     let inset: CGFloat
+    @Environment(\.lead) private var lead
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: PS.radius, style: .continuous)
         content.foregroundStyle(PS.ink).tint(PS.accent)
             .padding(inset).frame(maxWidth: .infinity, alignment: .leading)
             .background {
-                LinearGradient(colors: [PS.leadTop, PS.leadBottom], startPoint: .topLeading, endPoint: .bottomTrailing)
+                LinearGradient(colors: [PS.fixed(lead.top), PS.fixed(lead.bottom)], startPoint: .topLeading, endPoint: .bottomTrailing)
                     .overlay(alignment: .bottom) {
                         ZStack {
                             Ridge(points: [(0, 0.62), (0.24, 0.30), (0.50, 0.58), (0.78, 0.10), (1, 0.34)]).fill(PS.bright.opacity(0.026))
                             Ridge(points: [(0, 0.50), (0.30, 0.78), (0.62, 0.46), (0.86, 0.66), (1, 0.52)]).fill(PS.bright.opacity(0.026))
-                            Ridge(points: [(0, 0.92), (0.22, 0.74), (0.52, 0.95), (0.80, 0.80), (1, 0.90)]).fill(PS.leadBottom.opacity(0.35))
+                            Ridge(points: [(0, 0.92), (0.22, 0.74), (0.52, 0.95), (0.80, 0.80), (1, 0.90)]).fill(PS.fixed(lead.bottom).opacity(0.35))
                         }.frame(height: 190)
                     }
                     .clipShape(shape).accessibilityHidden(true)
@@ -146,8 +146,12 @@ private struct LeadSurface: ViewModifier {
     }
 }
 extension EnvironmentValues {
+    /// Whether the view already stands on a card, so it doesn't draw another.
+    @Entry var insideCard = false
     /// Whether the view is on the lead panel.
     @Entry var onLead = false
+    /// The paint of this area's lead panels.
+    @Entry var lead = Palette.Lead.petrol
 }
 extension Color {
     /// The soft fill under a line: its own colour, gone by the baseline.
@@ -177,22 +181,56 @@ struct PulseFigure: View {
     init(_ text: String, _ font: Font = PS.title) { self.text = text; self.font = font }
     var body: some View { RollingFigure(text) { Text($0).pulseMetric(font) } }
 }
+/// The one control for picking between a few views of the same thing: every option in sight, the chosen one raised.
+struct Choice<Value: Hashable>: View {
+    struct Option {
+        let value: Value
+        let title: String
+        var symbol: String?
+        /// What VoiceOver says when the title is an abbreviation.
+        var spoken: String?
+        var identifier: String?
+        init(_ title: String, _ value: Value, symbol: String? = nil, spoken: String? = nil, identifier: String? = nil) {
+            self.title = title; self.value = value; self.symbol = symbol; self.spoken = spoken; self.identifier = identifier
+        }
+    }
+    let label: String
+    @Binding var selection: Value
+    let options: [Option]
+    @Environment(\.isEnabled) private var enabled
+
+    init(_ label: String, selection: Binding<Value>, _ options: [Option]) {
+        self.label = label; self._selection = selection; self.options = options
+    }
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options, id: \.value) { option in
+                let chosen = option.value == selection
+                Button { selection = option.value } label: {
+                    Group {
+                        if let symbol = option.symbol { Image(systemName: symbol) } else { Text(option.title).lineLimit(1).fixedSize() }
+                    }.font(PS.small.weight(.semibold))
+                        .padding(.horizontal, 11).frame(height: 29)
+                        .foregroundStyle(chosen ? PS.ink : PS.secondary)
+                        .background(chosen ? PS.panel : .clear, in: RoundedRectangle(cornerRadius: 7))
+                }.buttonStyle(.row(radius: 7)).accessibilityLabel(option.spoken ?? option.title)
+                    .accessibilityAddTraits(chosen ? .isSelected : [])
+                    .accessibilityIdentifier(option.identifier ?? option.title)
+            }
+        }.padding(4).background(PS.soft, in: RoundedRectangle(cornerRadius: 10)).opacity(enabled ? 1 : 0.5)
+            .accessibilityElement(children: .contain).accessibilityLabel(label)
+    }
+}
+
+/// `Choice` over the positions of a list, for tabs that switch what a screen shows.
 struct PulseTabs: View {
     let labels: [String]
     @Binding var value: Int
+    var label = "View"
     var identifier: ((Int) -> String)? = nil
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(labels.indices,id: \.self) { i in
-                Button { value = i } label: {
-                    Text(labels[i]).font(PS.small.weight(.semibold)).lineLimit(1).fixedSize()
-                        .padding(.horizontal, 11).frame(height: 29)
-                        .foregroundStyle(i == value ? PS.ink : PS.secondary)
-                        .background(i == value ? PS.panel : .clear, in: RoundedRectangle(cornerRadius: 7))
-                }.buttonStyle(.row(radius: 7)).accessibilityAddTraits(i == value ? .isSelected : [])
-                    .accessibilityIdentifier(identifier?(i) ?? labels[i])
-            }
-        }.padding(4).background(PS.soft, in: RoundedRectangle(cornerRadius: 10))
+        Choice(label, selection: $value, labels.indices.map { .init(labels[$0], $0, identifier: identifier?($0)) })
     }
 }
 struct PulseHeading: View {
@@ -249,21 +287,32 @@ struct PulseBar: View {
         }.frame(height: 7)
     }
 }
-/// Collapse a row to a vertical stack when there isn't room for readable chart labels.
+/// Two views of one subject on one card, divided by a hairline: side by side when the labels have room, stacked when not.
 struct PulsePair<A: View,B: View>: View {
     var width: CGFloat
     var fraction: CGFloat = 0.635
     @ViewBuilder var leading: () -> A
     @ViewBuilder var trailing: () -> B
     var body: some View {
-        if width >= 1000 {
-            HStack(alignment: .top,spacing: PS.gap) {
-                leading().frame(width: (width - PS.gap) * fraction)
-                trailing()
+        Group {
+            if width >= 1000 {
+                HStack(alignment: .top,spacing: 0) {
+                    leading().frame(width: (width - PS.gap) * fraction)
+                    Rectangle().fill(PS.rule).frame(width: Metrics.hairline).padding(.vertical, PS.inset)
+                    trailing()
+                }.fixedSize(horizontal: false, vertical: true)
+            } else {
+                VStack(spacing: 0) { leading(); Rule().padding(.horizontal, PS.inset); trailing() }
             }
-        } else {
-            VStack(spacing: PS.gap) { leading(); trailing() }
-        }
+        }.environment(\.insideCard, true)
+            .clipShape(RoundedRectangle(cornerRadius: PS.radius, style: .continuous)).cardSurface()
+    }
+}
+private struct CardUnlessInside: ViewModifier {
+    let fill: Color
+    @Environment(\.insideCard) private var inside
+    @ViewBuilder func body(content: Content) -> some View {
+        if inside { content.background(fill) } else { content.cardSurface(fill) }
     }
 }
 

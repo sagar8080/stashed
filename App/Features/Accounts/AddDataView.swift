@@ -33,26 +33,14 @@ struct AddDataView: View {
             Text(state.source == .file ? (state.statementBatch.isBatch ? "Import statements" : "Import a statement") :
                     state.source == .bank ? "Connect a bank" : state.source == .plaid ? "Connect through Plaid" : "Record a balance")
                 .font(PS.amount).foregroundStyle(PS.ink)
-            Picker("Data source", selection: $state.source) {
-                Text("Statement").tag(DataSource.file)
-                Text("SimpleFIN").tag(DataSource.bank)
-                Text("Plaid").tag(DataSource.plaid)
-                Text("Manual balance").tag(DataSource.manual)
-            }.pickerStyle(.segmented).labelsHidden().disabled(state.isBusy)
+            Choice("Data source", selection: $state.source, [.init("Statement", .file), .init("SimpleFIN", .bank), .init("Plaid", .plaid),
+                                                             .init("Manual balance", .manual)]).disabled(state.isBusy)
             Divider()
             switch state.source {
             case .file:
                 StatementImportView(state: state, accounts: availableAccounts) { dismiss() }
             case .bank:
-                VStack(alignment: .leading, spacing: Space.x3) {
-                    if state.hasConnection {
-                        Label("SimpleFIN is connected", systemImage: "checkmark.circle").font(.role(.bodyStrong))
-                        Text("Sync posted transactions and current balances.").foregroundStyle(Color.textSecondary)
-                    } else {
-                        Text("Get a single-use setup token from SimpleFIN Bridge to connect your bank in read-only mode.")
-                        Link("Get a setup token ↗", destination: URL(string: "https://bridge.simplefin.org/simplefin/create")!)
-                        SecureField("Setup token", text: $token).textFieldStyle(.roundedBorder)
-                    }
+                SimpleFINSetup(state: state, token: $token) {
                     formFooter(state.hasConnection ? "Sync now" : "Connect bank",
                                disabled: !state.hasConnection && token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
                         Task {

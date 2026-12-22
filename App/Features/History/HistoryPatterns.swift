@@ -121,9 +121,8 @@ struct HistoryPatterns: View {
             : AnyLayout(VStackLayout(alignment: .leading, spacing: Space.x3))
         VStack(alignment: .leading, spacing: Space.x4) {
             SectionHeader(mode == .months ? "Income vs. spending" : "Purchase patterns") {
-                Picker("Compare spending by", selection: Binding(get: { mode }, set: { chosenMode = $0 })) {
-                    ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }.labelsHidden().pickerStyle(.segmented).fixedSize().accessibilityIdentifier("history-pattern")
+                Choice("Compare spending by", selection: Binding(get: { mode }, set: { chosenMode = $0 }), Mode.allCases.map { .init($0.rawValue, $0) })
+                    .accessibilityIdentifier("history-pattern")
             }
             if data.isEmpty {
                 Caption(mode == .months ? "No recorded income or spending in this period."

@@ -40,6 +40,7 @@ rule "Tracked or capitalised label" '\.tracking\(|\.kerning\(|textCase\(\.upperc
 rule "Gradient" 'Gradient|\.gradient\b'
 rule "Raw spacing (use Space.x1 to Space.x12)" \
     '([sS]pacing: |\.padding\((\.[a-zA-Z]+, |\[[^]]*\], )?)[1-9][0-9]*(\.[0-9]+)?[,)]'
+rule "Segmented picker (use Choice)" 'pickerStyle\(\.segmented\)'
 rule "Plain button (use .pressable for a link or icon, .row for a row or card)" 'buttonStyle\(\.plain\)'
 rule "Middle-dot string or glued arrow" '·|→|->"'
 
@@ -50,4 +51,4 @@ if [ "$failed" -ne 0 ]; then
     echo "Design check failed. DESIGN.md § The Floor explains each rule."
     exit 1
 fi
-echo "Design floor: no literal colours, fonts, extra weights, tracking, gradients, dot strings, raw spacing or plain buttons outside App/DesignSystem."
+echo "Design floor: no literal colours, fonts, extra weights, tracking, gradients, dot strings, raw spacing, segmented pickers or plain buttons outside App/DesignSystem."

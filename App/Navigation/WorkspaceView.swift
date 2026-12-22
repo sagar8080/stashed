@@ -92,6 +92,7 @@ struct WorkspaceView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .foregroundStyle(PS.ink).tint(PS.accent).buttonStyle(QuietButton()).menuStyle(.button)
             .background(PS.canvas.ignoresSafeArea())
+            .environment(\.lead, Area(state.destination).lead)
             .overlay(alignment: .bottom) { if !state.workspaceHidden { DecisionToast(state: state) } }
             .sheet(item: vaultSheet) { sheet in
                 switch sheet {
@@ -157,6 +158,9 @@ struct WorkspaceView: View {
         .task(id: state.reviewPreparation) { await state.prepareReview() }
         .sheet(isPresented: $state.showingStatementReview) {
             if state.personalReady { StatementDraftReview(state: state) }
+        }
+        .sheet(item: $state.monthReview) { month in
+            if let recap = state.recap(of: month.date) { MonthInReview(state: state, recap: recap) }
         }
         .sheet(isPresented: $state.showingAddData, onDismiss: state.didDismissDataSheet) { AddDataView(state: state) }
         .dropDestination(for: URL.self) { urls, _ in

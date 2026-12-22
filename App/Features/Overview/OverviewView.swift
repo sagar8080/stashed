@@ -106,10 +106,8 @@ struct OverviewView: View {
                         let financial = report.financial[selectedMonth]
                         VStack(alignment: .leading, spacing: Space.x3) {
                             if financial != nil {
-                                Picker("Cash flow view", selection: $movement) {
-                                    Text("Income & spending").tag(false)
-                                    Text("Money movement").tag(true)
-                                }.pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityIdentifier("flow-mode")
+                                Choice("Cash flow view", selection: $movement, [.init("Income & spending", false), .init("Money movement", true)])
+                                    .accessibilityIdentifier("flow-mode")
                             }
                             if movement, let financial {
                                 MovementRoutes(report: financial, names: report.accountNames) { id in
@@ -212,6 +210,9 @@ struct OverviewView: View {
         let net = linked(cards.net, flow: .all)
         return VStack(alignment: .leading, spacing: Space.x5) {
             ScreenHeader("Overview", subtitle: allTime ? "Everything recorded" : "One month at a time") {
+                if !allTime, !flow.transactions.isEmpty, let end = calendar.dateInterval(of: .month, for: selectedMonth)?.end, end <= state.reference {
+                    Button("Month in review") { state.monthReview = ReviewedMonth(date: selectedMonth) }.accessibilityIdentifier("overview-month-review")
+                }
                 PeriodControl(month: Binding(get: { state.selectionDate }, set: { state.selectionDate = $0 }), months: state.months, latest: state.reference,
                               allTime: Binding(get: { !state.overviewMonthly }, set: { state.overviewMonthly = !$0 }), identifier: "overview-month")
             }

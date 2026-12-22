@@ -19,11 +19,7 @@ struct PlaidConnectionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.x3) {
-            Picker("Connection", selection: $environment) {
-                Text("Sandbox").tag(PlaidEnvironment.sandbox)
-                Text("Personal (Production)").tag(PlaidEnvironment.production)
-            }
-            .pickerStyle(.segmented)
+            Choice("Connection", selection: $environment, [.init("Sandbox", .sandbox), .init("Personal (Production)", .production)])
             .accessibilityIdentifier("plaid-environment")
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.x3) {

@@ -17,6 +17,7 @@ private struct TodayReport: Sendable {
     var budgets: [BudgetSnapshot] = []
     var worthHistory: [HistoryMonth] = []
     var recent: SpendingChange?
+    var suggestions: [BudgetSuggestion] = []
 
     var reviewCount: Int { problems.count + uncategorized + transfers + recurring }
 }
@@ -44,6 +45,8 @@ struct TodayView: View {
     @State private var showingReserves = true
     @State private var cushionText = ""
     @State private var showingCushion = false
+    @State private var arranging = false
+    @State private var moment: Moment?
     @State private var width: CGFloat = 1000
     @State private var scroll = ScrollPosition()
     @Environment(\.colorScheme) private var scheme
@@ -78,17 +81,13 @@ struct TodayView: View {
             LazyVStack(alignment: .leading, spacing: PS.gap) {
                 header
                 if state.snapshot.accounts.isEmpty {
-                    firstAccount
+                    FirstAccountView(state: state, wide: wide)
                 } else if let report {
                     LedgerHealthView(state: state)
                     lead(report)
-                    lists(report).reportSurface()
+                    if let moment, !state.feature(SeenMoments.self).seen.contains(moment.id) { MomentPanel(state: state, moment: moment) }
                     recap
-                    if !report.budgets.isEmpty { budgetStrip(report.budgets).reportSurface() }
-                    WorthALook(state: state)
-                    HomeWorth(history: report.worthHistory, currency: currency) { state.selectionDate = today; state.destination = .accounts }.reportSurface()
-                    TodayInsights(state: state, events: report.base?.events, wide: wide)
-                    if report.recent != nil { recent(report).reportSurface() }
+                    ForEach(state.feature(HomeLayout.self).shown) { section($0, report) }
                 } else {
                     ProgressView("Working out today").frame(maxWidth: .infinity).padding(Space.x12)
                 }
@@ -114,6 +113,7 @@ struct TodayView: View {
             next.recurring = recurring
             result = next
             loaded = query
+            moment = state.nextMoment()
             #if DEBUG
             // Lets a design check capture the screen below the fold: `-stashedScrollY 900`.
             let offset = UserDefaults.standard.double(forKey: "stashedScrollY")
@@ -151,6 +151,8 @@ struct TodayView: View {
             }
         }
         try Task.checkCancellation()
+        // Only a workspace without a budget is offered some.
+        if !query.budgets.contains(where: { $0.isInCurrency(query.currency) }) { result.suggestions = analytics.suggestedBudgets(asOf: through) }
         result.worthHistory = PulseReport.history(analytics, original: original, through: through, bankStart: query.bankStart)
         result.budgets = analytics.outerBudgets(query.budgets).map { limit in
             BudgetSnapshot(limit: limit, activity: analytics.budgetActivity(category: limit.category, month: today, through: through))
@@ -191,30 +193,33 @@ struct TodayView: View {
                     .accessibilityIdentifier("today-try")
                     .popover(isPresented: $showingTrial, arrowEdge: .bottom) { trialForm }
             }
-        }
-    }
-
-    private var firstAccount: some View {
-        EmptyMessage(symbol: "building.columns", title: "Your first account",
-                     detail: "Connect your accounts to see what is safe to spend, what is due and what needs a look.", scene: .harbour) {
-            HStack {
-                Button("Connect a bank") { state.add(.plaid) }.buttonStyle(PulseAction(primary: true))
-                Button("Import a statement") { state.add(.file) }
-                Button("Add a balance") { state.add(.manual) }
+            if !state.snapshot.accounts.isEmpty {
+                Button { arranging = true } label: { Image(systemName: "rectangle.3.group") }
+                    .help("Arrange Home").accessibilityLabel("Arrange Home").accessibilityIdentifier("today-arrange")
+                    .popover(isPresented: $arranging, arrowEdge: .bottom) { ArrangeHome(state: state).environment(\.colorScheme, scheme) }
             }
         }
     }
 
-    /// Last month in a few sentences, for the first week of a new one.
+    /// Last month, for the first week of a new one.
     @ViewBuilder private var recap: some View {
         if calendar.component(.day, from: state.reference) <= 7, let last = calendar.date(byAdding: .month, value: -1, to: state.reference),
            let recap = state.recap(of: last) {
-            VStack(alignment: .leading, spacing: Space.x3) {
-                SectionHeader(last.formatted(.dateTime.month(.wide)) + " in review") {
-                    Button("Open the month") { state.showOverview(month: last) }.buttonStyle(TextLink())
-                }
-                ForEach(recap.lines.prefix(4), id: \.self) { Text($0).fixedSize(horizontal: false, vertical: true) }
-            }.reportSurface().accessibilityElement(children: .contain).accessibilityIdentifier("home-recap")
+            MonthReviewCard(recap: recap) { state.monthReview = ReviewedMonth(date: last) }
+        }
+    }
+
+    @ViewBuilder private func section(_ section: HomeSection, _ report: TodayReport) -> some View {
+        switch section {
+        case .attention: lists(report).reportSurface()
+        case .budgets: if !report.budgets.isEmpty { budgetStrip(report.budgets).reportSurface() }
+        case .next:
+            // Setting up comes before suggestions, and takes their place until it is done.
+            if SetupPanel.steps(state, suggestions: report.suggestions).isEmpty { WorthALook(state: state) }
+            else { SetupPanel(state: state, suggestions: report.suggestions) }
+        case .worth: HomeWorth(history: report.worthHistory, currency: currency) { state.selectionDate = today; state.destination = .accounts }.reportSurface()
+        case .month: TodayInsights(state: state, events: report.base?.events, wide: wide)
+        case .recent: if report.recent != nil { recent(report).reportSurface() }
         }
     }
 
@@ -225,12 +230,7 @@ struct TodayView: View {
             let pay = safe.payName
             let chart = VStack(alignment: .leading, spacing: Space.x3) {
                 SectionHeader("Balance forecast", note: accountName(safe.accountID)) {
-                    Picker("Days ahead", selection: $horizon) {
-                        Text("30 days").tag(30)
-                        Text("60").tag(60)
-                        Text("90").tag(90)
-                    }
-                    .pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityLabel("Days ahead")
+                    Choice("Days ahead", selection: $horizon, [.init("30 days", 30), .init("60", 60, spoken: "60 days"), .init("90", 90, spoken: "90 days")])
                 }
                 if let trial {
                     HStack(spacing: Space.x2) {

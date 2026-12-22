@@ -10,7 +10,7 @@ Where the app still diverges is tracked in [docs/design/audit.md](docs/design/au
 
 ## Every window
 
-Use the same cool canvas, white cards, one petrol lead panel, petrol selection, type scale and spacing in Pulse, detailed tools, setup, settings and Ask. Lead with the purpose of the screen. Keep the next action close to the answer. Let headers wrap their controls below the title on smaller windows. Use native controls for forms and menus. Respect Increase Contrast and make disabled actions visibly different.
+Use the same cool canvas, white cards, one lead panel in the area's colour, petrol selection, type scale and spacing in Pulse, detailed tools, setup, settings and Ask. Lead with the purpose of the screen. Keep the next action close to the answer. Let headers wrap their controls below the title on smaller windows. Use native controls for forms and menus. Respect Increase Contrast and make disabled actions visibly different.
 
 Explain sharing in ordinary language. Show the reviewed question, recipient, context and local alternative before sending. Keep saved answers readable without exposing model instructions, serialized requests or diagnostic codes. Make a copy of the prepared details available only on explicit request. A saved failure describes a past attempt. Every waiting state needs a way out.
 
@@ -93,8 +93,10 @@ in every appearance: Housing blue `#008BDD`, Groceries teal `#009996`, Dining or
 and the rest are in `Scripts/design-check.sh --table`). Any other category name gets a stable hue from its letters.
 
 The window itself uses `PS.canvas` (`#F3F5F7`, `#0F1215`) behind `PS.panel` cards (`#FFFFFF`, `#191D21`).
-The lead panel runs from `Palette.lead.top` to `Palette.lead.bottom` in every appearance and its content always takes
-the dark roles; `Palette.leadPromises` lists the pairings that are checked on it. Lines on it use `PS.leadRule`.
+Each area has its own lead colour (`Area.lead`), the same in every appearance: moss for Plan, plum for Cards, ink for
+Accounts, dusk for Investments, and petrol for Home, Activity, Spending and Ask. Only the lead panel takes it; selection, buttons and links stay petrol.
+Its content always takes the dark roles, and `design-check.sh` checks `Palette.leadPromises` against every lead colour.
+Lines on it use `PS.leadRule`.
 
 Rules:
 
@@ -134,6 +136,9 @@ to the download. Each belongs to one part of the app and appears nowhere else:
 - A scene fills a place with no data in it: an empty screen, a sheet's heading, a goal's picture, or **Worth a look** on Home.
   Never put one behind a chart, a table or a figure someone compares. Lead panels take the quiet `Ridge` instead.
 - Words go on the left of a `SceneryPanel`, whose scrim keeps them at 4.5:1 or better. The one action is a `SceneryAction`.
+  Words at the foot of a scene set `wordsLow`, which darkens the ground under them too.
+- **A moment** (`MomentPanel`) is a scene with what was finished: a goal reached, a month under budget, a debt paid off.
+  It appears once, below Home's lead panel, only for something that happened since the last look, and closes for good.
 - Layers follow the pointer by a few points, nearer ones further. Nothing loops, and Reduce Motion turns it off.
 - Paint is written in `Scenery.swift` and used only there. Scenes are hidden from VoiceOver; the words beside them carry the meaning.
 
@@ -173,6 +178,8 @@ so sizes are fixed and the system text-size setting governs only the sidebar.
 - **One lead figure per screen** (`lead: true`), with up to three supporting figures beside it. A dashboard
   opens with them as `StatCard`s: the lead card wider, each card with its change against the prior period
   (`ChangeLabel`) and its recent trend (`Sparkline`), as most finance dashboards do. Lists of records are never cards.
+- **Two views of one subject share a card.** `PulsePair` puts them side by side with a hairline between, or stacked when
+  the window is narrow. A chart and the rows that explain it are one card, not two.
 - **Tables before cards.** Records are rows in a `Table` or a list separated by `Rule`. A `Panel` (well fill, no border, no shadow) is for a self-contained widget or an inspector, and never sits inside another panel.
 - **One level of disclosure.** Row → inspector or ledger. Deeper detail opens a sheet, not a third column.
 - **Four states per region.** Every region that loads data defines loading, empty (`EmptyMessage` with the one action that fills it), error (words in `attention` with what to do) and filled.
@@ -224,6 +231,7 @@ Implemented in `App/DesignSystem/Money.swift`. Always format through `money`, `s
   amount written at the end of each.
 - **A month by day** (`SpendHeatmap`): a calendar whose cells deepen in `accent` with the day's spending; days to come are outlined.
 - **Against usual** (`DivergingBars`): changes either side of a centre line, more to the right in `attention`, less to the left in `gain`.
+  `basis` names what it compares with ("Less than September"), unless that is the usual month.
 - **Income to what is left** (`WaterfallChart`): income in `gain`, each category hanging from where the last ended, the remainder in `gain` or `loss`.
 - **In and out** (`InOutColumns`): income outlined, spending filled, the remainder written above each pair.
 - **What is due** (`DueTimeline`): stems along a line of dates, pay above in `gain`, bills below in `accent`, taller for larger.
@@ -277,6 +285,9 @@ One way to show each of these. Use the component, never a local version.
 | `EmptyMessage` | What belongs here, what is missing and the one action that fills it | Add a preview from the person's own records where there are any. Never sample figures |
 | `CoverageNote` | Which accounts and dates a figure includes, and what is left out | Beside any total that covers less than everything. Names the accounts left out |
 | `PeriodControl` | The month a screen shows, with All time where offered | On the right of `ScreenHeader`. Shared by every screen that follows the selected month |
+| `Choice`, `PulseTabs` | Two to five views of the same thing, all in sight | The only control for it; `design-check.sh` refuses a segmented `Picker`. Longer lists are a menu |
+| `MerchantMark` | A merchant: its initials in the category's colour, with the category's symbol | In lists of merchants. Never a logo, and nothing is looked up online |
+| `MonthInReview` | A finished month in five cards: in and out, where it went, what moved, who was paid, where it left you | Only for a month that is over. One figure and one chart a card, turned with the arrow keys |
 | `AttentionRow` | One item: who it is, a word for its kind, the reason in a few words, the amount and what to do | The full explanation is in its `InfoSign`. A symbol joins the word when it is urgent |
 | `AlertChoices` | Dismiss, and a menu to be reminded later or stop alerts like it | On every alert, wherever it is shown. Each choice can be undone |
 | `DecisionToast` | What was just decided, with Undo | At the foot of the window for seven seconds, longer under the pointer. Review keeps its own bar |
