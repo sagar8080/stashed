@@ -152,7 +152,7 @@ struct AccountsView: View {
             ImportHistoryView(state: state)
         }.foregroundStyle(Color.text)
         .alert("Rename account", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { account in
-            TextField("Account name", text: $newName).accessibilityIdentifier("account-name")
+            TextField("Account name", text: $newName)
             Button("Save") { state.renameAccount(account.id, to: newName) }
                 .disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             if state.overlay.accountNames[account.id] != nil {

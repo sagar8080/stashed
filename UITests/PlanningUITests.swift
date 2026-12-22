@@ -194,7 +194,8 @@ final class PlanningUITests: XCTestCase {
             let open = window.buttons["account-rename"].firstMatch
             XCTAssertTrue(open.waitForExistence(timeout: 6), line: line)
             open.click()
-            let field = app.textFields["account-name"].firstMatch
+            // An alert drops its field's identifier.
+            let field = window.sheets.firstMatch.textFields.firstMatch
             XCTAssertTrue(field.waitForExistence(timeout: 6), line: line)
             if choice == "Save" {
                 field.click()

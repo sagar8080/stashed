@@ -65,6 +65,8 @@ final class OverviewUITests: XCTestCase {
         movement.click()
         let source = window.descendants(matching: .any).matching(identifier: "movement-source").firstMatch
         XCTAssertTrue(source.waitForExistence(timeout: 8))
+        // The routes can start below the edge of a short window.
+        for _ in 0..<6 where !source.isHittable { window.scrollViews.containing(.any, identifier: "movement-source").firstMatch.scroll(byDeltaX: 0, deltaY: -160) }
         source.click()
         let reset = window.buttons["Show all routes"].firstMatch
         XCTAssertTrue(reset.waitForExistence(timeout: 6))
@@ -106,7 +108,7 @@ final class OverviewUITests: XCTestCase {
         let expected = NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "19 entries", "19 entries")
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: expected, object: count)],
                                       timeout: 8), .completed)
-        let monthly = window.buttons["Month"].firstMatch
+        let monthly = window.radioButtons["Month"].firstMatch
         XCTAssertTrue(monthly.waitForExistence(timeout: 5))
         monthly.click()
         let oneMonth = NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "2 entries", "2 entries")
@@ -208,7 +210,7 @@ final class OverviewUITests: XCTestCase {
         XCTAssertTrue(item("balance-check-account").waitForExistence(timeout: 5))
         click("balance-check-accounts")
         click("balance-check-transfers")
-        expectText("flow-show-entries", "6 ledger entries")
+        expectText("flow-show-entries", "Show 6 transactions")
         click("flow-linked-transfer")
         expectText("overview-ledger-toggle", "2 entries")
         expectText("overview-ledger-toggle", "Everyday Cash Card")
@@ -221,14 +223,14 @@ final class OverviewUITests: XCTestCase {
         click("flow-category-toggle")
         XCTAssertFalse(item("flow-remainder").exists)
         click("flow-subscriptions")
-        expectText("flow-show-entries", "3 ledger entries")
+        expectText("flow-show-entries", "Show 3 transactions")
         click("flow-merchant")
         expectText("overview-ledger-toggle", "1 entry")
         expectText("overview-ledger-toggle", "Subscriptions")
         click("rail-flow")
         click("flow-category-toggle")
         click("flow-groceries")
-        expectText("flow-show-entries", "4 ledger entries")
+        expectText("flow-show-entries", "Show 4 transactions")
         click("flow-show-entries")
         XCTAssertTrue(item("overview-ledger-table").waitForExistence(timeout: 6))
         expectText("overview-ledger-toggle", "Groceries")
