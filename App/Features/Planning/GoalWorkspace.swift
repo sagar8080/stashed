@@ -28,14 +28,19 @@ struct GoalWorkspace: View {
                     PlanningHeading(title: "All goals") { PlanAction(text: "New goal", icon: "plus", id: "goal-new") { edit(nil) } }
                     ForEach(goals) { item in
                         Button { selection = item.id } label: {
-                            VStack(spacing: Space.x2) {
-                                HStack {
-                                    Text(item.name).font(.role(.bodyStrong))
-                                    Spacer()
-                                    Text(planningAmount(item.saved, state.currency)).font(.role(.amountStrong))
-                                    Text("of " + planningAmount(item.target, state.currency)).font(.role(.amount)).foregroundStyle(Color.textSecondary)
+                            HStack(spacing: Space.x4) {
+                                // The balloon climbs with the savings.
+                                SceneryView(scene: .lake, progress: item.target > 0 ? amountValue(item.saved / item.target) : 0, compact: true)
+                                    .frame(width: 84, height: 56).clipShape(RoundedRectangle(cornerRadius: Radius.element, style: .continuous))
+                                VStack(spacing: Space.x2) {
+                                    HStack {
+                                        Text(item.name).font(.role(.bodyStrong))
+                                        Spacer()
+                                        Text(planningAmount(item.saved, state.currency)).font(.role(.amountStrong))
+                                        Text("of " + planningAmount(item.target, state.currency)).font(.role(.amount)).foregroundStyle(Color.textSecondary)
+                                    }
+                                    Meter(fraction: item.target > 0 ? amountValue(item.saved / item.target) : 0, tint: .gain, overIsAttention: false)
                                 }
-                                Meter(fraction: item.target > 0 ? amountValue(item.saved / item.target) : 0, tint: .gain, overIsAttention: false)
                             }
                             .padding(Space.x3)
                             .background(item.id == goal.id ? Color.accentWash : .clear, in: RoundedRectangle(cornerRadius: Radius.element))
@@ -45,7 +50,7 @@ struct GoalWorkspace: View {
                     }
                 }.reportSurface()
             } else {
-                EmptyMessage(symbol: "flag", title: "Your first goal", detail: "Set a target, then drag its finish date to see what it takes each month.") {
+                EmptyMessage(symbol: "flag", title: "Your first goal", detail: "Set a target, then drag its finish date to see what it takes each month.", scene: .lake) {
                     Button("New goal") { edit(nil) }.buttonStyle(PulseAction(primary: true)).accessibilityIdentifier("goal-new")
                 }.reportSurface()
             }

@@ -131,8 +131,12 @@ private struct LeadSurface: ViewModifier {
             .padding(inset).frame(maxWidth: .infinity, alignment: .leading)
             .background {
                 LinearGradient(colors: [PS.leadTop, PS.leadBottom], startPoint: .topLeading, endPoint: .bottomTrailing)
-                    .overlay(alignment: .topTrailing) {
-                        LedgerBars().fill(PS.bright.opacity(0.035)).frame(width: 460, height: 460).offset(x: 90, y: -120)
+                    .overlay(alignment: .bottom) {
+                        ZStack {
+                            Ridge(points: [(0, 0.62), (0.24, 0.30), (0.50, 0.58), (0.78, 0.10), (1, 0.34)]).fill(PS.bright.opacity(0.026))
+                            Ridge(points: [(0, 0.50), (0.30, 0.78), (0.62, 0.46), (0.86, 0.66), (1, 0.52)]).fill(PS.bright.opacity(0.026))
+                            Ridge(points: [(0, 0.92), (0.22, 0.74), (0.52, 0.95), (0.80, 0.80), (1, 0.90)]).fill(PS.leadBottom.opacity(0.35))
+                        }.frame(height: 190)
                     }
                     .clipShape(shape).accessibilityHidden(true)
             }
@@ -144,19 +148,6 @@ private struct LeadSurface: ViewModifier {
 extension EnvironmentValues {
     /// Whether the view is on the lead panel.
     @Entry var onLead = false
-}
-/// The three offset entries of the Stashed mark, as a shape.
-struct LedgerBars: Shape {
-    func path(in rect: CGRect) -> Path {
-        let step = rect.width / 28
-        var path = Path()
-        for (x, y) in [(9, 7), (7, 12), (5, 17)] {
-            func point(_ dx: Int, _ dy: Int) -> CGPoint { CGPoint(x: rect.minX + CGFloat(x + dx) * step, y: rect.minY + CGFloat(y + dy) * step) }
-            path.addLines([point(2, 0), point(14, 0), point(12, 3), point(0, 3)])
-            path.closeSubpath()
-        }
-        return path
-    }
 }
 extension Color {
     /// The soft fill under a line: its own colour, gone by the baseline.

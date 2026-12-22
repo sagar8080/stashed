@@ -74,7 +74,7 @@ struct PulseDashboard: View {
             VStack(alignment: .leading, spacing: PS.gap) {
                 header
                 if state.snapshot.accounts.isEmpty {
-                    EmptyMessage(symbol: "building.columns", title: "Start with an account", detail: "Connect a bank or import your first statement.") {
+                    EmptyMessage(symbol: "building.columns", title: "Start with an account", detail: "Connect a bank or import your first statement.", scene: .harbour) {
                         Button("Add data") { state.add() }.buttonStyle(PulseAction(primary: true))
                     }
                 } else if let result, result.query == key && width > 0 {

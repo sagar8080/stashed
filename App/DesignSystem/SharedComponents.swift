@@ -38,22 +38,28 @@ struct EmptyMessage<Extra: View>: View {
     let symbol: String
     let title: String
     let detail: String
+    /// A place to begin, for the first screen of an area. It takes the symbol's place.
+    var scene: Scenery?
     @ViewBuilder var extra: () -> Extra
 
-    init(symbol: String, title: String, detail: String, @ViewBuilder extra: @escaping () -> Extra = { EmptyView() }) {
-        self.symbol = symbol; self.title = title; self.detail = detail; self.extra = extra
+    init(symbol: String, title: String, detail: String, scene: Scenery? = nil, @ViewBuilder extra: @escaping () -> Extra = { EmptyView() }) {
+        self.symbol = symbol; self.title = title; self.detail = detail; self.scene = scene; self.extra = extra
     }
 
     var body: some View {
         VStack(spacing: Space.x4) {
+            if let scene {
+                SceneryView(scene: scene).frame(height: 220).clipShape(RoundedRectangle(cornerRadius: Radius.container, style: .continuous))
+                    .padding(.bottom, Space.x2)
+            }
             VStack(spacing: Space.x2) {
-                Image(systemName: symbol).pulseSymbol().accessibilityHidden(true)
+                if scene == nil { Image(systemName: symbol).pulseSymbol().accessibilityHidden(true) }
                 Text(title).font(PS.heading).foregroundStyle(PS.ink).multilineTextAlignment(.center)
                 Text(detail).font(PS.note).foregroundStyle(PS.secondary).multilineTextAlignment(.center)
                     .frame(maxWidth: 420)
             }.accessibilityElement(children: .combine)
             extra()
-        }.frame(maxWidth: .infinity).padding(.vertical, Space.x8)
+        }.frame(maxWidth: .infinity).padding(.top, scene == nil ? Space.x8 : 0).padding(.bottom, scene == nil ? Space.x8 : Space.x4)
     }
 }
 

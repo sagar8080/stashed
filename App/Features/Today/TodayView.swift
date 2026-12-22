@@ -85,6 +85,7 @@ struct TodayView: View {
                     lists(report).reportSurface()
                     recap
                     if !report.budgets.isEmpty { budgetStrip(report.budgets).reportSurface() }
+                    WorthALook(state: state)
                     HomeWorth(history: report.worthHistory, currency: currency) { state.selectionDate = today; state.destination = .accounts }.reportSurface()
                     TodayInsights(state: state, events: report.base?.events, wide: wide)
                     if report.recent != nil { recent(report).reportSurface() }
@@ -195,7 +196,7 @@ struct TodayView: View {
 
     private var firstAccount: some View {
         EmptyMessage(symbol: "building.columns", title: "Your first account",
-                     detail: "Connect your accounts to see what is safe to spend, what is due and what needs a look.") {
+                     detail: "Connect your accounts to see what is safe to spend, what is due and what needs a look.", scene: .harbour) {
             HStack {
                 Button("Connect a bank") { state.add(.plaid) }.buttonStyle(PulseAction(primary: true))
                 Button("Import a statement") { state.add(.file) }

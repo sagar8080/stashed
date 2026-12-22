@@ -117,6 +117,25 @@ Rules:
 9. Native controls take the **user's accent colour**. The `AccentColor` asset makes it Stashed ink when the user's
    setting is Multicolor. Content (charts, links, selected rows the app draws) always uses `accent`.
 
+## Scenes
+
+`App/DesignSystem/Scenery.swift` draws five original landscapes as vectors, so they are sharp at any size and add nothing
+to the download. Each belongs to one part of the app and appears nowhere else:
+
+| Scene | Place | Used for |
+| --- | --- | --- |
+| `lake` | A balloon over a lake at dusk | Goals. The balloon's height is the share saved |
+| `terraces` | Terraced fields in the morning | Budgets |
+| `harbour` | A lighthouse at night | The first account and the locked workspace |
+| `road` | A coast road at sunset | Cards |
+| `summit` | A ridge above the clouds | Investments |
+
+- A scene fills a place with no data in it: an empty screen, a sheet's heading, a goal's picture, or **Worth a look** on Home.
+  Never put one behind a chart, a table or a figure someone compares. Lead panels take the quiet `Ridge` instead.
+- Words go on the left of a `SceneryPanel`, whose scrim keeps them at 4.5:1 or better. The one action is a `SceneryAction`.
+- Layers follow the pointer by a few points, nearer ones further. Nothing loops, and Reduce Motion turns it off.
+- Paint is written in `Scenery.swift` and used only there. Scenes are hidden from VoiceOver; the words beside them carry the meaning.
+
 ## Type
 
 SF Pro throughout, two weights (regular and semibold), six sizes on a 1.2 ratio from the macOS body size of 13 pt, and one display size.
@@ -258,6 +277,7 @@ One way to show each of these. Use the component, never a local version.
 | `StatCard` | One figure with one change line and an optional trend | Every card in a row has the same height and lines up, with or without a change or trend |
 | `AmountStepper` | One amount changed in place | Saves on Return, on a nudge or when the field loses focus. An invalid amount goes back to the saved one |
 | `QuietButton`, `PulseAction`, `TextLink` | The three buttons | Quiet is the window's default. One `PulseAction(primary: true)` per region. `TextLink` for going somewhere |
+| `SceneryView`, `SceneryPanel` | A place, alone or with words on it | See Scenes. `EmptyMessage(scene:)` for the first screen of an area |
 | `TransactionInspector` | One transaction | Always in this order: name, facts, category, note, transfer, refund, receipt, corrections, privacy |
 
 ## The Floor, for SwiftUI
@@ -267,7 +287,7 @@ Not waivable. `Scripts/design-check.sh` enforces the mechanical ones outside `Ap
 1. No literal colours: no `Color(red:…)`, `Color(hue:…)`, `.white`, `.black`, `.red`, `.green` etc. Name a role.
 2. No literal fonts: no `.system(size:)`, no `.font(.caption)` text styles. Use `.role(_)`.
 3. No `.tracking`, no `.textCase(.uppercase)`, no tracked or capitalised labels.
-4. No gradients in feature code. The only two are in the design system: the lead panel and the fade under a line.
+4. No gradients in feature code. They live in the design system: the lead panel, the fade under a line, and the scenes.
 5. No middle-dot strings, no arrows glued to link text, no decorative dots. Join metadata with commas or put it in columns.
 6. No card inside a card, no Liquid Glass in the content layer. A card has one recipe, `cardSurface()`: a hairline and a soft lift.
 7. Every interactive element is reachable by keyboard and has an accessibility label; selected state is exposed with `.isSelected`.

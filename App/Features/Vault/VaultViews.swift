@@ -25,7 +25,7 @@ struct LockedWorkspaceView: View {
         VStack(spacing: Space.x3) {
             switch state.unlockIssue {
             case nil:
-                EmptyMessage(symbol: "touchid", title: "Personal workspace", detail: "Unlock with Touch ID on this Mac.")
+                EmptyMessage(symbol: "touchid", title: "Personal workspace", detail: "Unlock with Touch ID on this Mac.", scene: .harbour)
                 if !useRecovery {
                     Button("Unlock with Touch ID") { Task { await state.openPersonal() } }
                         .buttonStyle(PulseAction(primary: true))

@@ -148,8 +148,8 @@ struct BudgetWorkspace: View {
                 PlanAction(text: "New budget", icon: "plus", id: "budget-new") { edit(nil) }
             }
             if rows.isEmpty {
-                Text("A budget is a monthly limit for a category. Stashed counts posted purchases and refunds against it and shows what is left.")
-                    .foregroundStyle(Color.textSecondary)
+                SceneryView(scene: .terraces).frame(height: 200).clipShape(RoundedRectangle(cornerRadius: Radius.container, style: .continuous))
+                Text("Choose a category and a monthly limit. Purchases and refunds count against it.").foregroundStyle(Color.textSecondary)
                 BudgetSuggestions(state: state, limit: 6)
             } else {
                 let picked = rows.first { $0.id == selection } ?? rows[0]

@@ -55,7 +55,7 @@ struct CardsView: View {
 
     private func start(_ plan: CardPlan) -> some View {
         EmptyMessage(symbol: "creditcard", title: "Which card should you use?",
-                     detail: "Tell Stashed which cards you hold. It works out the best one for each kind of purchase, on this Mac.") {
+                     detail: "Tell Stashed which cards you hold. It works out the best one for each kind of purchase, on this Mac.", scene: .road) {
             VStack(spacing: Space.x3) {
                 if plan.cardSpending > 0 {
                     Text("In the last 12 months you put \(amount(plan.cardSpending)) on cards, most of it on "

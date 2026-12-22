@@ -111,7 +111,8 @@ struct AccountsView: View {
                 LedgerLink(title: "Add a balance") { state.add() }
             } else if groups.isEmpty {
                 EmptyMessage(symbol: "building.columns", title: accounts.isEmpty ? "Add your first account" : "No accounts in this group",
-                             detail: accounts.isEmpty ? "Connect a bank, import a statement, or enter a balance." : "Choose another account group.") {
+                             detail: accounts.isEmpty ? "Connect a bank, import a statement, or enter a balance." : "Choose another account group.",
+                             scene: accounts.isEmpty ? .harbour : nil) {
                     if accounts.isEmpty { Button("Add account") { state.add() }.buttonStyle(PulseAction(primary: true)) }
                 }
             }

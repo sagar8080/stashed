@@ -47,6 +47,7 @@ struct PlanEditorView: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: Space.x5) {
+            banner
             Text(editor.title).font(PlanningType.title).foregroundStyle(PS.ink)
             switch editor {
             case .budget:
@@ -89,12 +90,24 @@ struct PlanEditorView: View {
         }
     }
 
+    /// The place this plan belongs to. A goal's balloon climbs as the amounts are typed.
+    private var banner: some View {
+        var scene = Scenery.terraces, progress = 0.0
+        if case .goal = editor {
+            scene = .lake
+            if let target = parsedMoney(value, currency: state.currency), target > 0, let saved = parsedMoney(second, currency: state.currency) {
+                progress = amountValue(saved / target)
+            }
+        }
+        return SceneryView(scene: scene, progress: progress).frame(height: 132).padding([.horizontal, .top], -Space.x6)
+    }
+
     private func bigAmount(_ label: String, field: String) -> some View {
         VStack(alignment: .leading, spacing: Space.x1) {
             Caption(label)
             HStack(alignment: .firstTextBaseline, spacing: Space.x1) {
                 Text(money(0, state.currency).replacingOccurrences(of: "0", with: "")).foregroundStyle(Color.textSecondary).accessibilityHidden(true)
-                TextField(field, text: $value, prompt: Text("0")).textFieldStyle(.plain).accessibilityIdentifier("plan-value")
+                TextField(field, text: $value, prompt: Text("0").foregroundStyle(Color.textTertiary)).textFieldStyle(.plain).accessibilityIdentifier("plan-value")
             }.font(.role(.display))
         }
     }
@@ -144,7 +157,8 @@ struct PlanEditorView: View {
                 let available = categories.filter { item in
                     !state.preferences.budgets.contains { $0.isInCurrency(state.currency) && SpendingCategory.key($0.category) == SpendingCategory.key(item) }
                 }
-                category = available.contains("Groceries") ? "Groceries" : available.first ?? category
+                let usual = state.budgetSuggestions.map(\.category).first { available.contains($0) }
+                category = available.contains("Groceries") ? "Groceries" : usual ?? available.first ?? category
             }
         case .goal(let x):
             if let x { name = x.name; value = str(x.target); second = str(x.saved); third = str(x.monthly) }

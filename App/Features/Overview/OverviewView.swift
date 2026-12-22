@@ -195,7 +195,7 @@ struct OverviewView: View {
 
     private var firstAccount: some View {
         EmptyMessage(symbol: "building.columns", title: "Your first account",
-                     detail: "Connect a bank or import a statement to see your cash flow. You can also record an account balance yourself.") {
+                     detail: "Connect a bank or import a statement to see your cash flow. You can also record an account balance yourself.", scene: .harbour) {
             HStack {
                 Button("Connect SimpleFIN") { state.add(.bank) }.buttonStyle(PulseAction(primary: true))
                 Button("Import a statement") { state.add(.file) }
