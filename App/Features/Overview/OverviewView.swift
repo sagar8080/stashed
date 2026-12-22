@@ -106,10 +106,8 @@ struct OverviewView: View {
                         let financial = report.financial[selectedMonth]
                         VStack(alignment: .leading, spacing: Space.x3) {
                             if financial != nil {
-                                Picker("Cash flow view", selection: $movement) {
-                                    Text("Income & spending").tag(false)
-                                    Text("Money movement").tag(true)
-                                }.pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityIdentifier("flow-mode")
+                                Choice("Cash flow view", selection: $movement, [.init("Income & spending", false), .init("Money movement", true)])
+                                    .accessibilityIdentifier("flow-mode")
                             }
                             if movement, let financial {
                                 MovementRoutes(report: financial, names: report.accountNames) { id in

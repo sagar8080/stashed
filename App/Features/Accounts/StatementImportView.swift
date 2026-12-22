@@ -554,10 +554,8 @@ private struct StatementFileReview: View {
             HStack {
                 Text("Purchases in a single amount column").font(.role(.body))
                 Spacer()
-                Picker("Purchase sign", selection: Binding(get: { plan.convention }, set: { plan.convention = $0; plan.editedSign = true })) {
-                    Text("Negative").tag(CardAmountConvention.signedLedger)
-                    Text("Positive").tag(CardAmountConvention.chargesPositive)
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 155).accessibilityIdentifier("import-sign")
+                Choice("Purchase sign", selection: Binding(get: { plan.convention }, set: { plan.convention = $0; plan.editedSign = true }),
+                       [.init("Negative", CardAmountConvention.signedLedger), .init("Positive", .chargesPositive)]).accessibilityIdentifier("import-sign")
             }
             if !preview.issues.isEmpty {
                 VStack(alignment: .leading, spacing: Space.x1) {

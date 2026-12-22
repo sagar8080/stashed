@@ -230,12 +230,7 @@ struct TodayView: View {
             let pay = safe.payName
             let chart = VStack(alignment: .leading, spacing: Space.x3) {
                 SectionHeader("Balance forecast", note: accountName(safe.accountID)) {
-                    Picker("Days ahead", selection: $horizon) {
-                        Text("30 days").tag(30)
-                        Text("60").tag(60)
-                        Text("90").tag(90)
-                    }
-                    .pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityLabel("Days ahead")
+                    Choice("Days ahead", selection: $horizon, [.init("30 days", 30), .init("60", 60, spoken: "60 days"), .init("90", 90, spoken: "90 days")])
                 }
                 if let trial {
                     HStack(spacing: Space.x2) {

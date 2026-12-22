@@ -125,15 +125,9 @@ struct AnswerVisual: View {
             Text(title).font(.role(.bodyStrong))
             Spacer(minLength: Space.x2)
             if comparison {
-                Picker("Display", selection: $showTotal) {
-                    Text("Change").tag(false)
-                    Text(columns[2]).tag(true)
-                }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 240)
+                Choice("Display", selection: $showTotal, [.init("Change", false), .init(columns[2], true)])
             } else if result.allowsRing {
-                Picker("Display", selection: $ring) {
-                    Text("Bars").tag(false)
-                    Text("Donut").tag(true)
-                }.pickerStyle(.segmented).labelsHidden().frame(maxWidth: 150)
+                Choice("Display", selection: $ring, [.init("Bars", false), .init("Donut", true)])
             }
         }
     }

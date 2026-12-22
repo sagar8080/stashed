@@ -33,12 +33,8 @@ struct AddDataView: View {
             Text(state.source == .file ? (state.statementBatch.isBatch ? "Import statements" : "Import a statement") :
                     state.source == .bank ? "Connect a bank" : state.source == .plaid ? "Connect through Plaid" : "Record a balance")
                 .font(PS.amount).foregroundStyle(PS.ink)
-            Picker("Data source", selection: $state.source) {
-                Text("Statement").tag(DataSource.file)
-                Text("SimpleFIN").tag(DataSource.bank)
-                Text("Plaid").tag(DataSource.plaid)
-                Text("Manual balance").tag(DataSource.manual)
-            }.pickerStyle(.segmented).labelsHidden().disabled(state.isBusy)
+            Choice("Data source", selection: $state.source, [.init("Statement", .file), .init("SimpleFIN", .bank), .init("Plaid", .plaid),
+                                                             .init("Manual balance", .manual)]).disabled(state.isBusy)
             Divider()
             switch state.source {
             case .file:

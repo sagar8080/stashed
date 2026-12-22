@@ -27,10 +27,7 @@ struct OverviewHighlights: View {
                                     .lineLimit(1).layoutPriority(-1)
                             }
                             Spacer(minLength: Space.x2)
-                            Picker("Trend", selection: $balance) {
-                                Text("Cash flow").tag(false)
-                                Text("Balances").tag(true)
-                            }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                            Choice("Trend", selection: $balance, [.init("Cash flow", false), .init("Balances", true)])
                             .accessibilityIdentifier("overview-trend-mode")
                         }
                         let values = months.compactMap(\.displayBalance)
@@ -202,10 +199,8 @@ private struct SpendingMix: View {
             HStack {
                 Text("Spending mix").font(.role(.heading))
                 Spacer(minLength: Space.x2)
-                Picker("Composition chart", selection: $pie) {
-                    Image(systemName: "circle.dashed.inset.filled").accessibilityLabel("Donut").tag(false)
-                    Image(systemName: "chart.pie.fill").accessibilityLabel("Pie").tag(true)
-                }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                Choice("Composition chart", selection: $pie, [.init("Donut", false, symbol: "circle.dashed.inset.filled"),
+                                                              .init("Pie", true, symbol: "chart.pie.fill")])
                 .accessibilityIdentifier("overview-composition-mode")
             }
             HStack(spacing: Space.x4) {

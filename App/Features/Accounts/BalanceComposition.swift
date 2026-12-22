@@ -135,10 +135,7 @@ struct BalanceComposition: View {
                     Text("Account mix").font(.role(.heading)).accessibilityAddTraits(.isHeader)
                     Spacer()
                     if position.assets > 0 && position.liabilities > 0 {
-                        Picker("Account mix", selection: $showDebt) {
-                            Text("Assets").tag(false)
-                            Text("Liabilities").tag(true)
-                        }.pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityIdentifier("balance-mix-side")
+                        Choice("Account mix", selection: $showDebt, [.init("Assets", false), .init("Liabilities", true)]).accessibilityIdentifier("balance-mix-side")
                     } else {
                         Caption(debt ? "Liabilities" : "Assets")
                     }

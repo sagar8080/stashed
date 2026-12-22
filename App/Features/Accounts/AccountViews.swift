@@ -174,9 +174,7 @@ struct AccountsView: View {
     }
 
     private var scopePicker: some View {
-        Picker("Show accounts", selection: $scope) {
-            ForEach(AccountScope.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-        }.pickerStyle(.segmented).labelsHidden().fixedSize().accessibilityIdentifier("accounts-scope")
+        Choice("Show accounts", selection: $scope, AccountScope.allCases.map { .init($0.rawValue, $0) }).accessibilityIdentifier("accounts-scope")
     }
 
     @ViewBuilder private func accountRow(_ account: FinancialAccount, reports: [Date: AccountBalance], recent: [LedgerTransaction], coverage: CoverageNote?) -> some View {

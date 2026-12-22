@@ -181,22 +181,56 @@ struct PulseFigure: View {
     init(_ text: String, _ font: Font = PS.title) { self.text = text; self.font = font }
     var body: some View { RollingFigure(text) { Text($0).pulseMetric(font) } }
 }
+/// The one control for picking between a few views of the same thing: every option in sight, the chosen one raised.
+struct Choice<Value: Hashable>: View {
+    struct Option {
+        let value: Value
+        let title: String
+        var symbol: String?
+        /// What VoiceOver says when the title is an abbreviation.
+        var spoken: String?
+        var identifier: String?
+        init(_ title: String, _ value: Value, symbol: String? = nil, spoken: String? = nil, identifier: String? = nil) {
+            self.title = title; self.value = value; self.symbol = symbol; self.spoken = spoken; self.identifier = identifier
+        }
+    }
+    let label: String
+    @Binding var selection: Value
+    let options: [Option]
+    @Environment(\.isEnabled) private var enabled
+
+    init(_ label: String, selection: Binding<Value>, _ options: [Option]) {
+        self.label = label; self._selection = selection; self.options = options
+    }
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options, id: \.value) { option in
+                let chosen = option.value == selection
+                Button { selection = option.value } label: {
+                    Group {
+                        if let symbol = option.symbol { Image(systemName: symbol) } else { Text(option.title).lineLimit(1).fixedSize() }
+                    }.font(PS.small.weight(.semibold))
+                        .padding(.horizontal, 11).frame(height: 29)
+                        .foregroundStyle(chosen ? PS.ink : PS.secondary)
+                        .background(chosen ? PS.panel : .clear, in: RoundedRectangle(cornerRadius: 7))
+                }.buttonStyle(.row(radius: 7)).accessibilityLabel(option.spoken ?? option.title)
+                    .accessibilityAddTraits(chosen ? .isSelected : [])
+                    .accessibilityIdentifier(option.identifier ?? option.title)
+            }
+        }.padding(4).background(PS.soft, in: RoundedRectangle(cornerRadius: 10)).opacity(enabled ? 1 : 0.5)
+            .accessibilityElement(children: .contain).accessibilityLabel(label)
+    }
+}
+
+/// `Choice` over the positions of a list, for tabs that switch what a screen shows.
 struct PulseTabs: View {
     let labels: [String]
     @Binding var value: Int
+    var label = "View"
     var identifier: ((Int) -> String)? = nil
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(labels.indices,id: \.self) { i in
-                Button { value = i } label: {
-                    Text(labels[i]).font(PS.small.weight(.semibold)).lineLimit(1).fixedSize()
-                        .padding(.horizontal, 11).frame(height: 29)
-                        .foregroundStyle(i == value ? PS.ink : PS.secondary)
-                        .background(i == value ? PS.panel : .clear, in: RoundedRectangle(cornerRadius: 7))
-                }.buttonStyle(.row(radius: 7)).accessibilityAddTraits(i == value ? .isSelected : [])
-                    .accessibilityIdentifier(identifier?(i) ?? labels[i])
-            }
-        }.padding(4).background(PS.soft, in: RoundedRectangle(cornerRadius: 10))
+        Choice(label, selection: $value, labels.indices.map { .init(labels[$0], $0, identifier: identifier?($0)) })
     }
 }
 struct PulseHeading: View {

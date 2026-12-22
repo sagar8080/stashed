@@ -315,9 +315,7 @@ struct HistoryView: View {
     }
 
     private var metricPicker: some View {
-        Picker("History metric", selection: $metric) {
-            ForEach(HistoryMetric.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-        }.labelsHidden().pickerStyle(.segmented).fixedSize().accessibilityIdentifier("history-metric")
+        Choice("History metric", selection: $metric, HistoryMetric.allCases.map { .init($0.rawValue, $0) }).accessibilityIdentifier("history-metric")
     }
 
     private var accountPicker: some View {
@@ -328,9 +326,8 @@ struct HistoryView: View {
     }
 
     private var rangePicker: some View {
-        Picker("History range", selection: $range) {
-            Text("1Y").tag(12); Text("3Y").tag(36); Text("5Y").tag(60)
-        }.labelsHidden().pickerStyle(.segmented).fixedSize().accessibilityIdentifier("history-range")
+        Choice("History range", selection: $range, [.init("1Y", 12, spoken: "1 year"), .init("3Y", 36, spoken: "3 years"),
+                                                    .init("5Y", 60, spoken: "5 years")]).accessibilityIdentifier("history-range")
     }
 
     private func endpoint(_ archive: LedgerHistory, selected: Date) -> some View {
