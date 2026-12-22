@@ -14,20 +14,14 @@ private struct TodayReport: Sendable {
     var uncategorized = 0
     var transfers = 0
     var recurring = 0
-    var budgets: [BudgetSnapshot] = []
+    var budgets: [BudgetStanding] = []
+    /// The one-number budget, where there is one.
+    var flexible: (limit: Decimal, activity: BudgetActivity)?
     var worthHistory: [HistoryMonth] = []
     var recent: SpendingChange?
     var suggestions: [BudgetSuggestion] = []
 
     var reviewCount: Int { problems.count + uncategorized + transfers + recurring }
-}
-
-private struct BudgetSnapshot: Identifiable, Sendable {
-    let limit: BudgetLimit
-    let activity: BudgetActivity
-    var id: UUID { limit.id }
-    var left: Decimal { limit.limit - activity.spent }
-    var fraction: Decimal { limit.limit > 0 ? activity.spent / limit.limit : 0 }
 }
 
 /// The first screen: what is safe to spend before the next pay, where the balance is heading,
@@ -151,14 +145,14 @@ struct TodayView: View {
             }
         }
         try Task.checkCancellation()
-        // Only a workspace without a budget is offered some.
-        if !query.budgets.contains(where: { $0.isInCurrency(query.currency) }) { result.suggestions = analytics.suggestedBudgets(asOf: through) }
         result.worthHistory = PulseReport.history(analytics, original: original, through: through, bankStart: query.bankStart)
-        result.budgets = analytics.outerBudgets(query.budgets).map { limit in
-            BudgetSnapshot(limit: limit, activity: analytics.budgetActivity(category: limit.category, month: today, through: through))
-        }.sorted { left, right in
-            left.fraction == right.fraction ? left.limit.category < right.limit.category : left.fraction > right.fraction
+        let book = query.records.feature(BudgetBook.self), rule = book.flexible(in: query.currency)
+        result.budgets = try analytics.standings(of: analytics.outerBudgets(query.budgets), rollovers: book.byBudget, month: today, through: through, today: through).sorted { left, right in
+            left.fraction == right.fraction ? left.budget.category < right.budget.category : left.fraction > right.fraction
         }
+        // Only a workspace without a budget of either kind is offered some.
+        if rule.limit == nil, !query.budgets.contains(where: { $0.isInCurrency(query.currency) }) { result.suggestions = analytics.suggestedBudgets(asOf: through) }
+        result.flexible = rule.limit.map { ($0, analytics.flexibleMonth(today, through: through, rule: rule, notBills: query.decisions.notBills).activity) }
         if let start = calendar.date(byAdding: .day, value: -29, to: today), let before = calendar.date(byAdding: .day, value: -30, to: start),
            let end = calendar.date(byAdding: .day, value: 1, to: today) {
             result.recent = analytics.spendingChange(from: DateInterval(start: before, end: start), to: DateInterval(start: start, end: end))
@@ -212,7 +206,7 @@ struct TodayView: View {
     @ViewBuilder private func section(_ section: HomeSection, _ report: TodayReport) -> some View {
         switch section {
         case .attention: lists(report).reportSurface()
-        case .budgets: if !report.budgets.isEmpty { budgetStrip(report.budgets).reportSurface() }
+        case .budgets: if !report.budgets.isEmpty || report.flexible != nil { budgetStrip(report).reportSurface() }
         case .next:
             // Setting up comes before suggestions, and takes their place until it is done.
             if SetupPanel.steps(state, suggestions: report.suggestions).isEmpty { WorthALook(state: state) }
@@ -352,32 +346,28 @@ struct TodayView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func budgetStrip(_ budgets: [BudgetSnapshot]) -> some View {
-        VStack(alignment: .leading, spacing: Space.x3) {
+    private func budgetStrip(_ report: TodayReport) -> some View {
+        // The one number leads, then the budgets closest to their limit.
+        let slots = wide ? 6 : 3, budgets = report.budgets.prefix(slots - (report.flexible == nil ? 0 : 1))
+        return VStack(alignment: .leading, spacing: Space.x4) {
             SectionHeader(today.formatted(.dateTime.month(.wide)) + " budgets") {
                 Button("All budgets") { openBudget(nil) }.buttonStyle(TextLink())
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Space.x4), count: min(wide ? 3 : 2, budgets.count)),
-                      spacing: Space.x3) {
-                ForEach(budgets.prefix(wide ? 3 : 2)) { budget in
+            HStack(alignment: .top, spacing: Space.x3) {
+                if let flexible = report.flexible {
+                    Button {
+                        state.updateFeature(BudgetBook.self) { $0.leadsWithFlexible = true }
+                        openBudget(nil)
+                    } label: {
+                        BudgetRingTile(flexible: flexible.activity, limit: flexible.limit, currency: currency).padding(.vertical, Space.x2).contentShape(Rectangle())
+                    }.buttonStyle(.row).accessibilityIdentifier("today-budget-flexible")
+                }
+                ForEach(budgets) { budget in
                     Button { openBudget(budget.id) } label: {
-                        VStack(alignment: .leading, spacing: Space.x2) {
-                            HStack(spacing: Space.x2) {
-                                CategoryIcon(category: budget.limit.category)
-                                Text(budget.limit.category).font(.role(.bodyStrong)).lineLimit(1)
-                                Spacer(minLength: Space.x1)
-                                Text(money(abs(budget.left), currency) + (budget.left < 0 ? " over" : " left"))
-                                    .font(.role(.amountStrong)).foregroundStyle(budget.left < 0 ? Color.attention : Color.text)
-                            }
-                            Meter(fraction: amountValue(budget.fraction), tint: .category(budget.limit.category),
-                                  marker: budget.activity.finished ? nil : budget.activity.elapsedFraction)
-                            Caption(money(budget.activity.spent, currency) + " of " + money(budget.limit.limit, currency) + " spent")
-                        }
-                        .contentShape(Rectangle())
-                        .accessibilityElement(children: .combine)
+                        BudgetRingTile(budget, currency: currency).padding(.vertical, Space.x2).contentShape(Rectangle())
                     }
                     .buttonStyle(.row)
-                    .accessibilityIdentifier("today-budget-" + SpendingCategory.key(budget.limit.category))
+                    .accessibilityIdentifier("today-budget-" + SpendingCategory.key(budget.budget.category))
                 }
             }
         }

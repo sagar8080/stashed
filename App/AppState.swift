@@ -921,10 +921,15 @@ final class AppState {
     }
 
     @discardableResult
-    func updatePreferences(_ change: (inout WorkspacePreferences) -> Void) -> Bool {
+    func updatePreferences(book: BudgetBook? = nil, _ change: (inout WorkspacePreferences) -> Void) -> Bool {
         guard isReady, !isLocked else { return false }
         var updated = preferences
         change(&updated)
+        // A changed limit is noted, so a budget that carries over judges earlier months by the limit they had.
+        let known = budgetBook
+        var budgets = book ?? known
+        if book == nil { budgets.follow(preferences.budgets, updated.budgets, in: budgetMonth) }
+        if budgets != known, !updateFeature(BudgetBook.self, { $0 = budgets }) { return false }
         do {
             #if DEBUG
             if isSample { samplePreferences = updated }
@@ -935,7 +940,11 @@ final class AppState {
             }
             preferences = updated
             return true
-        } catch { errorMessage = error.localizedDescription; return false }
+        } catch {
+            if budgets != known { updateFeature(BudgetBook.self) { $0 = known } }
+            errorMessage = error.localizedDescription
+            return false
+        }
     }
 
     /// Immutable results of a single ledger read. The UI only publishes the finished snapshot.

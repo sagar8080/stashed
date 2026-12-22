@@ -164,6 +164,48 @@ private struct SavedFeature: WorkspaceFeature {
     try check(state.updatePreferences { $0.goals = kept } && state.updateRecords { $0.features = [:] }, "Could not clear Home's documents")
 }
 
+/// Rollover, limit history, the one number and the odds, kept through a lock and followed by every edit to a budget.
+@MainActor private func checkBudgetBook(_ state: AppState, relock: () async -> Void) async throws {
+    let before = state.preferences.budgets, scenarios = state.records.scenarios
+    let month = state.budgetMonth, food = BudgetLimit(category: "Groceries", limit: 400, currency: "USD")
+    let eating = BudgetLimit(category: "Dining", limit: 200, currency: "USD")
+    try check(state.updatePreferences { $0.budgets += [food, eating] } && state.budgetBook[food.id]?.isOn == false, "A new budget carries over by itself")
+    let last = month.adding(-1).start(in: .current)
+    try check(state.setRollover(food, from: last) && state.budgetBook[food.id]?.start == month.adding(-1), "Could not carry a budget over")
+    func limit(_ amount: Decimal) -> Bool {
+        state.updatePreferences { plan in plan.budgets = plan.budgets.map { var item = $0; if item.id == food.id { item.limit = amount }; return item } }
+    }
+    // A limit changed in the month its budget was made was never another month's limit; an older budget's was.
+    try check(limit(420) && state.budgetBook[food.id]?.parts(in: month.adding(-1)) == [.init(limit: 420)] && limit(400), "A new budget's first limit became history")
+    var older = BudgetRollover(made: month.adding(-3))
+    older.turnOn(from: month.adding(-1), limit: 400)
+    try check(state.updateFeature(BudgetBook.self) { $0[food.id] = older }, "Could not save an older budget")
+    try check(limit(450) && state.budgetBook[food.id]?.parts(in: month.adding(-1)) == [.init(limit: 400)]
+              && state.budgetBook[food.id]?.parts(in: month) == [.init(limit: 450)], "A changed limit reached earlier months")
+    try check(state.updateFlexible { $0.limit = 900; $0.count("Groceries", asBills: true) }, "Could not save the one number")
+    var plan = RetirementScenario.standard
+    plan.averageReturn = Decimal(string: "7.5")!
+    try check(state.updateRecords { $0.scenarios["USD"] = plan }, "Could not save the assumptions")
+    let saved = state.budgetBook
+    state.lock()
+    try check(state.budgetBook == BudgetBook() && !state.setRollover(food, from: nil) && !state.updateFlexible { $0.limit = 1 }
+              && !limit(1), "A budget's history stayed readable or changeable after locking")
+    await relock()
+    try check(state.budgetBook == saved && saved.flexible(in: "usd").limit == 900 && state.records.scenarios["USD"] == plan,
+              "Budgets that carry over, the one number or the assumptions didn't survive a lock")
+    // What is on screen is the ledger's own arithmetic: limit, plus last month's limit less its spending, less this month's.
+    let standing = try state.analytics.standings(of: state.preferences.budgets.filter { $0.id == food.id }, rollovers: saved.byBudget,
+                                                month: state.reference, through: state.throughToday, today: state.throughToday).first.unwrapped("No budget")
+    try check(standing.left == standing.trail.reduce(450) { $0 + ($1.covered ? $1.limit - $1.spent : 0) } - standing.activity.spent, "What is left didn't add up")
+    // Combining keeps the history of both, and removing a budget forgets it.
+    let current = try state.preferences.budgets.first { $0.id == food.id }.unwrapped("No budget")
+    try check(state.combineBudgets(into: current, group: state.overlay.group(of: "Groceries")) && state.budgetBook[food.id]?.isOn == true
+              && state.budgetBook[food.id]?.parts(in: month.adding(-1))?.first?.limit == 400, "Combining budgets lost what they carried")
+    try check(state.updatePreferences { $0.budgets = before } && state.budgetBook[food.id] == nil && state.budgetBook[eating.id] == nil, "A removed budget left its history behind")
+    try check(state.updateFeature(BudgetBook.self) { $0 = BudgetBook() } && state.records.features[BudgetBook.key] == nil
+              && state.updateRecords { $0.scenarios = scenarios }, "Could not clear the budget book")
+}
+
 @MainActor func checkForesight(state: AppState, relock: () async -> Void) async throws {
     try checkPulseCalculations()
     try await checkFeatures(state, relock: relock)
@@ -188,6 +230,7 @@ private struct SavedFeature: WorkspaceFeature {
     let fixture = LedgerSnapshot(accounts: [checking, card], transactions: rows)
     let imported = await state.importData(origin: ImportSource(.statement, label: "foresight.csv")) { fixture }
     try check(imported, "The foresight fixture did not import")
+    try await checkBudgetBook(state, relock: relock)
     let batch = try state.imports.first { $0.source.label == "foresight.csv" }.unwrapped("The foresight import was not recorded")
     func shown(_ id: String) throws -> LedgerTransaction {
         try state.snapshot.transactions.first { $0.id == id }.unwrapped("Missing the row \(id)")

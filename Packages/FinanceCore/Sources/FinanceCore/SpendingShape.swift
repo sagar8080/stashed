@@ -82,14 +82,14 @@ public struct WeekdaySpending: Sendable, Equatable, Identifiable {
 }
 
 extension LedgerAnalytics {
-    private func spendingRows(in interval: DateInterval, through cutoff: Date, category: String?) -> [LedgerTransaction] {
+    func spendingRows(in interval: DateInterval, through cutoff: Date, category: String?) -> [LedgerTransaction] {
         transactions.filter { row in
             row.date >= interval.start && row.date < interval.end && row.date <= cutoff && !CashTotals.isIncome(row) &&
             (category.map { CategoryCatalog.covers($0, category: CashTotals.expenseName(row), placements: placements) } ?? true)
         }
     }
 
-    private func cumulative(_ rows: [LedgerTransaction], days: Int) -> [Decimal] {
+    func cumulative(_ rows: [LedgerTransaction], days: Int) -> [Decimal] {
         guard days > 0 else { return [] }
         var daily = [Decimal](repeating: 0, count: days)
         for row in rows {
@@ -102,6 +102,10 @@ extension LedgerAnalytics {
 
     /// Cumulative net spending by day for a month and the month before. A category, or a group name, narrows it.
     public func spendingPace(month: Date, through cutoff: Date, category: String? = nil) -> SpendingPace {
+        spendingPace(month: month, through: cutoff) { spendingRows(in: $0, through: $1, category: category) }
+    }
+
+    func spendingPace(month: Date, through cutoff: Date, rows: (DateInterval, Date) -> [LedgerTransaction]) -> SpendingPace {
         guard let interval = calendar.dateInterval(of: .month, for: month), interval.start <= cutoff else {
             return SpendingPace(current: [], previous: [], daysInMonth: 0, month: month)
         }
@@ -110,10 +114,10 @@ extension LedgerAnalytics {
         var previous: [Decimal] = []
         if let before = calendar.date(byAdding: .month, value: -1, to: interval.start),
            let earlier = calendar.dateInterval(of: .month, for: before) {
-            let rows = spendingRows(in: earlier, through: earlier.end, category: category)
-            if !rows.isEmpty { previous = cumulative(rows, days: calendar.range(of: .day, in: .month, for: before)?.count ?? 0) }
+            let entries = rows(earlier, earlier.end)
+            if !entries.isEmpty { previous = cumulative(entries, days: calendar.range(of: .day, in: .month, for: before)?.count ?? 0) }
         }
-        return SpendingPace(current: cumulative(spendingRows(in: interval, through: cutoff, category: category), days: elapsed),
+        return SpendingPace(current: cumulative(rows(interval, cutoff), days: elapsed),
                             previous: previous, daysInMonth: length, month: interval.start)
     }
 

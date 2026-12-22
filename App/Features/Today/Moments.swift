@@ -31,10 +31,10 @@ extension AppState {
               let last = calendar.date(byAdding: .month, value: -1, to: reference),
               let month = calendar.dateInterval(of: .month, for: last),
               analytics.hasStatementCoverage(from: month.start, through: month.end.previousLedgerInstant) else { return nil }
-        let results = analytics.outerBudgets(preferences.budgets.filter { $0.isInCurrency(currency) }).map { budget in
-            MomentFinder.BudgetResult(limit: budget.limit, spent: analytics.budgetActivity(category: budget.category, month: month.start,
-                                                                                         through: month.end.previousLedgerInstant).spent)
-        }
+        // The same room the Budgets screen gives the month: its own limit and what was carried in.
+        guard let standings = try? analytics.standings(of: analytics.outerBudgets(preferences.budgets.filter { $0.isInCurrency(currency) }), rollovers: budgetBook.byBudget,
+                                                      month: month.start, through: month.end.previousLedgerInstant, today: throughToday) else { return nil }
+        let results = standings.map { MomentFinder.BudgetResult(limit: $0.room, spent: $0.activity.spent) }
         return MomentFinder.month(month.start, currency: currency, results: results, calendar: calendar)
     }
 

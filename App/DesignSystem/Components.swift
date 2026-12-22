@@ -477,6 +477,8 @@ struct AmountStepper: View {
     let value: Decimal
     let currency: String
     var step: Decimal = 5
+    /// Whether none at all is a valid amount.
+    var allowsZero = false
     let identifier: String
     /// Whether the amount was kept.
     let save: (Decimal) -> Bool
@@ -503,18 +505,51 @@ struct AmountStepper: View {
     }
 
     private func nudge(_ symbol: String, _ change: Decimal) -> some View {
-        Button { let next = value + change; if next > 0 { _ = save(next) } } label: {
+        Button { let next = max(0, value + change); if accepts(next) { _ = save(next) } } label: {
             Image(systemName: symbol).frame(width: 30, height: 30).contentShape(Rectangle())
         }
-        .buttonStyle(.pressable).foregroundStyle(PS.accent).disabled(value + change <= 0)
+        .buttonStyle(.pressable).foregroundStyle(PS.accent).disabled(value + change <= 0 && !(allowsZero && change < 0 && value > 0))
         .accessibilityLabel((change < 0 ? "Lower " : "Raise ") + label.lowercased() + " by " + money(abs(change), currency))
         .accessibilityIdentifier(identifier + (change < 0 ? "-lower" : "-raise"))
     }
 
+    private func accepts(_ amount: Decimal) -> Bool { amount > 0 || allowsZero && amount == 0 }
     private func reset() { text = NSDecimalNumber(decimal: value).stringValue }
     private func commit() {
-        guard let amount = parsedMoney(text, currency: currency), amount > 0 else { reset(); return }
+        guard let amount = parsedMoney(text, currency: currency), accepts(amount) else { reset(); return }
         if amount != value, !save(amount) { reset() }
+    }
+}
+
+/// One assumption a projection rests on: its name, its value and a slider to change it.
+struct AssumptionSlider: View {
+    let label: String
+    let value: Decimal
+    let range: ClosedRange<Double>
+    let step: Double
+    let identifier: String
+    let words: (Decimal) -> String
+    let change: (Decimal) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text(label).foregroundStyle(Color.textSecondary)
+                Spacer(minLength: Space.x2)
+                Text(words(value)).font(.role(.amountStrong))
+            }.accessibilityHidden(true)
+            Slider(value: Binding(get: { min(max(amountValue(value), range.lowerBound), range.upperBound) }, set: { next in
+                // Whole steps, counted rather than added up, so 3.1 stays 3.1.
+                let count = Int((next / step).rounded()), exact = Decimal(count) * Decimal(string: String(step))!
+                if exact != value { change(exact) }
+            }), in: range)
+            .labelsHidden().controlSize(.small)
+            .accessibilityLabel(label).accessibilityValue(words(value)).accessibilityIdentifier(identifier)
+            .accessibilityAdjustableAction { direction in
+                let next = value + Decimal(string: String(step))! * (direction == .increment ? 1 : -1)
+                if range.contains(amountValue(next)) { change(next) }
+            }
+        }
     }
 }
 

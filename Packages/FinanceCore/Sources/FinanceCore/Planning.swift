@@ -123,35 +123,42 @@ extension LedgerAnalytics {
     }
 
     public func budgetActivity(category: String, month: Date, through cutoff: Date) -> BudgetActivity {
+        // A budget named for a group, such as Food, covers every category in that group.
+        activity(month: month, through: cutoff) { interval, end in
+            transactions.filter {
+                $0.date >= interval.start && $0.date < interval.end && $0.date <= end &&
+                !CashTotals.isIncome($0) && CategoryCatalog.covers(category, category: CashTotals.expenseName($0), placements: placements)
+            }
+        }
+    }
+
+    /// A month of the spending `rows` picks out, with its month-end estimate. `rows` is asked for each month it needs.
+    func activity(month: Date, through cutoff: Date, rows: (DateInterval, Date) -> [LedgerTransaction]) -> BudgetActivity {
         guard let interval = calendar.dateInterval(of: .month, for: month), interval.start <= cutoff else {
             return BudgetActivity(spent: 0, purchases: 0, refunds: 0, rows: [], projectedSpend: nil)
         }
-        // A budget named for a group, such as Food, covers every category in that group.
-        let entries = transactions.filter {
-            $0.date >= interval.start && $0.date < interval.end && $0.date <= cutoff &&
-            !CashTotals.isIncome($0) && CategoryCatalog.covers(category, category: CashTotals.expenseName($0), placements: placements)
-        }.sorted(by: ledgerRowOrder)
+        let entries = rows(interval, cutoff).sorted(by: ledgerRowOrder)
         let refunds = entries.filter { $0.amount > 0 }.reduce(Decimal.zero) { $0 + $1.amount }
         let purchases = entries.filter { $0.amount < 0 }.reduce(Decimal.zero) { $0 - $1.amount }
         let net = purchases - refunds
         let totalDays = calendar.range(of: .day, in: .month, for: month)?.count ?? 0
         let elapsed = calendar.component(.day, from: cutoff)
+        let running = cutoff < interval.end && elapsed < totalDays && !entries.isEmpty
         // What is still to come is what the earlier months spent after this day of the month, never a straight
         // line from the days so far: rent on the 1st would otherwise project thirty rents. With no earlier
         // month on record there is nothing to estimate from, so there is no estimate.
         var later: [Decimal] = []
-        for back in 1...3 {
-            guard let start = calendar.date(byAdding: .month, value: -back, to: interval.start),
-                  let prior = calendar.dateInterval(of: .month, for: start),
-                  transactions.contains(where: { $0.date >= prior.start && $0.date < prior.end }) else { continue }
-            let rest = transactions.filter {
-                $0.date >= prior.start && $0.date < prior.end && calendar.component(.day, from: $0.date) > elapsed &&
-                !CashTotals.isIncome($0) && CategoryCatalog.covers(category, category: CashTotals.expenseName($0), placements: placements)
-            }.reduce(Decimal.zero) { $0 - $1.amount }
-            later.append(max(0, rest))
+        if running {
+            for back in 1...3 {
+                guard let start = calendar.date(byAdding: .month, value: -back, to: interval.start),
+                      let prior = calendar.dateInterval(of: .month, for: start),
+                      transactions.contains(where: { $0.date >= prior.start && $0.date < prior.end }) else { continue }
+                let rest = rows(prior, prior.end.previousLedgerInstant).filter { calendar.component(.day, from: $0.date) > elapsed }
+                    .reduce(Decimal.zero) { $0 - $1.amount }
+                later.append(max(0, rest))
+            }
         }
-        let projection: Decimal? = cutoff < interval.end && elapsed < totalDays && !entries.isEmpty && !later.isEmpty
-            ? max(0, net) + later.reduce(0, +) / Decimal(later.count) : nil
+        let projection: Decimal? = running && !later.isEmpty ? max(0, net) + later.reduce(0, +) / Decimal(later.count) : nil
         // The month has ended once the cutoff reaches its last second; on its last day it is still running.
         let finished = cutoff >= interval.end.addingTimeInterval(-1)
         var activity = BudgetActivity(spent: net, purchases: purchases, refunds: refunds, rows: entries, projectedSpend: projection)
@@ -224,8 +231,9 @@ extension LedgerAnalytics {
     }
 
     /// Preview and save use the same validation. Refunds never allow the source limit to go negative.
+    /// `carried` is what each budget brought into the month, so what is free to move is the month's real room.
     public func movingLimit(_ amount: Decimal, from source: UUID, to target: UUID, in budgets: [BudgetLimit],
-                            month: Date, through cutoff: Date) -> [BudgetLimit]? {
+                            month: Date, through cutoff: Date, carried: [UUID: Decimal] = [:]) -> [BudgetLimit]? {
         let eligible = outerBudgets(budgets)
         guard amount > 0, CurrencyPrecision.rounded(amount, currency: currency) == amount,
               source != target, Set(budgets.map(\.id)).count == budgets.count,
@@ -233,7 +241,7 @@ extension LedgerAnalytics {
               let i = budgets.firstIndex(where: { $0.id == source }), let j = budgets.firstIndex(where: { $0.id == target }),
               SpendingCategory.key(budgets[i].category) != SpendingCategory.key(budgets[j].category),
               amount < budgets[i].limit,
-              amount <= budgets[i].limit - budgetActivity(category: budgets[i].category, month: month, through: cutoff).spent
+              amount <= budgets[i].limit + (carried[source] ?? 0) - budgetActivity(category: budgets[i].category, month: month, through: cutoff).spent
         else { return nil }
         var result = budgets
         result[i].limit -= amount

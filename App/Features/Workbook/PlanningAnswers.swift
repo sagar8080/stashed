@@ -110,7 +110,7 @@ struct PlanningQuestion: Sendable {
                   let result = try scenario.simulate(start: investments.reduce(0) { $0 + $1.balance }) else {
                 return "Save a retirement scenario in Investments first. Choose your timeline, contributions and spending."
             }
-            return "\(result.successes) of \(result.trials) simulated paths covered \(value(scenario.spending)) a month for \(scenario.retirementYears) years after \(scenario.years) years of saving. This uses your saved real growth and volatility assumptions. After other income and taxes, the monthly withdrawal is \(value(scenario.requiredMonthlyWithdrawal))."
+            return "\(result.successes) of \(result.trials) simulated paths covered \(value(scenario.spending)) a month for \(scenario.retirementYears) years after \(scenario.years) years of saving. This uses your saved return, variation and inflation. After other income and taxes, the monthly withdrawal is \(value(scenario.requiredMonthlyWithdrawal))."
         case .holdings:
             guard query.records.incompleteDetails.isDisjoint(with: ids) else { return "Some investment details are missing or stale. Check the affected holdings before comparing gains." }
             let items = query.records.positions.filter { ids.contains($0.accountID) && $0.currency == query.currency }
