@@ -54,6 +54,8 @@ struct PulseDashboard: View {
 
     /// Spending, Cash flow, Trends and Changes follow the chosen month. The calendar, projections and plans start from today.
     private var hasPeriod: Bool { [.spend, .flow].contains(state.destination) || state.destination == .charts && lens < 2 }
+    /// The report ends an instant before midnight, which formats as the next day.
+    private var lastDay: Date { query.end.addingTimeInterval(-1) }
     private var query: PulseQuery { PulseQuery(state, end: hasPeriod ? state.periodEnd : nil) }
     var mainWidth: CGFloat { min(Metrics.contentWidth, max(300, width - 2 * Metrics.screenInset)) }
     var cur: String { state.currency }
@@ -62,7 +64,7 @@ struct PulseDashboard: View {
     var subtitle: String {
         switch state.destination {
         case .charts: ["How are income and spending changing?", "What changed since last month?", "When does my money move?", "How could my choices add up?"][lens]
-        case .spend, .flow: "Through " + query.end.formatted(.dateTime.month(.wide).day().year())
+        case .spend, .flow: "Through " + lastDay.formatted(.dateTime.month(.wide).day().year())
         default: state.destination.subtitle
         }
     }
@@ -137,7 +139,7 @@ struct PulseDashboard: View {
                     let period = selected?.rangeLabel ?? "this month"
                     let comparison = session.sameDays || selected?.days != selected?.monthDays
                         ? "the same days in the previous three months" : "the previous three months"
-                    let month = query.end.formatted(.dateTime.month(.wide).year())
+                    let month = lastDay.formatted(.dateTime.month(.wide).year())
                     let metric = ["income","spending","net cash flow"][session.metric]
                     state.pulseQuestion = [
                         "How did my \(metric) in \(period) compare with \(comparison)?",

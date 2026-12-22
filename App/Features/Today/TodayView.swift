@@ -238,7 +238,7 @@ struct TodayView: View {
                     }
                 }
                 TodayForecastChart(forecast: forecast, past: report.past, now: state.reference, currency: currency)
-                    .id(safe.accountID)
+                    .padding(.top, Space.x4).id(safe.accountID)
             }
             if wide {
                 HStack(alignment: .top, spacing: Space.x10) {
