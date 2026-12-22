@@ -63,21 +63,8 @@ extension Color {
         return (value > 0) == risingIsGood ? .gain : .loss
     }
 
-    /// The colour of a recorded amount: money in is `gain` and carries its "+", money out
-    /// stays `text` with its "−", and a transfer between your own accounts is neither.
-    static func amount(_ value: Decimal, category: String? = nil) -> Color {
-        if let category, CategoryStyle.isTransfer(category) { return .textSecondary }
-        return value > 0 ? .gain : .text
-    }
-
-    /// A category's own colour, the same in its icon, its chart marks and its bars.
-    /// Income and refunds take `gain`: money in is the good direction wherever it shows.
     /// A colour for the nth of several series that are not categories, such as accounts. Repeats after ten.
     static func series(_ index: Int) -> Color { Tokens.categories[abs(index) % Tokens.categories.count] }
-
-    static func category(_ name: String) -> Color {
-        CategoryStyle.isInflow(name) ? Tokens.gain : Tokens.categories[CategoryStyle.hue(for: name).rawValue]
-    }
 }
 
 /// Resolved once; each colour re-resolves itself when the appearance changes.

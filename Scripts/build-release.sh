@@ -52,12 +52,24 @@ if [[ ${1:-} == sign ]]; then
     sign_component() {
         codesign --force --sign "$STASHED_SIGNING_ID" --timestamp --options runtime "$@"
     }
+    # The app and its widget share one folder for the figures a person puts on the desktop. A group that starts with
+    # the signing team needs no provisioning profile, and macOS checks the team itself. The team isn't in the source,
+    # so the group is added to copies of the two entitlement files here. No other component gets it.
+    with_group() {
+        local copy="$stage/$1.entitlements"
+        cp "Config/$1.entitlements" "$copy"
+        /usr/libexec/PlistBuddy -c 'Add :com.apple.security.application-groups array' \
+            -c "Add :com.apple.security.application-groups:0 string $STASHED_TEAM_ID.com.stashed.personal.widget" "$copy" > /dev/null
+    }
+    with_group StashedWidget
+    with_group Stashed
     sign_component "$framework"
     sign_component --entitlements Config/SafariWebExtension.entitlements "$app/Contents/PlugIns/SafariWebExtension.appex"
-    sign_component --entitlements Config/StashedWidget.entitlements "$app/Contents/PlugIns/StashedWidget.appex"
+    sign_component --entitlements "$stage/StashedWidget.entitlements" "$app/Contents/PlugIns/StashedWidget.appex"
     sign_component --entitlements BankHelper/BankHelper.entitlements "$app/Contents/XPCServices/StashedBankHelper.xpc"
     sign_component --entitlements Config/ModelHelper.entitlements "$app/Contents/XPCServices/StashedModelHelper.xpc"
-    sign_component --entitlements Config/Stashed.entitlements "$app"
+    sign_component --entitlements "$stage/Stashed.entitlements" "$app"
+    rm -f -- "$stage/StashedWidget.entitlements" "$stage/Stashed.entitlements"
     xcrun swift Scripts/verify-release.swift "$app"
     python3 Scripts/privacy-check.py --app "$app"
 fi

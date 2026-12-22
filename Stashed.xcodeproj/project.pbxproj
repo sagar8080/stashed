@@ -271,6 +271,15 @@
 			);
 			target = 0FE82291E132E70AB6CA3540 /* BankHelper */;
 		};
+		5E1A6C07D2B84F39A0C3E911 /* App files in the widget */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				DesignSystem/Palette.swift,
+				DesignSystem/Tokens.swift,
+				Widget/DeskFigures.swift,
+			);
+			target = FF83FB8320EB605496219D16 /* StashedWidget */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -278,6 +287,9 @@
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = "App";
 			sourceTree = "<group>";
+			exceptions = (
+				5E1A6C07D2B84F39A0C3E911 /* App files in the widget */,
+			);
 		};
 		87DF60DE337FB58864343E39 /* Resources */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;

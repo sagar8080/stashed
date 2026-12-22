@@ -145,7 +145,7 @@ final class AppState {
     var budgetRequest: UUID?
     var selectionDate = Date()
     var currency = "USD" {
-        didSet { if oldValue != currency { endAssistantChats() } }
+        didSet { if oldValue != currency { endAssistantChats(); scheduleDesk() } }
     }
     #if DEBUG
     var isSample = true
@@ -154,7 +154,7 @@ final class AppState {
     #endif
     private(set) var isBusy = false
     // A presentation preference for screen sharing. Only lock() closes the store.
-    var workspaceHidden = false
+    var workspaceHidden = false { didSet { if workspaceHidden { clearDesk() } else if oldValue { scheduleDesk() } } }
     var mayShowMenuBalance: Bool {
         personalReady && !workspaceHidden && preferences.showMenuBalance == true
     }
@@ -244,7 +244,7 @@ final class AppState {
         } catch { errorMessage = "Stashed couldn’t save the lock delay." }
     }
     @ObservationIgnored private(set) lazy var privacyMonitor = WorkspacePrivacyMonitor(idleInterval: idleInterval) { [weak self] in self?.lock() }
-    var preferences = WorkspacePreferences()
+    var preferences = WorkspacePreferences() { didSet { scheduleDesk() } }
     /// The person's edits, rules, splits and transfer decisions over the imported ledger.
     private(set) var overlay = LedgerOverlay() {
         didSet { categoryIndex = nil }
@@ -259,7 +259,7 @@ final class AppState {
     /// Stored rows the current merchant dictionary would categorize differently, before the person's edits are considered.
     private(set) var staleCategories: [CategoryRefresh.Change] = []
     /// What the person decided on the Review screen. Saved in the encrypted ledger; in memory for the sample.
-    var reviewDecisions = ReviewDecisions()
+    var reviewDecisions = ReviewDecisions() { didSet { scheduleDesk() } }
     /// The last decision made outside Review, offered back with Undo for a few seconds.
     var recentDecision: ReviewUndo?
     /// The latest decision that can still be undone, after its message has gone.
@@ -297,7 +297,7 @@ final class AppState {
     var workbook = Workbook()
     @ObservationIgnored var sampleWorkbook = Workbook()
     /// Debt terms, expected refunds, receipts and charge explanations. Saved in the encrypted ledger; in memory for the sample.
-    var records = PlanningRecords()
+    var records = PlanningRecords() { didSet { scheduleDesk() } }
     @ObservationIgnored var sampleRecords = PlanningRecords()
     /// The search-by-meaning index for this ledger. Never saved, dropped on lock.
     @ObservationIgnored var foresight: ForesightCache?
@@ -357,6 +357,15 @@ final class AppState {
     @ObservationIgnored var sampleOverlay = LedgerOverlay()
     @ObservationIgnored private var started = false
     @ObservationIgnored private var preparedReminders = false
+    @ObservationIgnored var alertTask: Task<Void, Never>?
+    @ObservationIgnored var deskTask: Task<Void, Never>?
+    /// The desktop widget's figures. Checks point this at a folder of their own.
+    @ObservationIgnored lazy var desk: DeskShelf = bankAccess == nil ? .none : .shared
+    /// Sends alerts. Only the shipping app reaches Notification Center; checks replace this to read them.
+    @ObservationIgnored lazy var deliverAlerts: @MainActor ([AlertNotifications.Notice]) async -> Void = { [weak self] notices in
+        guard self?.bankAccess != nil else { return }
+        await AlertNotifications.post(notices)
+    }
 
     convenience init() {
         self.init(defaults: .standard, vault: .standard(), bankAccess: .keychain, bankHelper: BankHelperClient())
@@ -549,6 +558,7 @@ final class AppState {
             return
         }
         await PaymentNotifications.clear()
+        if bankAccess != nil { await AlertNotifications.clear() }
         defaults.removeObject(forKey: "lastAutoAttempt")
         lock()
         #if DEBUG
@@ -801,6 +811,9 @@ final class AppState {
         plaidRecovery = [:]
         plaid = nil
         plaidReceipts = [:]
+        alertTask?.cancel()
+        alertTask = nil
+        clearDesk()
         payCheckTask?.cancel()
         payCheckTask = nil
         payChecks = []
@@ -1008,6 +1021,8 @@ final class AppState {
         health = ready.health
         ledgerRevision &+= 1
         schedulePayEvidence()
+        scheduleAlerts()
+        scheduleDesk()
     }
 
     nonisolated static func rowKey(_ row: LedgerTransaction) -> String { TransactionKey(row).rowKey }

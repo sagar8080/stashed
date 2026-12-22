@@ -2,6 +2,7 @@ import FinanceCloud
 import FinanceCore
 import FinanceIntelligence
 import FinanceIntegrations
+import FinanceServices
 import Foundation
 @testable import Stashed
 
@@ -206,10 +207,112 @@ private struct SavedFeature: WorkspaceFeature {
               && state.updateRecords { $0.scenarios = scenarios }, "Could not clear the budget book")
 }
 
+/// Alerts across a lock: the first look is quiet, a new charge goes out once in words that name nothing, opening it
+/// finds the charge after unlocking, and locking leaves no rule, memory or record behind.
+@MainActor private func checkAlerts(_ state: AppState, relock: () async -> Void) async throws {
+    var posted: [AlertNotifications.Notice] = []
+    state.deliverAlerts = { posted += $0 }
+    let now = Date(), account = FinancialAccount(id: "alert-chk", name: "Alert checking", institution: "Fixture bank", kind: .checking, currency: "USD",
+                                                 balance: 900, asOf: now)
+    func add(_ id: String, _ amount: Decimal) async throws {
+        let rows = [LedgerTransaction(id: id, accountID: account.id, date: now, merchant: "ALERT FIXTURE STORE", amount: amount, category: "Shopping")]
+        let imported = await state.importData(origin: ImportSource(.statement, label: id + ".csv")) { LedgerSnapshot(accounts: [account], transactions: rows) }
+        try check(imported, "The alert fixture did not import")
+    }
+    try await add("alert-old", -900)
+    try check(state.setAlert(.largeCharge, to: .init(isOn: true, limit: 250)), "Could not turn on an alert")
+    await state.lookForAlerts()
+    try check(posted.isEmpty, "Turning an alert on fired for a charge already in the ledger")
+    try await add("alert-new", -431.07)
+    await state.lookForAlerts()
+    await state.lookForAlerts()
+    try check(posted.count == 1 && posted.first?.title == "Large charge", "A new large charge didn't send exactly one alert")
+    let words = (posted.first?.title ?? "") + (posted.first?.body ?? "")
+    try check(!words.localizedCaseInsensitiveContains("fixture") && !words.contains("431"), "A notification named a merchant or an amount without being asked to")
+
+    state.lock()
+    try check(state.records.features.isEmpty && state.alertRules.isEmpty && state.alertTask == nil && !state.setAlert(.budget, to: .init(isOn: true, limit: 80)),
+              "Alert settings stayed readable after locking")
+    await state.lookForAlerts()
+    let id = try posted.first.unwrapped("No alert to open").id
+    let navigation = QuickNavigation()
+    navigation.alert = id
+    navigation.deliver(to: state)
+    try check(navigation.alert == id && state.ledgerRequest == nil, "A locked workspace opened an alert")
+    await relock()
+    navigation.deliver(to: state)
+    try check(navigation.alert == nil && state.destination == .transactions && state.ledgerRequest?.rowKey == "9:alert-chkalert-new", "An opened alert didn't reach its charge")
+    try check(state.alertRules[.largeCharge] == .init(isOn: true, limit: 250), "An alert's limit didn't survive a lock")
+    await state.lookForAlerts()
+    try check(posted.count == 1, "An alert fired again after unlocking")
+
+    state.setAlertDetails(true)
+    try await add("alert-named", -612.5)
+    await state.lookForAlerts()
+    try check(posted.count == 2 && posted.last?.body.contains("612.50") == true, "Details weren't shown after the person chose them")
+    state.setAlertDetails(false)
+    try check(state.setAlert(.largeCharge, to: .init(isOn: false, limit: 250)) && state.feature(AlertSettings.self).memory.isEmpty &&
+              state.feature(AlertSettings.self).sent.isEmpty, "Turning off every alert left what was seen behind")
+    for label in ["alert-old.csv", "alert-new.csv", "alert-named.csv"] {
+        let batch = try state.imports.first { $0.source.label == label }.unwrapped("The alert import was not recorded")
+        _ = await state.undoImport(batch.id)
+    }
+    try check(!state.snapshot.transactions.contains { $0.accountID == account.id }, "The alert fixture was not removed")
+    try check(state.updateRecords { $0.features = [:] }, "Could not clear the alert settings")
+    state.ledgerRequest = nil
+    state.destination = .today
+}
+
+/// The widget's figures: none until asked for, equal to Home's, and gone on hide, lock, expiry and when turned off.
+@MainActor private func checkDesk(_ state: AppState, relock: () async -> Void) async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("desk-" + UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    func files() -> [String] { (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? ["unreadable"] }
+    state.desk = .none
+    state.setDesk(true)
+    try check(!state.feature(DeskSettings.self).isOn, "The widget turned on without a shared folder")
+    state.desk = DeskShelf(folder: folder)
+    await state.publishDesk()
+    try check(files().isEmpty, "Figures left the workspace before the person asked")
+
+    state.setDesk(true)
+    await state.publishDesk()
+    let figures = try state.desk.read().unwrapped("The widget has no figures")
+    let home = state.safeToSpend.first
+    try check(figures.safe == home?.available && figures.isEstimate == (home?.estimatedFrom != nil) && figures.bills.count <= 3 &&
+              figures.bills.map(\.name) == state.recurring(asOf: state.throughToday).sorted { ($0.nextDate, $0.id) < ($1.nextDate, $1.id) }.prefix(3).map(\.merchantName),
+              "The widget's figures differ from the app's")
+    let mode = try FileManager.default.attributesOfItem(atPath: folder.appendingPathComponent("figures.json").path)[.posixPermissions] as? Int
+    try check(mode == 0o600 && files() == ["figures.json"], "The widget's file is open to others or left a copy")
+
+    state.workspaceHidden = true
+    try check(files().isEmpty, "Hiding the workspace left figures on the desktop")
+    state.workspaceHidden = false
+    await state.publishDesk()
+    try check(files().count == 1, "Showing the workspace didn't bring the widget back")
+    state.lock()
+    try check(files().isEmpty && state.deskTask == nil, "Locking left figures on the desktop")
+    await state.publishDesk()
+    try check(files().isEmpty, "A locked workspace published figures")
+    await relock()
+    try check(state.feature(DeskSettings.self).isOn, "The widget's setting didn't survive a lock")
+    await state.publishDesk()
+    try check(files().count == 1 && state.desk.read(now: Date.now.addingTimeInterval(DeskShelf.lifetime + 1)) == nil && files().isEmpty,
+              "Expired figures were still readable")
+    await state.publishDesk()
+    state.setDesk(false)
+    try check(files().isEmpty, "Turning the widget off left figures behind")
+    state.desk = .none
+    try check(state.updateRecords { $0.features = [:] }, "Could not clear the widget setting")
+}
+
 @MainActor func checkForesight(state: AppState, relock: () async -> Void) async throws {
     try checkPulseCalculations()
     try await checkFeatures(state, relock: relock)
     try await checkHome(state, relock: relock)
+    try await checkAlerts(state, relock: relock)
+    try await checkDesk(state, relock: relock)
     try check(state.personalReady, "Could not open the personal workspace for the foresight checks")
     let calendar = Calendar.current
     let now = Date()

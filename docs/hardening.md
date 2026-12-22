@@ -40,6 +40,20 @@ The initial optimized CSV run used fresh, unlocked disposable stores. Each workl
 
 Startup, unlocking, picker interaction, UI rendering, system cache eviction and PDF recognition are outside this measurement. The full rendered timing gate in [ADR 0001](adr/0001-rollout.md) remains open.
 
+## Figures outside the workspace
+
+The widget runs in its own process and can't open the ledger. When a person turns on **Show figures in the desktop widget**, Stashed writes one file for it: safe to spend, the day it runs to, up to three bills with their names, amounts and dates, and an account name if there are several cash accounts. The file isn't encrypted. Anything with access to the person's files and macOS's permission to read another app's data could read it while it exists.
+
+- It sits in a folder only programs signed by the same team may open without a prompt, readable by its owner only, in a cache location left out of backups.
+- Stashed deletes it on lock, hide, quit and erase, when the setting goes off, and at the next launch after a crash. It expires after 30 minutes unless the open app renews it. The widget refuses an expired file and deletes it.
+- macOS keeps the widget's last drawing and redraws it when asked. The drawing holds its own end time, so figures leave the desktop at the 30-minute mark even if a redraw is delayed. Deleting a file does not overwrite the disk.
+
+`Scripts/ForesightChecks.swift` exercises each of these against a temporary folder. The signed folder itself needs a signed build: turn the setting on, add the widget, lock, and confirm that `~/Library/Group Containers/<team>.com.stashed.personal.widget/Library/Caches` is empty.
+
+## Notifications and reports
+
+A notification's identifier is random and it has no metadata. What it was about is in the encrypted workspace. Problem reports are written from numbers and an allowed list of code names. `ProblemReportTests` puts private strings in every field macOS could fill and checks that none appear.
+
 ## Private verification
 
 The optional Debug launch argument `-verifyPersonalLedger YES` requests macOS owner authentication and reads an existing vault through a read-only connection. Stashed applies migrations only to an in-memory copy. The diagnostic checks source allocation, journal balance, monthly and All Time totals, both flow calculations and the relationship between Overview and reported closes. It returns a fixed status and exits. It does not open the normal workspace, synchronize or export statements. Keep this check off CI. Never attach a personal ledger, keyring, screenshot or private comparison to a build or issue.

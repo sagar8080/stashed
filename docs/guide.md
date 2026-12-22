@@ -242,7 +242,24 @@ These tools are included in the next developer build.
 - **Opportunities** shows a six-month cash reference, the estimated time cash would cover spending and potential shortfalls under heavier spending. Daily averages in **Insights → Trends** require evidence for each included account on every day of the window. A completed bank feed covers its own first posting through the last confirmed bank update. A dated statement covers its interval. An isolated posting supplies evidence for its day only. Gaps and unresolved activity interrupt the series. Even a covered window can omit an unlinked account. Select a day to compare averages. The 90-day comparison requires two covered windows. Ask “How long would my cash last if I cut spending by 15%?” to try a local scenario. To receive a generic reminder the day before a projected buffer shortfall, turn on payment reminders and then forecast reminders in Settings. The dots on the spending calendar flag days above the upper quartile plus 1.5 times the interquartile range of positive spending days, with at least 12 such days in the last 90.
 - **Spending → Receipts and taxes** reads one selected image on this Mac. Item lines appear only when they sum to the printed total. Check the currency and matching charge before attaching. Images are discarded. Tag the original expense and any refunds separately for annual review. Tags organize records and do not determine deductibility. Correct the items, assign categories and save when the lines sum to the receipt. **Split purchase** requires an exact match to the charge and at least two positive items. A tag applies to the whole purchase, including every split line, and also appears in Transactions as “Tax: Education” and so on. A purchase is in one of these groups at a time. **Export totals** saves a plain CSV of yearly group totals without item or merchant text. Choose a private location.
 - **Plan ▸ Recurring** lets you expand a charge to add a date to Calendar or Reminders. The generic title excludes amounts and merchant names. Your default calendar or list may sync beyond this Mac. The first use requests permission. The [EventKit permission model](https://developer.apple.com/documentation/eventkit/accessing-the-event-store) provides write-only Calendar access and requires full Reminders permission. Stashed only creates the selected reminder.
-- **Shortcuts** offers “Open a Stashed screen”. The desktop widget opens Home, Bills, Investments and Ask. Both use fixed destinations and leave authentication in Stashed.
+- **Shortcuts** offers “Open a Stashed screen”. The **Stashed shortcuts** widget opens Home, Bills, Investments and Ask. Both use fixed destinations and leave authentication in Stashed.
+- **Safe to spend** is a second widget: what you can spend before payday and your next three bills. Turn it on in **Settings → General**. It shows figures only while Stashed is unlocked. Those few figures then sit outside the encrypted workspace so the widget can read them, and Stashed removes them when it locks, hides or quits. A bill's amount is what it charged last time, so it carries a **~**.
+
+### Alerts
+
+**Settings → Alerts** holds every notification Stashed can send. All of them start off.
+
+- **When something happens:** a large charge, a low balance, a budget nearly used, a new recurring charge, or a recurring charge that goes up. Drag each limit along your own last three months. The bars it would have caught light up, and the line below says how many times it would have fired.
+- **Before something is due:** upcoming payments, and the day before a forecast goes under what you keep.
+
+Stashed looks when you unlock it and after each sync or import, so it can't alert you while it is locked. Each event sends one alert, and more than three at once become one. Turning an alert on starts from now, and an old statement never sets one off. A charge you dismissed, snoozed or turned off in Review stays quiet.
+
+A notification says what happened and nothing else. **Show names and amounts in alerts** adds the merchant and the amount, which anyone near your Mac can then read. Opening one goes to the charge, account, budget or bill, after you unlock.
+
+### Updates and problems
+
+- **Stashed → Check for Updates…** asks GitHub for the latest release, shows its notes and opens its page. You download and install it yourself. **Settings → General** can check once a week. The request says nothing about you or your workspace; GitHub sees your network address, as any website does.
+- **Help → Report a Problem…** shows a report to read, save or copy. It has the versions of Stashed and macOS, your Mac's chip and memory, and the place in the code of any crash or hang macOS recorded. It never contains anything from your workspace, and nothing is sent.
 
 ## Intelligence
 

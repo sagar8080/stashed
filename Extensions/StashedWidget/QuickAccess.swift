@@ -1,7 +1,15 @@
 import SwiftUI
 import WidgetKit
 
-// No shared container, network entitlement, financial data or access to the ledger.
+@main
+struct StashedWidgets: WidgetBundle {
+    var body: some Widget {
+        StashedWidget()
+        FiguresWidget()
+    }
+}
+
+// This one never reads the shared folder: no network, financial data or access to the ledger.
 private struct QuickEntry: TimelineEntry { let date: Date }
 private struct QuickProvider: TimelineProvider {
     func placeholder(in context: Context) -> QuickEntry { QuickEntry(date: .now) }
@@ -11,7 +19,6 @@ private struct QuickProvider: TimelineProvider {
     }
 }
 
-@main
 struct StashedWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "StashedQuickAccess", provider: QuickProvider()) { _ in
