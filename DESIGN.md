@@ -180,6 +180,8 @@ so sizes are fixed and the system text-size setting governs only the sidebar.
   marker where spending would be at an even pace, and a `BudgetStatusLabel` in words and a symbol beside it.
   A running month compares with the same days of the month before ("vs Oct 1–14"), never with a whole month;
   on its last day it compares with the whole month before.
+  A budget is always judged by its month's room: the limit plus what was carried in (`BudgetStanding.room`). Say "carried in"
+  wherever the two differ, and never judge by the limit alone.
 - **Change it where you see it.** A limit is dragged on its own chart, a goal's finish date on its projection. Beside every
   handle (`ChartKnob`) an `AmountStepper` takes the exact amount by keyboard, and Undo puts the old one back. Sheets
   are for creating and deleting; they lead with the amount, set large, and say what it comes to as it is typed.
@@ -213,6 +215,14 @@ Implemented in `App/DesignSystem/Money.swift`. Always format through `money`, `s
   figure with a direction (net worth, net cash flow) takes the colour of its latest move.
 - **Spending pace** (`PaceChart`): this month's cumulative spending as a solid line with a faint fill, last month's dashed in
   `dataNeutral`, a budget's limit as a labelled dotted rule. Past the limit the line turns `attention`.
+- **Budgets at a glance** (`BudgetRing`): the ring fills with what is spent, in the category's colour around its symbol, with a
+  today marker. Over, the ring closes, a second arc runs around the outside and the symbol becomes an exclamation mark. What
+  is left is written out below. Bars stay wherever budgets are compared exactly.
+- **What was carried in:** a column a month, left over above the line in `gain`, overspent below in `attention`. The columns add
+  up to what was carried in, and a month not on record is a dash.
+- **Simulated futures:** the plan's own single line stays, and a band behind it covers the middle 8 in 10 futures. The
+  share that works out is written with `~` and "of simulated futures", and reads "less than 1%" or "more than 99%" unless
+  it is certain. Every assumption is on the same screen and can be changed there. Never "you will".
 - **Shares of a whole** (`ShareBar`): one bar split into parts, each named beneath with its amount and share. Categories take
   their own colours; series that are not categories, such as accounts, take `Color.series`. Use a pie or donut for a small set of positive shares with the total and exact values in an adjacent key.
 - **Trends and distributions.** Use bars for monthly amounts, a line for a rolling average, and labelled points for frequency and ticket size. Keep gaps in time series. Give single observations a composition view.
@@ -282,6 +292,8 @@ One way to show each of these. Use the component, never a local version.
 | `InfoSign` | An explanation, on hover or a click | `SectionHeader(info:)`, `PulseHeading(info:)` and `PulseNote(info:)` place it |
 | `StatCard` | One figure with one change line and an optional trend | Every card in a row has the same height and lines up, with or without a change or trend |
 | `AmountStepper` | One amount changed in place | Saves on Return, on a nudge or when the field loses focus. An invalid amount goes back to the saved one |
+| `BudgetRingTile` | One budget's ring, its name and what is left | In a row of its kind on Budgets and Home. VoiceOver reads it as one sentence |
+| `AssumptionSlider` | One assumption a projection rests on: name, value, slider | Beside the projection, which follows the drag. Arrow keys move it one step |
 | `QuietButton`, `PulseAction`, `TextLink` | The three buttons | Quiet is the window's default. One `PulseAction(primary: true)` per region. `TextLink` for going somewhere |
 | `CardArt` | A payment card, drawn, in one colour for each issuer | Beside the card's name. Never a logo or a copy of a real card |
 | `SceneryView`, `SceneryPanel` | A place, alone or with words on it | See Scenes. `EmptyMessage(scene:)` for the first screen of an area |
