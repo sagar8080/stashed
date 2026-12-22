@@ -45,10 +45,10 @@ extension PulseContent {
     private var waterfall: some View {
         let data = steps
         return VStack(alignment: .leading,spacing: Space.x3) {
-            PulseHeading("What moved spending?") { show(.spend) }
+            PulseHeading("What moved spending?", info: "Changes in recorded spending by category over matching dates in both months. Select a bar to see its merchants.") { show(.spend) }
             if report.comparable {
                 HStack {
-                    Text(signedMoney(report.now.flow.netSpending-report.prior.flow.netSpending,cur)).pulseMetric()
+                    PulseFigure(signedMoney(report.now.flow.netSpending-report.prior.flow.netSpending,cur))
                     PulseNote(compareDates)
                 }
                 HStack(spacing: Space.x5) {
@@ -80,12 +80,12 @@ extension PulseContent {
                                 else { show(.spend) }
                             }
                         }
-                    }.frame(height: 238).padding(.top, Space.x3)
+                    }.chartPlotStyle { $0.risesIn(columns: data.count) }.motion(.value, value: data.map { amountValue($0.end) }).frame(height: 238).padding(.top, Space.x3)
                 Divider()
                 if let first = data.first?.group {
-                    PulseNote("Largest change in recorded spending: \(first.name), \(signedMoney(first.delta,cur,cents:true)). Select a bar to see merchants.")
+                    PulseNote("Largest change: \(first.name), \(signedMoney(first.delta,cur,cents:true))")
                 } else { PulseNote("Net spending by category was unchanged.") }
-            } else { PulseNote("A like-for-like comparison needs recorded activity over matching dates in both months.") }
+            } else { PulseNote("Waiting for two comparable periods") }
         }.pulseCard()
     }
 
@@ -147,7 +147,7 @@ extension PulseContent {
                 }
                 Spacer(minLength: 0)
                 Divider()
-                PulseNote(report.comparable ? "Top changes by merchant. Select a row to check the underlying entries." : "Available entries. The prior period is not comparable.")
+                if !report.comparable { PulseNote("The prior period is not comparable") }
             } else { PulseNote("No spending recorded yet.") }
         }.pulseCard()
     }
@@ -155,8 +155,7 @@ extension PulseContent {
         let items = report.groups.filter { !$0.purchases.isEmpty && !CategoryStyle.isHousing($0.name) }
         let maxSpend = items.map { $0.average * Decimal($0.purchases.count) }.max() ?? 1
         return VStack(alignment: .leading,spacing: Space.x3) {
-            PulseHeading("Frequency vs. average purchase") { show(.spend) }
-            PulseNote("Purchase count along the bottom, average cost in \(cur) on the left. Area represents gross purchases, excluding housing.")
+            PulseHeading("Frequency vs. average purchase", info: "Purchase count along the bottom, average cost in \(cur) on the left. A larger circle is more spent. Gross purchases, excluding housing.") { show(.spend) }
             Chart(items) { item in
                 let count = item.purchases.count
                 PointMark(x: .value("Purchases",count),y: .value("Average",amountValue(item.average)))
@@ -183,7 +182,7 @@ extension PulseContent {
                         if let hit { session.selected = hit.id }
                     }
                 }
-            }.frame(height: 193)
+            }.chartPlotStyle { $0.risesIn(columns: 10) }.motion(.state, value: session.selected).frame(height: 193)
             if let group = primaryCategory {
                 PulseLegend(group.name,tone(group.name),"\(group.purchases.count) purchases, \(value(group.average)) average")
             }
@@ -194,7 +193,7 @@ extension PulseContent {
             PulseHeading("A smaller target") { show(.opportunities) }
             if let group = primaryCategory, report.comparable {
                 if group.maxCut > 0 && !group.purchases.isEmpty {
-                    Text(value(group.maxCut / Decimal(group.purchases.count))+" less").pulseMetric()
+                    PulseFigure(value(group.maxCut / Decimal(group.purchases.count))+" less")
                     PulseNote("Per purchase in \(group.name), at the same frequency.")
                 } else { PulseNote("No increase in \(group.name) to trim.") }
                 let maxValue = max(1,max(abs(group.previous),abs(group.amount)))

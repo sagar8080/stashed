@@ -29,11 +29,13 @@ public enum ScheduleWatch {
                 case .late:
                     found.append(PossibleProblem(
                         id: "late|" + payment.id + "|" + stamp(payment.nextDate), kind: .billLate, title: "\(payment.merchantName) hasn’t charged yet",
+                        subject: payment.merchantName, brief: "Expected around \(day(payment.nextDate)), not here yet",
                         detail: "A charge of about \(money(payment.amount, payment)) was expected on \(account) around \(day(payment.nextDate)). The last one was on \(day(payment.lastDate)). If it is a bill, it may not have been paid.",
                         evidence: evidence(payment), recurringID: payment.id))
                 case .stopped:
                     found.append(PossibleProblem(
                         id: "stopped|" + payment.id + "|" + stamp(payment.lastDate), kind: .chargeStopped, title: "\(payment.merchantName) stopped charging",
+                        subject: payment.merchantName, brief: "Last charge \(day(payment.lastDate))",
                         detail: "The last charge on \(account) was \(money(payment.amount, payment)) on \(day(payment.lastDate)), and \(lapse.missed == 1 ? "the next one hasn’t" : "the next \(lapse.missed) haven’t") arrived. If you cancelled, there is nothing to do.",
                         evidence: evidence(payment), recurringID: payment.id))
                 }
@@ -42,6 +44,7 @@ public enum ScheduleWatch {
                 let basis = payment.occurrences == 2 ? "going by the last two years" : "going by its earlier charges"
                 found.append(PossibleProblem(
                     id: "renewal|" + payment.id + "|" + stamp(payment.nextDate), kind: .renewalDue, title: "\(payment.merchantName) renews soon",
+                    subject: payment.merchantName, brief: "Renews around \(day(payment.nextDate))",
                     detail: "About \(money(payment.amount, payment)) is expected on \(names[payment.accountID] ?? "its account") around \(day(payment.nextDate)), \(basis). It charges \(payment.frequency == .annually ? "once a year" : "every three months").",
                     evidence: evidence(payment), recurringID: payment.id))
             }

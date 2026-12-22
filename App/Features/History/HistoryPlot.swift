@@ -122,6 +122,18 @@ struct HistoryPlot: View {
                 }
             }
         }
+        .chartPlotStyle { plot in
+            if metric == .balance { plot.wipesIn() } else { plot.risesIn(columns: points.count) }
+        }
+        .chartReadout(data.compactMap { point -> ChartStop<Double>? in
+            guard let amount = metric.amount(points[point.id], category: category) else { return nil }
+            let average = metric == .balance ? nil : metric.average(analysis.averages[points[point.id].date], category: category)
+            return ChartStop(x: point.x, title: points[point.id].date.formatted(.dateTime.month(.wide).year()), lines: [
+                .init(name: metric == .balance && point.estimated ? "Estimated" : metric == .balance ? "Balance" : metric.rawValue, value: money(amount, currency, cents: true),
+                      color: metric == .balance ? .accent : barColor(amountValue(amount)), y: metric == .balance ? amountValue(amount) : nil)
+            ] + (average.map { [.init(name: "3-month average", value: money($0, currency, cents: true), color: .text, y: amountValue($0))] } ?? []))
+        })
+        .motion(.value, value: data.map(\.amount))
         .frame(height: 236)
         .accessibilityRepresentation {
             ForEach(points.indices, id: \.self) { index in

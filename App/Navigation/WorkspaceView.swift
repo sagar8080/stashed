@@ -92,6 +92,7 @@ struct WorkspaceView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .foregroundStyle(PS.ink).tint(PS.accent).buttonStyle(QuietButton()).menuStyle(.button)
             .background(PS.canvas.ignoresSafeArea())
+            .overlay(alignment: .bottom) { if !state.workspaceHidden { DecisionToast(state: state) } }
             .sheet(item: vaultSheet) { sheet in
                 switch sheet {
                 case .recoveryKey:

@@ -44,13 +44,18 @@ struct HomeWorth: View {
                                 .accessibilityValue((shown[index].isEstimated ? "Estimated " : "") + money(amount, currency, cents: true))
                         }
                     }
-                }.chartYScale(domain: base...(high + room)).frame(height: 190)
+                }.chartYScale(domain: base...(high + room)).chartPlotStyle { $0.wipesIn() }
+                    .chartReadout(shown.compactMap { month in
+                        month.displayBalance.map { ChartStop(x: month.date, title: month.date.formatted(.dateTime.month(.wide).year()),
+                            lines: [.init(name: month.isEstimated ? "Estimated" : "Net worth", value: money($0, currency, cents: true), color: .accent, y: amountValue($0))]) }
+                    })
+                    .frame(height: 190)
                     .chartXAxis { AxisMarks { _ in AxisValueLabel().foregroundStyle(Color.textSecondary) } }
                     .chartYAxis { AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { tick in
                         AxisGridLine().foregroundStyle(Color.rule)
                         if let value = tick.as(Double.self) { AxisValueLabel { Text(axisMoney(Decimal(value), currency)).foregroundStyle(Color.textSecondary) } }
                     } }
-                if known.contains(where: \.isEstimated) { Caption("Diamonds are estimates from a reported balance and posted transactions.") }
+                if known.contains(where: \.isEstimated) { Caption("Diamonds are estimates") }
             } else {
                 Caption("The trend appears after another monthly balance.")
             }

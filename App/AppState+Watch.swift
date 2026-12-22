@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import FinanceCore
 import FinanceIntelligence
 
@@ -38,7 +39,8 @@ struct WatchedLedger: Sendable {
     }
 
     private func unresolved(_ problem: PossibleProblem, _ decisions: ReviewDecisions) -> Bool {
-        !decisions.notProblems.contains(problem.id) &&
+        !decisions.notProblems.contains(problem.id) && decisions.muted[problem.mute.key] == nil &&
+            (decisions.snoozed[problem.id].map { $0 <= day } ?? true) &&
             (problem.recurringID.map { !decisions.notBills.contains($0) } ?? true)
     }
 
@@ -94,7 +96,34 @@ extension AppState {
 
     func setAside(_ problem: PossibleProblem) -> ReviewUndo? {
         guard updateDecisions({ $0.notProblems.insert(problem.id) }) else { return nil }
-        return ReviewUndo(summary: "Marked “\(problem.title)” as not a problem.", steps: [.notProblem(problem.id)])
+        return ReviewUndo(summary: "Dismissed \(problem.subject).", steps: [.notProblem(problem.id)])
+    }
+
+    /// Hides an alert until the start of a later day.
+    func snooze(_ problem: PossibleProblem, days: Int) -> ReviewUndo? {
+        let calendar = Calendar.current, today = calendar.startOfDay(for: throughToday)
+        guard let until = calendar.date(byAdding: .day, value: days, to: today) else { return nil }
+        let before = reviewDecisions.snoozed[problem.id]
+        // Dates that have passed no longer hide anything, so they go.
+        guard updateDecisions({ $0.snoozed = $0.snoozed.filter { $0.value > today }; $0.snoozed[problem.id] = until }) else { return nil }
+        return ReviewUndo(summary: "\(problem.subject) comes back \(until.formatted(.dateTime.month(.abbreviated).day())).", steps: [.snoozed(problem.id, until: before)])
+    }
+
+    /// Turns off every alert like this one.
+    func mute(_ problem: PossibleProblem) -> ReviewUndo? {
+        let (key, name) = problem.mute
+        guard updateDecisions({ $0.muted[key] = name }) else { return nil }
+        return ReviewUndo(summary: "No more alerts for \(name).", steps: [.muted(key)])
+    }
+
+    func unmute(_ key: String) { updateDecisions { $0.muted[key] = nil } }
+
+    /// Shows what was just decided, with Undo, over whichever screen is open.
+    func announce(_ action: ReviewUndo?) {
+        guard let action else { return }
+        recentDecision = action
+        decisionCount += 1
+        AccessibilityNotification.Announcement(action.summary).post()
     }
 
     // MARK: Recurring charges

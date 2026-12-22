@@ -25,23 +25,24 @@ struct IntelligenceSettingsSection: View {
                 .accessibilityIdentifier("intelligence-automatic")
             LabeledContent("Merchant review", value: state.reviewProvider?.title ?? state.reviewEngine?.name ?? "Rules and history")
                 .accessibilityIdentifier("intelligence-review")
+            HStack(spacing: Space.x1) {
             Toggle("Categorize unclassified purchases on this Mac", isOn: Binding(
                 get: { state.intelligence.classifyPlaidPurchases },
                 set: { on in state.updateIntelligence { $0.classifyPlaidPurchases = on } }
             )).disabled(!ready).accessibilityIdentifier("local-plaid-categories")
-            Text("Your edits and specific bank categories come first. Rules and merchant history work on every Mac. Automatic suggestions stay on this Mac.")
-                .font(.role(.caption)).foregroundStyle(.textSecondary).fixedSize(horizontal: false, vertical: true)
+                InfoSign("Your edits and specific bank categories come first. Rules and merchant history work on every Mac. Automatic suggestions stay on this Mac.", about: "automatic categories")
+            }
             Toggle("Use Apple’s on-device model", isOn: Binding(get: { state.intelligence.useOnDeviceModel }, set: { on in
                 state.updateIntelligence { $0.useOnDeviceModel = on }
             })).disabled(!ready || !SystemLanguageModel.default.isAvailable)
             if !SystemLanguageModel.default.isAvailable {
-                Text("Apple Intelligence is unavailable on this Mac. You can still review purchases and use optional cloud suggestions.")
+                Text("Apple Intelligence is unavailable on this Mac.")
                     .font(.role(.caption)).foregroundStyle(.textSecondary).fixedSize(horizontal: false, vertical: true)
             }
             if tier == .local {
                 DisclosureGroup("Downloaded models") { LocalModelSection(state: state) }
             } else {
-                Text("Downloaded models require 24 GB of memory. Cloud review has no memory requirement.")
+                Text("Downloaded models need 24 GB of memory.")
                     .font(.role(.caption)).foregroundStyle(.textSecondary)
             }
             if state.personalReady {
@@ -56,7 +57,7 @@ struct IntelligenceSettingsSection: View {
                         Text(provider.title).tag(Optional(provider)).disabled(state.cloudStatus(provider) != .available)
                     }
                 }.disabled(state.suggesting != nil).accessibilityIdentifier("cloud-provider")
-                Text("Ask can explain changes and answer follow-ups. Stashed calculates each figure locally. Review cloud questions and merchant requests before sending.")
+                Text("You review each question and merchant request before it is sent.")
                     .font(.role(.caption)).foregroundStyle(.textSecondary).fixedSize(horizontal: false, vertical: true)
             }
             if !state.intelligence.neverSend.isEmpty {

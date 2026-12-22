@@ -39,6 +39,8 @@ import FinanceCore
         #expect(found.map(\.kind) == [.duplicate])
         #expect(found.first?.evidence.map(\.id) == ["t2", "t1"])
         #expect(found.first?.detail.contains("$54.20 from Target on Everyday Checking, a day apart") == true)
+        #expect(found.first?.subject == "Target" && found.first?.brief == "Two charges of $54.20, a day apart")
+        #expect(found.first?.mute.name == "possible duplicates from Target")
     }
 
     @Test func flagsATrialThatTurnedPaid() {
@@ -55,6 +57,9 @@ import FinanceCore
         let found = problems(rows)
         #expect(found.map(\.kind) == [.unusualCharge])
         #expect(found.first?.detail.contains("about 16 times your usual Shopping charge of $40.00") == true)
+        #expect(found.first?.brief == "First charge, ~16× your usual Shopping")
+        // A first charge can't repeat at the same merchant, so muting covers the category.
+        #expect(found.first?.mute.name == "unusual Shopping charges")
         // Five earlier charges are needed.
         #expect(problems(Array(rows.suffix(6))).isEmpty)
     }
@@ -64,6 +69,7 @@ import FinanceCore
                               row("f3", -2, "Interest charged", -3.5, "Interest"), row("i1", -2, "INTEREST PAYMENT", 2, "Income")])
         #expect(found.map(\.kind) == [.fees])
         #expect(found.first?.detail.hasPrefix("$50.50 across 3 charges") == true)
+        #expect(found.first?.subject == "Fees and interest" && found.first?.mute.key == "fees")
     }
 
     @Test func forecastsTheLowestPointBeforePayday() throws {

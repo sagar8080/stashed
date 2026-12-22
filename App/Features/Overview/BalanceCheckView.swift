@@ -60,7 +60,7 @@ struct BalanceCheckView: View {
                 }
             }.font(.role(.body)).foregroundStyle(Color.textSecondary).fixedSize(horizontal: false, vertical: true)
             if expanded {
-                Caption("Each check starts after the first reported close and ends on the last one. Difference is the balance change less posted activity between those dates.")
+                PulseNote("How each account compares", info: "Each check starts after the first reported close and ends on the last one. Difference is the balance change less posted activity between those dates.")
                 ForEach(comparison.accounts) { account in
                     Rule()
                     HStack(alignment: .firstTextBaseline) {

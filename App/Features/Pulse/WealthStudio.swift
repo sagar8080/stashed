@@ -53,14 +53,14 @@ private struct HoldingsPanel: View {
                     metric("Unrealized gain or loss", known.isEmpty ? "—" : value(known.reduce(0,+)))
                 }
                 if state.records.incompleteDetails.contains(account.id) {
-                    PulseNote("Some details are missing or stale. Check individual prices and dates before using these totals.")
+                    PulseNote("Some prices are missing or old", info: "Check individual prices and dates before using these totals.")
                 }
                 if let checked = state.records.detailsAsOf[account.id] {
                     PulseNote("Last holdings update  " + checked.formatted(date: .abbreviated, time: .shortened))
                 }
                 if total > 0 { PositionMap(positions: positions, currency: report.currency) }
                 if !positions.isEmpty {
-                    PulseNote("Balance less holdings  \(value(account.balance - total)). Gains cover positions with a known cost only.")
+                    PulseNote("Balance less holdings  \(value(account.balance - total))", info: "Gains cover positions with a known cost only.")
                 }
                 ForEach(positions) { item in
                     HStack {
@@ -102,7 +102,7 @@ private struct HoldingsPanel: View {
                         }
                     }
                     if adding || editing != nil {
-                    PulseNote("Use the latest price in \(report.currency). Your account balance stays the same.")
+                    PulseNote("Latest price in \(report.currency)", info: "Your account balance stays the same.")
                     HStack {
                         TextField("Ticker or name", text: $symbol)
                         TextField("Units", text: $quantity)
@@ -131,7 +131,7 @@ private struct HoldingsPanel: View {
     }
 
     func metric(_ label: String, _ text: String) -> some View {
-        VStack(alignment: .leading) { PulseNote(label); Text(text).pulseMetric(PS.amount) }.pulseTile()
+        VStack(alignment: .leading) { PulseNote(label); PulseFigure(text, PS.amount) }.pulseTile()
     }
     func clear() {
         editing = nil
@@ -210,9 +210,8 @@ private struct ActivityPanel: View {
         let list = events.filter { $0.currency == currency }.sorted { $0.date > $1.date }
         let dividends = list.filter { $0.name == "dividend" }.reduce(Decimal.zero) { $0 + $1.cash }
         VStack(alignment: .leading, spacing: Space.x3) {
-            PulseHeading("Investment activity")
-            PulseNote("Last 365 days at the most recent activity sync. Cash movements are shown separately from your spending.")
-            Text(money(dividends, currency, cents: true) + " in cash dividends").pulseMetric(PS.amount)
+            PulseHeading("Investment activity", info: "Last 365 days at the most recent activity sync. Cash movements are shown separately from your spending.")
+            PulseFigure(money(dividends, currency, cents: true) + " in cash dividends", PS.amount)
             DisclosureGroup("Recent trades and distributions", isExpanded: $expanded) {
                 let sales = list.filter { $0.kind == "sell" && $0.cash >= 0 }
                 let gains = sales.compactMap { event in state.records.saleBasis[event.id].map { event.cash - $0 } }
@@ -268,7 +267,7 @@ private struct DebtPanel: View {
                             currentValueLabel: { Text(utilization.formatted(.percent.precision(.fractionLength(0)))) }
                             .frame(width: 150)
                     }
-                    Text(value(-account.balance)).pulseMetric(PS.amount)
+                    PulseFigure(value(-account.balance), PS.amount)
                     Button(debt == nil ? "Add terms" : "Edit") { editing = account }
                 }
             }
@@ -277,14 +276,13 @@ private struct DebtPanel: View {
         }
         if !debts.isEmpty {
             VStack(alignment: .leading, spacing: Space.x4) {
-                PulseHeading("Compare repayment plans")
+                PulseHeading("Compare repayment plans", info: "Assumes monthly interest, fixed minimums and no new charges. Extra payments apply to the two priority plans.")
                 if debts.count < accounts.count { PulseNote("Only \(debts.count) of \(accounts.count) balances have payment terms.") }
                 HStack {
                     Text("Extra each month")
                     Slider(value: $extra, in: 0...2000, step: 25)
                     Text(value(Decimal(extra))).font(PS.strong)
                 }
-                PulseNote("Assumes monthly interest, fixed minimums and no new charges. Extra payments apply to the two priority plans.")
                 if !plans.isEmpty {
                     Chart {
                         ForEach(plans, id: \.strategy) { plan in
@@ -293,13 +291,20 @@ private struct DebtPanel: View {
                                     .foregroundStyle(by: .value("Strategy", label(plan)))
                             }
                         }
-                    }.chartForegroundStyleScale(range: [PS.slate,PS.accent,PS.sea]).frame(height: 210)
+                    }.chartForegroundStyleScale(range: [PS.slate,PS.accent,PS.sea]).chartPlotStyle { $0.wipesIn() }
+                        .chartReadout((plans.map(\.balances.count).max().map { Array(0..<$0) } ?? []).map { i in
+                            ChartStop(x: i + 1, title: "Month \(i + 1)", lines: plans.indices.compactMap { k in
+                                guard plans[k].balances.indices.contains(i) else { return nil }
+                                return .init(name: label(plans[k]), value: value(plans[k].balances[i]), color: [PS.slate, PS.accent, PS.sea][k % 3], y: amountValue(plans[k].balances[i]))
+                            })
+                        })
+                        .motion(.value, value: extra).frame(height: 210)
                     HStack {
                         ForEach(plans, id: \.strategy) { plan in
                             VStack(alignment: .leading, spacing: Space.x2) {
                                 Text(label(plan)).font(PS.strong)
                                 if let months = plan.months {
-                                    Text("\(months) mo").pulseMetric(PS.amount)
+                                    PulseFigure("\(months) mo", PS.amount)
                                     PulseNote(value(plan.totalInterest) + " interest")
                                 } else { PulseNote("Won’t clear within 50 years") }
                             }.pulseTile()
@@ -396,8 +401,8 @@ private struct RetirementPanel: View {
         // Without expenses there is nothing for the investments to cover.
         let ready = plan.spending > 0 && (invested > 0 || plan.contribution > 0)
         VStack(alignment: .leading, spacing: Space.x4) {
-            PulseHeading("Will my investments last?")
-            PulseNote("Starting with \(money(invested, report.currency, cents: true)) across reported investment accounts. All amounts in today’s money.")
+            PulseHeading("Will my investments last?", info: "Median and middle 80% of simulated paths by year. Monthly returns after fees with month-end deposits or withdrawals. Other income offsets expenses before calculating withdrawal tax. Illustrative only.")
+            PulseNote("Starting with \(money(invested, report.currency, cents: true)), in today’s money")
             HStack(spacing: PS.gap) {
                 Form {
                     Stepper("Retire in \(plan.years) years", value: $plan.years, in: 1...60)
@@ -416,11 +421,10 @@ private struct RetirementPanel: View {
                 }
             }
             if !ready {
-                PulseNote(invested > 0 ? "Enter your monthly expenses to see whether your investments would cover them."
-                          : "No investment balance is recorded. Enter your monthly expenses and savings to see a projection that starts from zero.")
+                PulseNote(invested > 0 ? "Enter your monthly expenses to see the projection"
+                          : "No investment balance recorded. Enter expenses and savings to start from zero.")
             } else if let result {
-                PulseNote("Median and middle 80% of simulated paths by year. Monthly returns after fees with month-end deposits or withdrawals. Other income offsets expenses before calculating withdrawal tax. Illustrative only.")
-                Text("\(result.successes) of \(result.trials) paths covered all withdrawals").pulseMetric(PS.amount)
+                PulseFigure("\(result.successes) of \(result.trials) paths covered all withdrawals", PS.amount)
                 Chart {
                     ForEach(result.path) { point in
                         AreaMark(x: .value("Years", point.id), yStart: .value("10th percentile", point.low),
@@ -429,13 +433,20 @@ private struct RetirementPanel: View {
                     }
                     RuleMark(x: .value("Retirement", plan.years)).foregroundStyle(PS.sea)
                         .annotation(position: .top) { Text("Retire").font(PS.small) }
-                }.frame(height: 240)
+                }.chartPlotStyle { $0.wipesIn() }
+                    .chartReadout(result.path.map { point in
+                        ChartStop(x: point.id, title: "Year \(point.id), simulated", lines: [
+                            .init(name: "90th percentile", value: "~" + axisMoney(Decimal(point.high), report.currency), color: PS.accent.opacity(0.4)),
+                            .init(name: "Median", value: "~" + axisMoney(Decimal(point.middle), report.currency), color: PS.accent, y: point.middle),
+                            .init(name: "10th percentile", value: "~" + axisMoney(Decimal(point.low), report.currency), color: PS.accent.opacity(0.4))])
+                    })
+                    .frame(height: 240)
                 let drawRate = plan.drawRate ?? 4
                 Stepper("Illustrative annual withdrawal rate  \(drawRate)%", value: Binding(get: { drawRate }, set: { plan.drawRate = $0 }), in: 1...10)
                 let target = plan.requiredMonthlyWithdrawal * 1200 / Decimal(drawRate)
                 let crossing = result.path.first { $0.id <= plan.years && $0.middle >= amountValue(target) }
                 let timing = crossing.map { $0.id == 0 ? "Reached at the start" : "Median reaches it in year \($0.id)" } ?? "Median stays below target before retirement"
-                PulseNote("Financial independence target  \(money(target, report.currency, cents: true)). \(timing). A target does not guarantee the funds will last.")
+                PulseNote("Financial independence target  \(money(target, report.currency, cents: true)). \(timing)", info: "Reaching the target does not guarantee the funds will last.")
             } else if invalid { PulseNote("Check your starting balance, savings and withdrawal amounts.") }
             else { ProgressView() }
         }.reportSurface().onAppear { plan = state.records.scenarios[report.currency] ?? Self.blank }

@@ -56,7 +56,7 @@ struct OverviewView: View {
                        let flow = report.lifetime ?? report.cashFlows[selectedMonth],
                        let transfers = report.transferDetails[selectedMonth] {
                         if let warning = state.bankWarning(currency: state.currency, month: allTime ? nil : selectedMonth) {
-                            AttentionRow("Bank", title: warning, detail: "Totals may be missing recent entries.", urgent: true) {
+                            AttentionRow("Bank", title: warning, brief: "Totals may be missing recent entries.", urgent: true) {
                                 Button("Check bank activity") { state.add(.plaid) }
                             }.padding(.top, Space.x3)
                         }

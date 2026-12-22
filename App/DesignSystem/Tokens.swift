@@ -229,7 +229,7 @@ enum MotionKind {
     case disclosure
     /// A figure or a mark moving to a new value when the period or the data changes: 350 ms.
     case value
-    /// A chart arriving: marks grow from their baseline once, 450 ms.
+    /// A chart drawn in or a figure rolling up, once, when it is first seen: 800 ms.
     case arrive
 
     var animation: Animation {
@@ -237,32 +237,86 @@ enum MotionKind {
         case .state: .easeOut(duration: 0.15)
         case .disclosure: .easeInOut(duration: 0.25)
         case .value: .snappy(duration: 0.35)
-        case .arrive: .smooth(duration: 0.45)
+        case .arrive: .smooth(duration: 0.8)
         }
     }
 }
 
-/// A mark growing from its baseline, or a chart wiping in, the first time it scrolls into view.
-private struct GrowModifier: ViewModifier {
+/// How a chart or a bar arrives the first time it scrolls into view.
+private enum Arrival {
+    /// Scales up from its baseline.
+    case grow
+    /// Drawn in from one edge.
+    case wipe
+    /// Drawn up from the baseline a column at a time, left to right.
+    case columns(Int)
+    /// Drawn around from twelve o'clock.
+    case sweep
+}
+
+private struct ArriveModifier: ViewModifier {
     let anchor: UnitPoint
-    let wipe: Bool
+    let arrival: Arrival
     @State private var shown = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        let progress: CGFloat = shown || reduceMotion ? 1 : 0
+        let there = shown || reduceMotion, progress: CGFloat = there ? 1 : 0
         let vertical = anchor == .bottom || anchor == .top
         return Group {
-            if wipe {
-                content.mask { Rectangle().scaleEffect(x: vertical ? 1 : progress, y: vertical ? progress : 1, anchor: anchor) }
-            } else {
+            switch arrival {
+            case .grow:
                 content.scaleEffect(x: vertical ? 1 : progress, y: vertical ? progress : 1, anchor: anchor)
+                    .animation(reduceMotion ? nil : MotionKind.arrive.animation, value: shown)
+            case .wipe:
+                // Labels may sit a little outside the plot, so the mask does too.
+                content.mask {
+                    Rectangle().scaleEffect(x: vertical ? 1 : progress, y: vertical ? progress : 1, anchor: anchor).padding(-Space.x6)
+                        .animation(reduceMotion ? nil : MotionKind.arrive.animation, value: shown)
+                }
+            case .columns(let count):
+                content.mask {
+                    HStack(spacing: 0) {
+                        ForEach(0..<max(1, count), id: \.self) { index in
+                            // A point of overlap, so no seam shows between columns. The outer two reach past the plot.
+                            Rectangle().padding(.leading, index == 0 ? -Space.x6 : -1).padding(.trailing, index == count - 1 ? -Space.x6 : -1)
+                                .scaleEffect(y: progress, anchor: .bottom)
+                                .animation(reduceMotion ? nil : MotionKind.arrive.animation.delay(0.5 * Double(index) / Double(max(1, count))), value: shown)
+                        }
+                    }.padding(.vertical, -Space.x6)
+                }
+            case .sweep:
+                content.mask {
+                    GeometryReader { box in
+                        let side = max(box.size.width, box.size.height)
+                        Circle().inset(by: side / 4).trim(from: 0, to: progress).stroke(style: StrokeStyle(lineWidth: side / 2 + 2))
+                            .rotationEffect(.degrees(-90))
+                            .animation(reduceMotion ? nil : MotionKind.arrive.animation, value: shown)
+                    }
+                }
             }
         }
-        .onScrollVisibilityChange(threshold: 0.15) { visible in
-            guard visible, !shown else { return }
-            withAnimation(MotionKind.arrive.animation) { shown = true }
-        }
+        .onScrollVisibilityChange(threshold: 0.15) { if $0 { shown = true } }
+    }
+}
+
+/// Digits roll up from zero the first time a figure is seen, then roll to each new value.
+/// VoiceOver and tests always read the real one.
+struct RollingFigure<Content: View>: View {
+    let text: String
+    @ViewBuilder let content: (String) -> Content
+    @State private var arrived = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(_ text: String, @ViewBuilder content: @escaping (String) -> Content) { self.text = text; self.content = content }
+
+    var body: some View {
+        content(arrived || reduceMotion ? text : String(text.map { $0.isNumber ? "0" : $0 }))
+            .contentTransition(.numericText())
+            .animation(reduceMotion ? nil : MotionKind.arrive.animation, value: arrived)
+            .motion(.value, value: text)
+            .accessibilityLabel(text)
+            .onScrollVisibilityChange(threshold: 0.1) { if $0 { arrived = true } }
     }
 }
 
@@ -326,15 +380,15 @@ extension ButtonStyle where Self == RowStyle {
 
 extension View {
     /// A bar growing from its baseline the first time it is seen. `anchor` is the baseline's edge.
-    func growsIn(from anchor: UnitPoint = .leading) -> some View { modifier(GrowModifier(anchor: anchor, wipe: false)) }
+    func growsIn(from anchor: UnitPoint = .leading) -> some View { modifier(ArriveModifier(anchor: anchor, arrival: .grow)) }
     /// A line or a run of marks drawn in from one edge the first time it is seen.
-    func wipesIn(from anchor: UnitPoint = .leading) -> some View { modifier(GrowModifier(anchor: anchor, wipe: true)) }
+    func wipesIn(from anchor: UnitPoint = .leading) -> some View { modifier(ArriveModifier(anchor: anchor, arrival: .wipe)) }
+    /// Bars rising one after another. `columns` is how many there are.
+    func risesIn(columns: Int) -> some View { modifier(ArriveModifier(anchor: .bottom, arrival: .columns(columns))) }
+    /// A ring drawn around from the top.
+    func sweepsIn() -> some View { modifier(ArriveModifier(anchor: .center, arrival: .sweep)) }
     /// A faint wash under the pointer, for a card or row that can be clicked.
     func hoverWash(radius: CGFloat = Radius.element) -> some View { modifier(HoverModifier(radius: radius)) }
-    /// A figure whose digits roll to the new value when it changes.
-    func figureMotion<V: Equatable>(_ value: V) -> some View {
-        contentTransition(.numericText()).motion(.value, value: value)
-    }
 }
 
 extension View {

@@ -63,7 +63,7 @@ struct HistorySnapshot: View {
                 Caption("Missing balances for " + missing.formatted(.list(type: .and)) + ".")
             }
             if !estimated.isEmpty {
-                Caption("Estimated month-end balances work back from bank reports using posted transactions.")
+                PulseNote("Some balances are estimated", info: "Estimated month-end balances work back from bank reports using posted transactions.")
             }
         }.accessibilityIdentifier("history-snapshot")
     }
@@ -198,6 +198,7 @@ struct HistoryPatterns: View {
         .chartLegend(.hidden)
         .chartXScale(domain: xRange)
         .chartYScale(domain: axis.domain)
+        .chartPlotStyle { $0.risesIn(columns: 12) }
         .chartXAxisLabel(categories ? "Number of purchases" : "Net income", alignment: .center)
         .chartYAxisLabel(categories ? "Average charge" : "Net spending", position: .leading, alignment: .center)
         .chartXAxis {

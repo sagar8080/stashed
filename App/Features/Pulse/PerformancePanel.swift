@@ -53,7 +53,7 @@ struct PerformancePanel: View {
     var body: some View {
         let periods = report.performance[account.id] ?? []
         VStack(alignment: .leading, spacing: Space.x3) {
-            PulseHeading("Investment performance")
+            PulseHeading("Investment performance", info: "Bars estimate returns with Modified Dietz, weighting recorded transfers by days invested. A dot on the line is a return of zero. Missing transfers can distort returns. Unresolved entries suppress the estimate. Diamonds show price changes between matching dates only, excluding dividends and split adjustments.")
             if let current = selection.flatMap({ date in periods.min { abs($0.id.timeIntervalSince(date)) < abs($1.id.timeIntervalSince(date)) } }) ?? periods.last {
                 Chart(periods) { period in
                     if let rate = period.returnRate(calendar: .current) {
@@ -75,7 +75,7 @@ struct PerformancePanel: View {
                     AxisGridLine().foregroundStyle(Color.rule)
                     if let value = tick.as(Double.self) { AxisValueLabel { Text(value.formatted(.number.precision(.fractionLength(0...1))) + "%") } }
                 } }
-                .chartYScale(domain: scale(periods)).frame(height: 185).chartXSelection(value: $selection)
+                .chartYScale(domain: scale(periods)).chartPlotStyle { $0.risesIn(columns: periods.count) }.motion(.value, value: account.id).frame(height: 185).chartXSelection(value: $selection)
                 HStack {
                     Picker("Period ending", selection: Binding(get: { current.id }, set: { selection = $0 })) {
                         ForEach(periods) { Text($0.id.formatted(date: .abbreviated, time: .omitted)).tag($0.id) }
@@ -92,9 +92,6 @@ struct PerformancePanel: View {
                         state.openLedger(selection: LedgerSelection(label: "Investment transfers", rows: current.flows), allTime: true)
                     }.buttonStyle(PulseAction())
                 }
-                DisclosureGroup("How returns are estimated") {
-                    PulseNote("Bars estimate returns with Modified Dietz, weighting recorded transfers by days invested. A dot on the line is a return of zero. Missing transfers can distort returns. Unresolved entries suppress the estimate. Diamonds show price changes between matching dates only, excluding dividends and split adjustments.")
-                }
             } else {
                 PulseNote("Returns need two monthly balance reports. You can track a benchmark or check a holding’s price now.")
             }
@@ -107,7 +104,10 @@ struct PerformancePanel: View {
                 }
                 Chart(market.prices) { item in
                     LineMark(x: .value("Date", item.date), y: .value("Close", amountValue(item.price))).foregroundStyle(PS.sea)
-                }.frame(height: 110)
+                }.chartPlotStyle { $0.wipesIn() }
+                    .chartReadout(market.prices.map { ChartStop(x: $0.date, title: $0.date.formatted(date: .abbreviated, time: .omitted),
+                        lines: [.init(name: market.symbol, value: amount($0.price), color: PS.sea, y: amountValue($0.price))]) })
+                    .frame(height: 110)
                 if let holding = positions.first(where: { !$0.linked && $0.symbol.uppercased() == market.symbol }),
                    Calendar.current.compare(quote.date, to: holding.date, toGranularity: .day) != .orderedAscending,
                    let revised = Position(id: holding.id, accountID: account.id, symbol: holding.symbol, currency: report.currency,

@@ -116,38 +116,110 @@ struct PeriodControl: View {
     }
 }
 
-/// One thing that needs a look: its kind, what happened, why it matters, and what to do about it.
+/// One thing that needs a look: who it is, why in a few words, the amount and what to do about it.
+/// The full explanation waits behind an `InfoSign`.
 struct AttentionRow<Actions: View>: View {
     let kind: String
     let title: String
-    var detail: String?
+    var brief: String?
+    var info: String?
     var amount: String?
     var urgent = false
+    var category: String?
+    var symbol: String
     @ViewBuilder var actions: () -> Actions
 
-    init(_ kind: String, title: String, detail: String? = nil, amount: String? = nil, urgent: Bool = false, @ViewBuilder actions: @escaping () -> Actions) {
-        self.kind = kind; self.title = title; self.detail = detail; self.amount = amount; self.urgent = urgent; self.actions = actions
+    init(_ kind: String, title: String, brief: String? = nil, info: String? = nil, amount: String? = nil, urgent: Bool = false,
+         category: String? = nil, symbol: String = "bell.fill", @ViewBuilder actions: @escaping () -> Actions) {
+        self.kind = kind; self.title = title; self.brief = brief; self.info = info; self.amount = amount; self.urgent = urgent
+        self.category = category; self.symbol = symbol; self.actions = actions
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: Space.x3) {
-            HStack(spacing: Space.x1) {
-                if urgent { Image(systemName: "exclamationmark.triangle.fill").imageScale(.small).accessibilityHidden(true) }
-                Text(kind)
+        HStack(alignment: .center, spacing: Space.x3) {
+            if let category { CategoryIcon(category: category, size: 34) }
+            else {
+                Image(systemName: symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(urgent ? Color.attention : Color.accent)
+                    .frame(width: 34, height: 34).background(PS.tint, in: RoundedRectangle(cornerRadius: 10, style: .continuous)).accessibilityHidden(true)
             }
-            .font(.role(.bodyStrong)).foregroundStyle(urgent ? Color.attention : Color.textSecondary)
-            .frame(width: 96, alignment: .leading)
-            VStack(alignment: .leading, spacing: Space.x1) {
-                Text(title).font(.role(.bodyStrong)).fixedSize(horizontal: false, vertical: true)
-                if let detail {
-                    Text(detail).font(.role(.caption)).foregroundStyle(Color.textSecondary).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: Space.x1) {
+                    Text(title).font(.role(.bodyStrong)).fixedSize(horizontal: false, vertical: true)
+                    if let info { InfoSign(info, about: title) }
                 }
+                // Beside its reason when there is room, above it when there isn't.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Space.x2) { label; reason.lineLimit(1) }
+                    VStack(alignment: .leading, spacing: 2) { label; reason.fixedSize(horizontal: false, vertical: true) }
+                }.font(.role(.caption))
             }
             Spacer(minLength: Space.x2)
-            if let amount { Text(amount).font(.role(.amount)) }
-            actions().controlSize(.small)
+            if let amount { Text(amount).font(.role(.amountStrong)).fixedSize() }
+            HStack(spacing: Space.x2) { actions() }.controlSize(.small).fixedSize()
         }
         .padding(.vertical, Space.x3)
         .accessibilityElement(children: .contain)
+    }
+
+    private var label: some View {
+        HStack(spacing: Space.x1) {
+            if urgent { Image(systemName: "exclamationmark.triangle.fill").imageScale(.small).accessibilityHidden(true) }
+            Text(kind).fontWeight(.semibold)
+        }.foregroundStyle(urgent ? Color.attention : Color.textSecondary).lineLimit(1)
+    }
+
+    @ViewBuilder private var reason: some View {
+        if let brief { Text(brief).foregroundStyle(Color.textSecondary) }
+    }
+}
+
+/// Dismiss, and beside it the gentler and firmer choices: come back later, or never flag this again.
+struct AlertChoices: View {
+    let mute: String
+    let dismiss: () -> Void
+    let snooze: (Int) -> Void
+    let silence: () -> Void
+
+    var body: some View {
+        Button("Dismiss", action: dismiss).accessibilityIdentifier("alert-dismiss")
+        Menu {
+            Button("Remind me tomorrow") { snooze(1) }
+            Button("Remind me in a week") { snooze(7) }
+            Divider()
+            Button("Stop alerts for " + mute, action: silence)
+        } label: { Image(systemName: "ellipsis").frame(width: 16, height: 14) }
+            .menuIndicator(.hidden).fixedSize()
+            .help("Remind me later, or stop alerts like this").accessibilityLabel("More choices").accessibilityIdentifier("alert-more")
+    }
+}
+
+/// What was just decided, with Undo, at the foot of the window. It leaves on its own unless the pointer is on it.
+struct DecisionToast: View {
+    let state: AppState
+    @State private var over = false
+
+    var body: some View {
+        ZStack {
+            if let action = state.recentDecision {
+                HStack(spacing: Space.x3) {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.positive).accessibilityHidden(true)
+                    Text(action.summary).font(.role(.body)).lineLimit(1)
+                    Button("Undo") { state.undo(action); state.recentDecision = nil }
+                        .buttonStyle(TextLink()).font(.role(.bodyStrong)).accessibilityIdentifier("decision-undo")
+                }
+                .padding(.horizontal, Space.x4).frame(height: 40)
+                .background(PS.panel, in: Capsule()).overlay(Capsule().strokeBorder(PS.ink.opacity(0.12)))
+                .shadow(color: PS.lift.opacity(0.22), radius: 16, y: 6)
+                .onHover { over = $0 }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .task(id: [state.decisionCount, over ? 1 : 0]) {
+                    guard !over else { return }
+                    do { try await Task.sleep(for: .seconds(7)) } catch { return }
+                    state.recentDecision = nil
+                }
+            }
+        }
+        .padding(.bottom, Space.x5)
+        .motion(.disclosure, value: state.decisionCount).motion(.disclosure, value: state.recentDecision == nil)
     }
 }

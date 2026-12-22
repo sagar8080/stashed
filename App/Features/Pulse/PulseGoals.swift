@@ -27,12 +27,12 @@ extension PulseContent {
         let revised = PulseProjection.months(goal,extra:freed)
         let total = max(1,base ?? revised ?? 1)
         return VStack(alignment:.leading,spacing:Space.x4) {
-            Text(dateFor(revised)).pulseMetric()
+            PulseFigure(dateFor(revised))
             PulseLegend("Current plan",PS.slate,dateFor(base))
             PulseBar(fraction:Double(base ?? 0)/Double(total),tone:PS.slate)
             PulseLegend("With spending changes",PS.accent,dateFor(revised))
             PulseBar(fraction:Double(revised ?? 0)/Double(total))
-            PulseNote("From next month, \(value(goal.monthly)) plus \(value(freed)) each month until the target. No interest assumed.")
+            PulseNote("\(value(goal.monthly + freed)) a month", info: "From next month, \(value(goal.monthly)) plus \(value(freed)) each month until the target. No interest assumed.")
         }
     }
     var opportunities: some View {
@@ -44,17 +44,16 @@ extension PulseContent {
                     if freed>0 {
                         VStack(alignment:.leading) {
                             PulseNote("Potential monthly savings")
-                            Text(value(freed)).pulseMetric(PS.large)
+                            PulseFigure(value(freed), PS.large)
                         }
                         Spacer()
                         VStack(alignment:.trailing) {
                             PulseNote("Over 12 months")
-                            Text(value(freed*12)).pulseMetric().foregroundStyle(PS.gain)
+                            PulseFigure(value(freed*12)).foregroundStyle(PS.gain)
                         }
                     } else {
                         VStack(alignment:.leading,spacing:Space.x1) {
                             Text("Where could you spend less?").font(PS.title)
-                            PulseNote("Trim a category to see what you could save each month and over a year.")
                         }
                         Spacer(minLength:0)
                     }
@@ -81,7 +80,7 @@ extension PulseContent {
                                 PulseNote(report.comparable ? signedMoney(item.delta,cur)+" vs. "+report.prior.label : "Recorded purchases")
                             }
                             Spacer()
-                            Text(value(v)).pulseMetric(PS.amount).foregroundStyle(PS.accent)
+                            PulseFigure(value(v), PS.amount).foregroundStyle(PS.accent)
                         }
                         Slider(value:Binding(get:{amountValue(cut(item))},set:{ updateCut($0,item) }),in:0...amountValue(limit(item)))
                             .accessibilityLabel("Trim "+item.name)
@@ -102,8 +101,8 @@ extension PulseContent {
                 PulseTabs(labels:["Goal","Invest","Do both"],value:$ui.choice)
                 if ui.choice==1 {
                     fan(monthly:freed,years:10,full:true,small:false).frame(height:206)
-                    Text(value(PulseProjection.value(monthly:freed,months:120,rate:5))).pulseMetric()
-                    PulseNote("Illustrative 10-year value at 5%, monthly deposits, before taxes and fees. Losses possible.")
+                    PulseFigure(value(PulseProjection.value(monthly:freed,months:120,rate:5)))
+                    PulseNote("Illustrative, 10 years at 5%", info: "Monthly deposits, before taxes and fees. Losses are possible.")
                     Button("Explore returns") { ui.deposit=freed; ui.years=1; ui.cursor=nil; show(.charts,3) }.buttonStyle(PulseAction(primary:true))
                 } else if let goal=selectedGoal {
                     goalPicker(goal)
@@ -132,16 +131,14 @@ extension PulseContent {
         if let n {
             let part = goalShare(goal,months:n)
             let end = PulseProjection.value(monthly:freed,months:120,rate:5,initiallyDiverted:part,diversionMonths:n)
-            Text(dateFor(n)).pulseMetric()
-            PulseNote("Minimum extra monthly contribution to keep this goal date, with the rest invested.")
+            PulseFigure(dateFor(n))
+            PulseNote("Same goal date, the rest invested", info: "The smallest extra monthly contribution that keeps this goal date. Once the goal is funded, the full \(value(freed)) a month is invested.")
             PulseBar(fraction:freed>0 ? amountValue(part/freed):0)
             PulseLegend("Extra toward "+goal.name,PS.accent,value(part))
             PulseLegend("Monthly investment",PS.sea,value(freed-part))
-            PulseNote("Once the goal is funded, invest the full \(value(freed)) monthly.")
             VStack(alignment:.leading,spacing:Space.x2) {
-                PulseNote("Investments after 10 years at 5%")
-                Text(value(end)).pulseMetric()
-                PulseNote("Illustrative, before taxes and fees. Losses possible.")
+                PulseNote("Illustrative, 10 years at 5%", info: "Before taxes and fees. Losses are possible.")
+                PulseFigure(value(end))
             }.pulseTile(PS.tint)
         } else { PulseNote("Increase your contribution to calculate a goal date.") }
     }

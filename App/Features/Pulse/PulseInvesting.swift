@@ -50,13 +50,12 @@ extension PulseContent {
     var allocation: some View {
         let accounts = report.investments
         return VStack(alignment:.leading,spacing:Space.x4) {
-            PulseHeading("Current portfolio") { show(.accounts) }
+            PulseHeading("Current portfolio", info: "Reported investment accounts. Excluded from projections.") { show(.accounts) }
             if !accounts.isEmpty {
-                Text(value(accounts.reduce(0) { $0+$1.balance })).pulseMetric()
+                PulseFigure(value(accounts.reduce(0) { $0+$1.balance }))
                 accountChart
-                PulseNote("Reported investment accounts. Excluded from projections.")
             } else {
-                PulseNote("Add an investment account to see its balance here. You can still explore monthly contributions.")
+                PulseNote("No investment account yet")
                 Button("Add data") { state.add() }.buttonStyle(PulseAction(primary:true))
             }
         }.pulseCard()
@@ -80,14 +79,14 @@ extension PulseContent {
     private var controls: some View {
         let maximum = max(500.0,amountValue(max(freed,deposit)).rounded(.up))
         return VStack(alignment:.leading,spacing:Space.x4) {
-            PulseHeading("Monthly investment") { show(state.destination == .portfolio ? .charts : .portfolio,3) }
-            Text(value(deposit)).pulseMetric()
+            PulseHeading("Monthly investment", info: "Projections assume fixed annual rates of −3%, 0%, 5% and 8%, compounded monthly, with deposits at month end. Before taxes and fees. Losses are possible.") { show(state.destination == .portfolio ? .charts : .portfolio,3) }
+            PulseFigure(value(deposit))
             Slider(value:Binding(get:{amountValue(deposit)},set:{session.deposit=Decimal($0.rounded())}),in:0...maximum,step:1)
                 .accessibilityLabel("Monthly investment")
             HStack { Text(value(0)); Spacer(); Text(value(Decimal(maximum))) }.font(PS.small)
             VStack(alignment:.leading,spacing:Space.x3) {
                 Label("Use your spending plan",systemImage:"lightbulb").foregroundStyle(PS.accent).font(PS.strong)
-                PulseNote(freed == 0 ? "Set an amount to see projections, or choose a cut in your spending plan." : "If you repeat the proposed cuts, you could invest \(value(freed)) each month.")
+                PulseNote(freed == 0 ? "Set an amount, or choose a cut" : "The proposed cuts free \(value(freed)) a month")
                 HStack {
                     if freed > 0 {
                         Button("Use " + value(freed)) { session.deposit = freed }.buttonStyle(PulseAction(primary: true))
@@ -98,7 +97,7 @@ extension PulseContent {
                     }
                 }
             }.pulseTile(PS.panel)
-            PulseNote("Projections assume fixed annual rates of −3%, 0%, 5% and 8%, compounded monthly, with deposits at month end. Before taxes and fees. Losses are possible.")
+            PulseNote("Illustrative. Losses are possible.")
         }.pulseCard(PS.tint)
     }
     private func growthPanel(full: Bool) -> some View {
@@ -113,12 +112,11 @@ extension PulseContent {
                 PulseTabs(labels:["5Y","10Y","20Y","30Y"],value:$ui.years)
             }
             HStack {
-                Text(value(v)).pulseMetric()
-                PulseNote("At \(r)% in year \(t)")
+                PulseFigure(value(v))
+                PulseNote("At \(r)% in year \(t)", info: "New contributions only. Move across the chart to inspect each year.")
                 Spacer()
                 if !full { PulseTabs(labels:rates.map { "\($0)%" },value:$ui.rate) }
             }
-            PulseNote("New contributions only. Select a year to inspect the projections.")
             fan(monthly: deposit,years:ui.horizon,full:full,small:false)
                 .frame(height:225)
                 .chartXSelection(value:$ui.cursor)
@@ -129,7 +127,7 @@ extension PulseContent {
                     ForEach(rates.indices,id:\.self) { i in
                         VStack(alignment:.leading,spacing:Space.x1) {
                             PulseLegend(i == 1 ? "Deposits" : "\(rates[i])% return",tones[i])
-                            Text(value(projection(t,rates[i]))).pulseMetric(PS.strong)
+                            PulseFigure(value(projection(t,rates[i])), PS.strong)
                         }.frame(maxWidth:.infinity,alignment:.leading)
                     }
                 }
@@ -166,13 +164,20 @@ extension PulseContent {
                 RuleMark(x:.value("Year",cursor)).foregroundStyle(PS.secondary).lineStyle(StrokeStyle(dash:[3,4]))
             }
         }.chartYAxis(small ? .hidden : .automatic).chartXAxis { AxisMarks(values:[0,years/2,years]) }
+            .chartPlotStyle { $0.wipesIn() }
+            .chartReadout(small ? [] : points.map { point in
+                ChartStop(x: point.id, title: point.id == 1 ? "1 year" : "\(point.id) years", lines: plotted.reversed().map {
+                    .init(name: $0 == 1 ? "Deposits" : "\(rates[$0])%", value: value(point.values[$0]), color: tones[$0], y: amountValue(point.values[$0]))
+                })
+            })
+            .motion(.value, value: [amountValue(monthly), Double(years), Double(session.rate)])
     }
     private var matrix: some View {
         let amounts = Array(Set([Decimal(50),100,250,500,deposit].filter { $0 > 0 })).sorted()
         let scale = max(1,PulseProjection.value(monthly:amounts.last ?? 500,months:session.horizon*12,rate:8))
         return VStack(alignment:.leading,spacing:Space.x3) {
-            PulseHeading("Deposit × annual return") { show(.portfolio) }
-            PulseNote("Projected value in \(session.horizon) years. Select a cell to see the breakdown.")
+            PulseHeading("Deposit × annual return", info: "Projected value in \(session.horizon) years. Select a cell to see the breakdown.") { show(.portfolio) }
+            PulseNote("Projected value in \(session.horizon) years")
             Grid(horizontalSpacing: Space.x1,verticalSpacing:Space.x1) {
                 GridRow {
                     Text("Per month")
@@ -190,7 +195,7 @@ extension PulseContent {
                                 session.cursor=nil
                                 show(.portfolio)
                             } label: {
-                                Text(value(v)).pulseMetric(PS.small)
+                                PulseFigure(value(v), PS.small)
                                     .frame(maxWidth:.infinity).frame(height:38)
                                     .foregroundStyle(weight>0.65 ? PS.panel : PS.ink)
                                     .background(PS.accent.opacity(0.08+0.92*weight),in:RoundedRectangle(cornerRadius:8))
@@ -205,12 +210,10 @@ extension PulseContent {
         let now = projection(session.horizon,5), later = projection(session.horizon-1,5)
         return VStack(alignment:.leading,spacing:Space.x4) {
             Text("Waiting one year").font(PS.heading)
-            Text(value(now-later)+" less").pulseMetric()
-            PulseNote("At the same \(session.horizon)-year finish date, assuming 5%")
+            PulseFigure(value(now-later)+" less")
+            PulseNote("After \(session.horizon) years at 5%", info: "Includes \(value(deposit*12)) in deposits and \(value(now-later-deposit*12)) in hypothetical growth, at the same finish date.")
             comparison("Start now",now,now,PS.accent)
             comparison("Start next year",later,now,PS.slate)
-            Divider()
-            PulseNote("Includes \(value(deposit*12)) in deposits and \(value(now-later-deposit*12)) in hypothetical growth.")
         }.pulseCard()
     }
 }

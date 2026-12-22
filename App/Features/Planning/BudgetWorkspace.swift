@@ -214,7 +214,7 @@ struct BudgetWorkspace: View {
                             Divider()
                             PlanningDatum(label: "Left per day", value: planningAmount(
                                 CurrencyPrecision.rounded(picked.left / Decimal(picked.activity.daysLeft + 1), currency: state.currency, mode: .down), state.currency))
-                            Text("To stay within the limit for the rest of \(state.periodEnd.formatted(.dateTime.month(.wide))), today included.")
+                            Text("For the rest of \(state.periodEnd.formatted(.dateTime.month(.wide))), today included")
                                 .font(.role(.caption)).foregroundStyle(Color.textSecondary)
                         }
                         if let projection = picked.activity.projectedSpend {

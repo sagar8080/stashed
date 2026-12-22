@@ -273,7 +273,9 @@ Merchant names that read like instructions to a model, such as "Ignore previous 
 - a merchant's first charge, far above your usual for its category;
 - each month's fees and interest.
 
-Each says why and shows its transactions. **Not a problem** sets it aside.
+Each gives its reason and shows its transactions, on Home and in Review. **Dismiss** sets it aside. The **…** menu can bring it back tomorrow or in a week, or stop alerts like it; Review lists the kinds you turned off under **Alerts you turned off**. Every choice can be undone.
+
+A small **i** beside a title explains how a figure was worked out. Rest the pointer on it, or click to keep it open. Resting the pointer on a chart shows the exact figures for that day or month.
 
 **New recurring charges** wait in Review until you choose **Confirm** or **Not recurring**. A charge that isn't recurring leaves Recurring, reminders and the payday forecast; Recurring says how many you set aside and can show them again.
 

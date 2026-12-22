@@ -157,7 +157,9 @@ private struct GoalProjectionChart: View {
                 AxisGridLine().foregroundStyle(PS.leadRule)
                 AxisValueLabel { if let n = value.as(Double.self) { Text(axisMoney(Decimal(n), currency)).foregroundStyle(Color.textSecondary) } }
             } }
+            .chartPlotStyle { $0.wipesIn() }
             .chartOverlay { proxy in if !reached { knob(proxy, finish: shown, span: span) } }
+            .motion(.value, value: goal)
             .frame(height: 220)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Projected finish").accessibilityValue(finish.map { name($0, long: true) } ?? "No finish date")
@@ -166,7 +168,7 @@ private struct GoalProjectionChart: View {
                 if !reached, (1...longest).contains(next), let monthly = amount(next) { _ = save(monthly) }
             }
             .accessibilityIdentifier("goal-projection")
-            Caption(reached ? "You have saved the full target." : "Drag the dot to change the finish date. Assumes a fixed amount each month and no interest.")
+            Caption(reached ? "You have saved the full target." : "Drag the dot to change the finish date. No interest assumed.")
         }
         .onChange(of: goal) { draft = nil; held = nil }
     }

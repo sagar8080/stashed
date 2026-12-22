@@ -14,6 +14,10 @@ public struct PossibleProblem: Identifiable, Equatable, Sendable {
     public let id: String
     public let kind: Kind
     public let title: String
+    /// Who or what it is about: a merchant's name, or "Fees and interest".
+    public let subject: String
+    /// The reason in a few words, for a row. `detail` holds the whole explanation.
+    public let brief: String
     public let detail: String
     /// Newest first.
     public let evidence: [LedgerTransaction]
@@ -22,7 +26,33 @@ public struct PossibleProblem: Identifiable, Equatable, Sendable {
 
     public var date: Date { evidence.first?.date ?? .distantPast }
 
-    init(id: String, kind: Kind, title: String, detail: String, evidence: [LedgerTransaction], recurringID: String? = nil) {
+    /// What turning off alerts like this one covers, and how to say it. An unusual first charge
+    /// can't happen twice at one merchant, so that one covers its category.
+    public var mute: (key: String, name: String) {
+        switch kind {
+        case .fees: ("fees", "fees and interest")
+        case .unusualCharge:
+            ("unusualCharge|" + SpendingCategory.key(evidence.first?.category ?? ""), "unusual " + (evidence.first?.category ?? "") + " charges")
+        case .duplicate, .trialEnded, .billLate, .chargeStopped, .renewalDue, .refundOverdue:
+            (kind.rawValue + "|" + (evidence.first?.merchantMatchKey ?? subject), Self.alertName(kind) + " from " + subject)
+        }
+    }
+
+    private static func alertName(_ kind: Kind) -> String {
+        switch kind {
+        case .duplicate: "possible duplicates"
+        case .trialEnded: "ended trials"
+        case .billLate: "late charges"
+        case .chargeStopped: "stopped charges"
+        case .renewalDue: "renewals"
+        case .refundOverdue: "overdue refunds"
+        case .fees, .unusualCharge: "alerts"
+        }
+    }
+
+    init(id: String, kind: Kind, title: String, subject: String, brief: String, detail: String, evidence: [LedgerTransaction], recurringID: String? = nil) {
+        self.subject = subject
+        self.brief = brief
         self.recurringID = recurringID
         self.id = id
         self.kind = kind
@@ -120,6 +150,7 @@ public enum ProblemFinder {
                 let count = run.count == 2 ? "Two" : run.count == 3 ? "Three" : "\(run.count)"
                 found.append(PossibleProblem(
                     id: "duplicate|" + run.map(rowID).joined(separator: "|"), kind: .duplicate, title: "Possible duplicate charge",
+                    subject: name, brief: "\(count) charges of \(context.money(-charge.amount, later)), \(when)",
                     detail: "\(count) charges of \(context.money(-charge.amount, later)) from \(name) on \(account), \(when). If you paid once, the bank may have charged \(run.count == 2 ? "twice" : "more than once").",
                     evidence: run))
             }
@@ -144,6 +175,7 @@ public enum ProblemFinder {
             let name = MerchantName.display(paid.merchant)
             found.append(PossibleProblem(
                 id: "trial|" + rowID(paid), kind: .trialEnded, title: "Possible trial that turned paid",
+                subject: name, brief: "\(context.money(-trial.amount, trial)), then \(context.money(-paid.amount, paid)) \(gap) days later",
                 detail: "\(name) charged \(context.money(-trial.amount, trial)) on \(context.day(trial.date)), then \(context.money(-paid.amount, paid)) on \(context.day(paid.date)). If you meant to cancel, it may still be running.",
                 evidence: [trial, paid]))
         }
@@ -177,6 +209,7 @@ public enum ProblemFinder {
             let times = NSDecimalNumber(decimal: amount / typical).doubleValue.rounded()
             found.append(PossibleProblem(
                 id: "unusual|" + rowID(row), kind: .unusualCharge, title: "Unusual first charge",
+                subject: MerchantName.display(row.merchant), brief: "First charge, ~\(Int(times))× your usual \(row.category)",
                 detail: "The first charge from \(MerchantName.display(row.merchant)), \(context.money(amount, row)), is about \(Int(times)) times your usual \(row.category) charge of \(context.money(typical, row)).",
                 evidence: [row]))
         }
@@ -219,6 +252,7 @@ public enum ProblemFinder {
             let count = debits.count == 1 ? "1 charge" : "\(debits.count) charges"
             // The count is part of the ID, so a new fee in a month already looked at shows again.
             return PossibleProblem(id: "fees|\(key)|\(debits.count)", kind: .fees, title: "Fees and interest in \(month)",
+                                   subject: "Fees and interest", brief: "\(context.money(total, newest)) in \(month), \(count)",
                                    detail: "\(context.money(total, newest)) across \(count)\(back > 0 ? ", after \(context.money(back, newest)) given back" : ""). Banks sometimes waive a fee when asked.",
                                    evidence: rows)
         }

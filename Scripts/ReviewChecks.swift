@@ -307,6 +307,21 @@ import Synchronization
     state.undo(setAside)
     try check(state.possibleProblems.contains { $0.id == duplicate.id }, "Undo did not bring the problem back")
 
+    // A snoozed alert stays away until its day, a muted kind stays away, and both survive locking and can be undone.
+    let snoozed = try state.snooze(duplicate, days: 7).unwrapped("Could not snooze a problem")
+    await relock()
+    try check(!state.possibleProblems.contains { $0.id == duplicate.id }, "A snoozed problem came back after locking")
+    state.updateDecisions { $0.snoozed[duplicate.id] = Calendar.current.startOfDay(for: state.throughToday) }
+    try check(state.possibleProblems.contains { $0.id == duplicate.id }, "A snoozed problem did not come back on its day")
+    state.undo(snoozed)
+    try check(state.reviewDecisions.snoozed.isEmpty, "Undo left a problem snoozed")
+    let muted = try state.mute(duplicate).unwrapped("Could not mute a kind of alert")
+    await relock()
+    try check(state.reviewDecisions.muted == [duplicate.mute.key: duplicate.mute.name] &&
+              !state.possibleProblems.contains { $0.mute.key == duplicate.mute.key }, "A muted alert came back after locking")
+    state.undo(muted)
+    try check(state.possibleProblems.contains { $0.id == duplicate.id }, "Undo did not bring a muted alert back")
+
     // A new recurring charge waits in Review. Setting it aside hides it from Recurring; confirming keeps it.
     let series = try state.recurringToReview.first { $0.merchantKey == MerchantName.key("FIXTURE STREAMING") }
         .unwrapped("The monthly charge was not offered for review")

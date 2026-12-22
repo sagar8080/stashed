@@ -169,7 +169,7 @@ struct BalanceComposition: View {
                        outerRadius: .ratio(part.id == focus.id ? 1 : 0.94))
                 .foregroundStyle(part.color)
         }
-        .chartLegend(.hidden)
+        .chartLegend(.hidden).sweepsIn().motion(.state, value: focus.id)
         .chartAngleSelection(value: Binding<Double?>(get: { nil }, set: { angle in
             guard let angle else { return }
             var limit = 0.0

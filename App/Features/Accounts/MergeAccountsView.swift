@@ -17,7 +17,7 @@ struct AccountMatchesView: View {
         let matches = state.isSample ? [] : state.accountMatches
         VStack(alignment: .leading, spacing: 0) {
             if !matches.isEmpty {
-                SectionHeader("Possibly the same account", detail: "A statement and a bank connection for one account show up as two until you merge them.")
+                SectionHeader("Possibly the same account", info: "A statement and a bank connection for one account show up as two until you merge them.")
                 ForEach(matches) { match in
                     let first = shown[match.first.id] ?? match.first, second = shown[match.second.id] ?? match.second
                     HStack(alignment: .firstTextBaseline, spacing: Space.x3) {

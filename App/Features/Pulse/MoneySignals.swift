@@ -85,37 +85,36 @@ extension PulseContent {
         let signals = report.signals
         let cash = signals.liquid
         return VStack(alignment: .leading, spacing: Space.x4) {
-            PulseHeading("How far could my cash go?") { show(.charts, 2) }
+            PulseHeading("How far could my cash go?", info: "All cash at the last 90 days’ spending rate, with no new income. The last figure also reserves your buffers. A dash means there isn’t enough recorded spending.") { show(.charts, 2) }
             HStack {
                 VStack(alignment: .leading) {
                     PulseNote("Checking and savings")
-                    Text(value(cash)).pulseMetric(PS.amount)
+                    PulseFigure(value(cash), PS.amount)
                 }.pulseTile()
                 VStack(alignment: .leading) {
                     PulseNote("Without new income")
-                    Text(signals.runway.map { "~" + $0.formatted(.number.precision(.fractionLength(1))) + " months" } ?? "—").pulseMetric(PS.amount)
+                    PulseFigure(signals.runway.map { "~" + $0.formatted(.number.precision(.fractionLength(1))) + " months" } ?? "—", PS.amount)
                 }.pulseTile()
                 VStack(alignment: .leading) {
-                    PulseNote("After buffers and 180 days of expenses")
+                    PulseNote("Left after 180 days")
                     let reserved = report.accounts.filter { [.checking,.savings].contains($0.kind) }.reduce(Decimal.zero) {
                         $0 + report.query.records.cushion(for: $1.id)
                     }
                     let daily = signals.windows.first(where: { $0.id == 90 })?.daily
-                    Text(daily.flatMap { signals.currentCash && $0 > 0 ? "~" + value(cash - reserved - $0 * 180) : nil } ?? "—").pulseMetric(PS.amount)
+                    PulseFigure(daily.flatMap { signals.currentCash && $0 > 0 ? "~" + value(cash - reserved - $0 * 180) : nil } ?? "—", PS.amount)
                 }.pulseTile()
             }
-            PulseNote(signals.cashAsOf.map { "An estimate: all cash at the last 90 days’ spending rate. The oldest balance used is from " + $0.formatted(date: .abbreviated, time: .omitted) + ". Your buffers are reserved in the 180-day comparison. A dash means there isn’t enough recorded spending." }
+            PulseNote(signals.cashAsOf.map { "Estimate. Oldest balance " + $0.formatted(date: .abbreviated, time: .omitted) }
                       ?? "Runway needs a balance from the last 31 days for every checking and savings account.")
             ForEach(Array(signals.shortfalls.enumerated()), id: \.offset) { _, pair in
                 Label("\(pair.0) could fall below its buffer on \(pair.1.formatted(date: .abbreviated, time: .omitted)).", systemImage: "calendar.badge.exclamationmark")
                     .foregroundStyle(PS.loss)
             }
-            PulseHeading("Card rewards") { show(.cards) }
+            PulseHeading("Card rewards", info: "Replays your purchases with your cards’ limits and dates. Refunds reverse the best eligible rate without restoring the limit. Fees and perks are excluded.") { show(.cards) }
             if signals.missed > 0 {
                 Button("Explore \(value(signals.missed)) in potential extra cashback") {
                     rows(signals.purchases, "Card comparison over 90 days")
                 }.buttonStyle(PulseAction())
-                PulseNote("Replays purchases with your cards’ limits and dates. Refunds reverse the best eligible rate without restoring the limit. Fees and perks are excluded.")
             } else {
                 Button("Compare card rewards") { show(.cards) }.buttonStyle(PulseAction())
             }
@@ -150,20 +149,19 @@ extension PulseContent {
 
     var horizons: some View {
         VStack(alignment: .leading, spacing: Space.x4) {
-            PulseHeading("Daily spending over time")
+            PulseHeading("Daily spending over time", info: "Refunds reduce spending. Gaps mean some account days are missing or unresolved. Bank history can change after sync.")
             HStack {
                 ForEach(report.signals.windows) { window in
                     VStack(alignment: .leading, spacing: Space.x2) {
                         PulseNote("Last \(window.id) days")
-                        Text(window.daily.map(value) ?? "—").pulseMetric(PS.amount)
+                        PulseFigure(window.daily.map(value) ?? "—", PS.amount)
                         PulseNote("\(window.coveredDays) of \(window.id) days covered")
                     }.pulseTile()
                 }
             }
             RollingSpending(history: report.signals.history, currency: cur)
-            PulseNote("Refunds reduce spending. Gaps mean some account days are missing or unresolved. Bank history can change after sync.")
             if let pair = report.signals.comparison {
-                PulseHeading("Is spending outpacing income?")
+                PulseHeading("Is spending outpacing income?", info: "Change from the previous 90 days.")
                 let income = pair.now.income - pair.before.income
                 let spending = pair.now.spending - pair.before.spending
                 HStack {
@@ -171,15 +169,15 @@ extension PulseContent {
                         let delta = name == "Income" ? income : name == "Spending" ? spending : income - spending
                         VStack(alignment: .leading) {
                             PulseNote(name)
-                            Text((delta > 0 ? "+" : "") + value(delta)).pulseMetric(PS.amount)
+                            PulseFigure((delta > 0 ? "+" : "") + value(delta), PS.amount)
                         }.pulseTile()
                     }
                 }
-                PulseNote("Change from the previous 90 days. " + (income < spending ? "Spending grew faster or fell more slowly than income." : "Savings held steady or increased."))
+                PulseNote((income < spending ? "Spending grew faster or fell more slowly than income." : "Savings held steady or increased."))
             }
             let months = Array(report.history.dropLast().suffix(12))
             if months.filter(\.hasCashActivity).count > 1 {
-                PulseHeading("Spending and savings")
+                PulseHeading("Spending and savings", info: "Bars show net expenses. Dots show income left after expenses. Only recorded activity in past months is included.")
                 Chart(months) { month in
                     if let spending = month.spending, let saved = month.netCashFlow {
                         BarMark(x: .value("Month", month.date, unit: .month), y: .value("Spent", amountValue(spending)))
@@ -187,8 +185,15 @@ extension PulseContent {
                         PointMark(x: .value("Month", month.date, unit: .month), y: .value("Saved", amountValue(saved)))
                             .foregroundStyle(saved < 0 ? PS.loss : PS.gain)
                     }
-                }.frame(height: 180)
-                PulseNote("Bars show net expenses. Dots show income left after expenses. Only recorded activity in past months is included.")
+                }.chartPlotStyle { $0.risesIn(columns: months.count) }
+                    .chartReadout(months.compactMap { month -> ChartStop<Date>? in
+                        guard let spending = month.spending, let saved = month.netCashFlow else { return nil }
+                        // Bars span their month, so the readout sits at the middle of it.
+                        return ChartStop(x: Calendar.current.date(byAdding: .day, value: 14, to: month.date) ?? month.date, title: month.date.formatted(.dateTime.month(.wide).year()), lines: [
+                            .init(name: "Spent", value: money(spending, cur, cents: true), color: PS.accent),
+                            .init(name: "Left", value: money(saved, cur, cents: true), color: saved < 0 ? PS.loss : PS.gain, y: amountValue(saved))])
+                    })
+                    .frame(height: 180)
             }
         }.reportSurface()
     }
@@ -216,14 +221,14 @@ private struct WorthBridge: View {
         let selected = steps.first(where: { $0.id == focus }) ?? steps[steps.count - 1]
         let levels = steps.dropLast().reduce(into: [Decimal.zero]) { $0.append(($0.last ?? 0) + $1.amount) } + [Decimal.zero]
         VStack(alignment: .leading, spacing: Space.x3) {
-            PulseHeading("What changed in net worth?")
+            PulseHeading("What changed in net worth?", info: "Each account uses its own two report dates. Unreconciled amounts are differences between reported changes and visible entries.")
             Chart(steps.indices, id: \.self) { i in
                 BarMark(x: .value("Step", steps[i].id), yStart: .value("From", amountValue(levels[i])),
                         yEnd: .value("To", amountValue(levels[i + 1])))
                     .foregroundStyle(i == 0 || i == steps.count - 1 ? PS.accent : steps[i].amount < 0 ? PS.peach : PS.sea)
                     .opacity(focus == nil || focus == steps[i].id ? 1 : 0.55)
                     .accessibilityValue(money(steps[i].amount, currency, cents: true))
-            }.chartXSelection(value: $focus).frame(height: 220)
+            }.chartXSelection(value: $focus).chartPlotStyle { $0.risesIn(columns: steps.count) }.motion(.state, value: focus).frame(height: 220)
             HStack {
                 Picker("Change", selection: Binding(get: { selected.id }, set: { focus = $0 })) {
                     ForEach(steps) { Text($0.id).tag($0.id) }
@@ -232,7 +237,6 @@ private struct WorthBridge: View {
                 Spacer()
                 Button(selected.entries.isEmpty ? "View balances" : "View transactions") { open(selected) }.buttonStyle(PulseAction())
             }
-            PulseNote("Each account uses its own two report dates. Unreconciled amounts are differences between reported changes and visible entries.")
         }.reportSurface()
     }
 }
@@ -255,7 +259,7 @@ private struct RollingSpending: View {
                 if let day {
                     RuleMark(x: .value("Day", day.id)).foregroundStyle(PS.secondary.opacity(0.4))
                 }
-            }.chartXSelection(value: $date).frame(height: 200)
+            }.chartXSelection(value: $date).chartPlotStyle { $0.wipesIn() }.frame(height: 200)
             if let day {
                 HStack(spacing: Space.x4) {
                     Text(day.id.formatted(date: .abbreviated, time: .omitted))

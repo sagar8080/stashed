@@ -254,6 +254,10 @@ final class AppState {
     private(set) var staleCategories: [CategoryRefresh.Change] = []
     /// What the person decided on the Review screen. Saved in the encrypted ledger; in memory for the sample.
     var reviewDecisions = ReviewDecisions()
+    /// The last decision made outside Review, offered back with Undo for a few seconds.
+    var recentDecision: ReviewUndo?
+    /// Counts decisions, so a second one restarts the timer.
+    var decisionCount = 0
     @ObservationIgnored var sampleReviewDecisions = ReviewDecisions()
     /// What Stashed learned from this ledger. Rebuilt when the ledger changes, never saved, dropped on lock.
     @ObservationIgnored var learned: LearnedCategorizer?
@@ -872,6 +876,7 @@ final class AppState {
         budgetRequest = nil
         suggestedTransfers = []
         reviewDecisions = ReviewDecisions()
+        recentDecision = nil
         intelligence = IntelligenceSettings()
         modelSuggestions = ModelSuggestionCache()
         cloudLog = CloudLog()

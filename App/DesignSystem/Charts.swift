@@ -39,6 +39,17 @@ struct PaceChart: View {
         [Point(id: 0, day: 0, amount: 0)] + values.enumerated().map { Point(id: $0.offset + 1, day: $0.offset + 1, amount: amountValue($0.element)) }
     }
 
+    /// Each day's running total in both months.
+    private func stops(_ current: [Point], _ previous: [Point]) -> [ChartStop<Int>] {
+        let name = pace.month.formatted(.dateTime.month(.wide))
+        let before = (Calendar.current.date(byAdding: .month, value: -1, to: pace.month) ?? pace.month).formatted(.dateTime.month(.wide))
+        return (1..<max(2, current.count, previous.count)).map { day in
+            ChartStop(x: day, title: "Through day \(day)", lines:
+                (current.indices.contains(day) ? [.init(name: name, value: money(pace.current[day - 1], currency, cents: true), color: tint, y: current[day].amount)] : [])
+                + (previous.indices.contains(day) ? [.init(name: before, value: money(pace.previous[day - 1], currency, cents: true), color: .dataNeutral, y: previous[day].amount)] : []))
+        }
+    }
+
     var body: some View {
         let current = points(pace.current), previous = points(pace.previous)
         let limit = draft ?? self.limit
@@ -99,6 +110,8 @@ struct PaceChart: View {
             }
             .chartLegend(.hidden)
             .chartPlotStyle { $0.wipesIn() }
+            .chartReadout(stops(current, previous))
+            .motion(.value, value: pace.month)
             .frame(height: height)
             .accessibilityHidden(true)
 
@@ -587,7 +600,8 @@ struct WaterfallChart: View {
             }
         }
         .chartLegend(.hidden)
-        .chartPlotStyle { $0.wipesIn() }
+        .chartPlotStyle { $0.risesIn(columns: steps.count) }
+        .motion(.value, value: steps.map(\.amount))
         .frame(height: height)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(steps.map { $0.name + " " + money($0.amount, currency) }.joined(separator: ", "))

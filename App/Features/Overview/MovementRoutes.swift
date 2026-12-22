@@ -81,7 +81,7 @@ struct StatementCoverageView: View {
     }
 
     @ViewBuilder private func syncedAccounts(_ linked: Set<String>) -> some View {
-        Text("Plaid provides the history each bank makes available. The first posted transaction may be later than the account opening date.")
+        PulseNote("History from Plaid", info: "Plaid provides the history each bank makes available. The first posted transaction may be later than the account opening date.")
         ForEach(linked.sorted { (names[$0] ?? "", $0) < (names[$1] ?? "", $1) }, id: \.self) { id in
             LabeledContent(names[id] ?? "Account", value: status(id))
         }
@@ -147,8 +147,7 @@ struct MovementRoutes: View {
                 figure("Checking & savings change", signedMoney(report.cashChange, currency))
                 if report.inTransit != 0 { figure("In transit at close", signedMoney(report.inTransit, currency)) }
             }
-            Text("Transfers run left to right by departure date. Select an account to filter routes, then a route to inspect its postings. Cash change includes all checking and savings activity.")
-                .font(.role(.body)).foregroundStyle(Color.textSecondary)
+            PulseNote("Select an account, then a route", info: "Transfers run left to right by departure date. Selecting an account filters its routes; selecting a route shows its postings. Cash change includes all checking and savings activity.")
             if report.routes.isEmpty {
                 Text("No transfers recorded in this period.")
             } else {

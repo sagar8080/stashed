@@ -224,7 +224,7 @@ struct TodayView: View {
         if let safe = chosen(report), let forecast = report.forecast {
             let pay = safe.payName
             let chart = VStack(alignment: .leading, spacing: Space.x3) {
-                SectionHeader("Balance forecast", detail: accountName(safe.accountID)) {
+                SectionHeader("Balance forecast", note: accountName(safe.accountID)) {
                     Picker("Days ahead", selection: $horizon) {
                         Text("30 days").tag(30)
                         Text("60").tag(60)
@@ -408,7 +408,7 @@ struct TodayView: View {
     private var cushionForm: some View {
         VStack(alignment: .leading, spacing: Space.x3) {
             Text("Cushion").font(.role(.bodyStrong))
-            Text("An amount to always leave in the account. Safe to spend stops short of it.")
+            Text("Safe to spend stops short of this amount.")
                 .font(.role(.body)).foregroundStyle(.textSecondary).fixedSize(horizontal: false, vertical: true)
             TextField("Amount (\(currency))", text: $cushionText).textFieldStyle(.roundedBorder).accessibilityIdentifier("today-cushion-amount")
                 .onSubmit(saveCushion)
@@ -434,7 +434,7 @@ struct TodayView: View {
     private var trialForm: some View {
         VStack(alignment: .leading, spacing: Space.x3) {
             Text("Try a purchase").font(.role(.bodyStrong))
-            Text("See where the balance would go if you spent this today. This preview won’t change your records.")
+            Text("A preview. Your records don’t change.")
                 .font(.role(.body)).foregroundStyle(.textSecondary).fixedSize(horizontal: false, vertical: true)
             TextField("Amount (\(currency))", text: $trialText).textFieldStyle(.roundedBorder).accessibilityIdentifier("today-try-amount")
                 .onSubmit(saveTrial)
@@ -501,23 +501,20 @@ struct TodayView: View {
                 VStack(spacing: 0) {
                     Rule()
                     ForEach(shown) { problem in
-                        problemRow(problem)
-                        Rule()
+                        VStack(spacing: 0) { problemRow(problem); Rule() }
+                            .transition(.asymmetric(insertion: .opacity, removal: .move(edge: .trailing).combined(with: .opacity)))
                     }
                     if report.problems.count > shown.count {
-                        countRow("More", AppState.count(report.problems.count - shown.count, "more finding"), "Charges and refunds Stashed noticed.")
+                        countRow("More", "ellipsis.circle", AppState.count(report.problems.count - shown.count, "more finding"))
                     }
                     if report.uncategorized > 0 {
-                        countRow("Categories", AppState.count(report.uncategorized, "merchant") + (report.uncategorized == 1 ? " needs" : " need") + " a category",
-                                 "Stashed wasn’t sure enough to file these on its own.")
+                        countRow("Categories", "tag.fill", AppState.count(report.uncategorized, "merchant") + (report.uncategorized == 1 ? " needs" : " need") + " a category")
                     }
                     if report.transfers > 0 {
-                        countRow("Transfers", AppState.count(report.transfers, "possible transfer") + " between your accounts",
-                                 "Two rows that look like one movement of money.")
+                        countRow("Transfers", "arrow.left.arrow.right", AppState.count(report.transfers, "possible transfer") + " between your accounts")
                     }
                     if report.recurring > 0 {
-                        countRow("Recurring", AppState.count(report.recurring, "repeating charge") + " to confirm",
-                                 "The forecast includes these until you mark them as nonrecurring.")
+                        countRow("Recurring", "calendar", AppState.count(report.recurring, "repeating charge") + " to confirm")
                     }
                 }
             }
@@ -530,17 +527,19 @@ struct TodayView: View {
         let kind = problem.label
         let row = problem.evidence.first
         let estimate = [.billLate, .renewalDue].contains(problem.kind)
-        return AttentionRow(kind.text, title: problem.title, detail: problem.detail,
+        return AttentionRow(kind.text, title: problem.subject, brief: problem.brief, info: problem.detail,
                             amount: row.map { (estimate ? "~" : "") + money(abs($0.amount), $0.currencyCode(in: state.snapshot) ?? currency, cents: true) },
-                            urgent: kind.urgent) {
-            if let row { Button("Show charges") { state.openLedger(transaction: row) } }
-            Button("Review") { state.destination = .review }
+                            urgent: kind.urgent, category: row?.category) {
+            if let row { Button("Show") { state.openLedger(transaction: row) }.accessibilityLabel("Show charges") }
+            AlertChoices(mute: problem.mute.name) { state.announce(state.setAside(problem)) }
+                snooze: { state.announce(state.snooze(problem, days: $0)) }
+                silence: { state.announce(state.mute(problem)) }
         }
     }
 
-    private func countRow(_ label: String, _ title: String, _ detail: String) -> some View {
+    private func countRow(_ label: String, _ symbol: String, _ title: String) -> some View {
         VStack(spacing: 0) {
-            AttentionRow(label, title: title, detail: detail) { Button("Review") { state.destination = .review } }
+            AttentionRow(label, title: title, symbol: symbol) { Button("Review") { state.destination = .review } }
             Rule()
         }
     }

@@ -50,8 +50,7 @@ extension PulseContent {
         let high = sets.flatMap { $0 }.max() ?? 0
         let columns = report.now.days > 16 ? 11 : 8
         return VStack(alignment: .leading,spacing: Space.x3) {
-            PulseHeading("Daily spending") { show(.charts,2) }
-            PulseNote("Purchases excluding housing")
+            PulseHeading("Daily spending", info: "Purchases excluding housing. A dot marks an unusually high day.") { show(.charts,2) }
             ForEach(0..<2,id:\.self) { k in
                 let p = k == 0 ? report.prior : report.now
                 HStack(spacing: Space.x2) {
@@ -108,8 +107,8 @@ extension PulseContent {
         let period = shownPeriod, list = purchases(period,rent:session.rent)
         let selected = list.filter { dayOf($0) == session.day }
         return VStack(alignment:.leading,spacing:Space.x4) {
-            PulseHeading("Individual purchases") { rows(list,period.label+" purchases") }
-            PulseNote("\(period.label) 1–\(period.days). One dot per purchase" + (session.rent ? "." : ", excluding housing."))
+            PulseHeading("Individual purchases", info: "One dot for each purchase" + (session.rent ? "." : ", excluding housing.")) { rows(list,period.label+" purchases") }
+            PulseNote("\(period.label) 1–\(period.days)")
             Chart {
                 RuleMark(x:.value("Day",session.day)).foregroundStyle(PS.tint).lineStyle(StrokeStyle(lineWidth: 15))
                 ForEach(list.indices,id:\.self) { i in
@@ -120,12 +119,12 @@ extension PulseContent {
                 }
             }.chartXScale(domain: 0.5...(Double(period.days)+0.5))
             .chartXSelection(value:Binding<Int?>(get:{ session.day },set:{ if let d = $0 { session.day = min(period.days,max(1,d)) } }))
-            .frame(height: 228)
+            .chartPlotStyle { $0.risesIn(columns: 12) }.motion(.value, value: session.month).frame(height: 228)
             Spacer(minLength: 0)
             HStack {
                 VStack(alignment:.leading) {
                     PulseNote("\(period.label) \(session.day)")
-                    Text(period.observed ? value(selected.reduce(0) { $0-$1.amount }) : "—").pulseMetric(PS.amount)
+                    PulseFigure(period.observed ? value(selected.reduce(0) { $0-$1.amount }) : "—", PS.amount)
                 }
                 Spacer()
                 if !period.observed { PulseNote("No activity available") }
@@ -143,22 +142,29 @@ extension PulseContent {
     var dailyCost: Decimal { Decimal(Int(session.extra.rounded())) }
     var forecastChart: some View {
         VStack(alignment:.leading,spacing: Space.x3) {
-            PulseHeading("Checking balance ahead") { show(.today) }
+            PulseHeading("Checking balance ahead", info: "Estimated range including everyday spending and scheduled items.") { show(.today) }
             if let forecast = report.forecast, !forecast.days.isEmpty {
                 let points = forecast.days
                 let name = report.accounts.first { $0.id == forecast.accountID }?.name ?? "Cash"
-                PulseNote(name + ". Estimated range including everyday spending and scheduled items.")
+                PulseNote(name + ", estimated")
                 Chart(points.indices,id:\.self) { i in
                     let day = points[i], test = dailyCost*Decimal(i)
                     AreaMark(x:.value("Date",day.date),yStart:.value("Lower",amountValue(day.balance.lowerBound-test)),yEnd:.value("Upper",amountValue(day.balance.upperBound-test)))
                         .interpolationMethod(.stepEnd).foregroundStyle(PS.sea.opacity(0.21))
                     LineMark(x:.value("Date",day.date),y:.value("Lower",amountValue(day.balance.lowerBound-test)))
                         .interpolationMethod(.stepEnd).foregroundStyle(PS.sea).lineStyle(StrokeStyle(lineWidth:3))
-                }.chartYScale(domain:.automatic(includesZero:false)).frame(height:197)
+                }.chartYScale(domain:.automatic(includesZero:false)).chartPlotStyle { $0.wipesIn() }
+                    .chartReadout(points.indices.map { i in
+                        let test = dailyCost*Decimal(i)
+                        return ChartStop(x: points[i].date, title: points[i].date.formatted(.dateTime.month(.abbreviated).day()) + ", estimated", lines: [
+                            .init(name: "High", value: "~" + value(points[i].balance.upperBound-test), color: PS.sea.opacity(0.5)),
+                            .init(name: "Low", value: "~" + value(points[i].balance.lowerBound-test), color: PS.sea, y: amountValue(points[i].balance.lowerBound-test))])
+                    })
+                    .frame(height:197)
                 if let low = points.indices.min(by:{ points[$0].balance.lowerBound-dailyCost*Decimal($0) < points[$1].balance.lowerBound-dailyCost*Decimal($1) }) {
                     PulseLegend("Low on "+points[low].date.formatted(.dateTime.month().day()),PS.peach,value(points[low].balance.lowerBound-dailyCost*Decimal(low)))
                 }
-            } else { PulseNote("A cash account with balance history is required for a forecast.") }
+            } else { PulseNote("Needs a cash account with balance history") }
         }.pulseCard()
     }
     var dailyTrial: some View {
@@ -166,14 +172,13 @@ extension PulseContent {
         let days = max(0,(report.forecast?.days.count ?? 1)-1)
         let limit = max(100,ui.extra,amountValue(abs(report.now.flow.netIncome))/15)
         return VStack(alignment:.leading,spacing:Space.x4) {
-            PulseHeading("Test a daily change") { show(.today) }
-            PulseNote("Extra spending each day from tomorrow, on top of the forecast.")
-            Text(value(dailyCost)).pulseMetric()
+            PulseHeading("Test a daily change", info: "Extra spending each day from tomorrow, on top of the forecast.") { show(.today) }
+            PulseFigure(value(dailyCost))
             Slider(value:$ui.extra,in:0...limit,step:1).accessibilityLabel("Extra daily spending").disabled(days==0)
             Spacer()
             VStack(alignment:.leading,spacing:Space.x2) {
                 PulseNote("Added cost over \(days) days")
-                Text(value(Decimal(days)*dailyCost)).pulseMetric(PS.amount)
+                PulseFigure(value(Decimal(days)*dailyCost), PS.amount)
             }.pulseTile(PS.panel)
         }.pulseCard(PS.tint)
     }

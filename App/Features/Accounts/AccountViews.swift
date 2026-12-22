@@ -136,8 +136,7 @@ struct AccountsView: View {
                 let excluded = state.rawSnapshot.accounts.filter { (state.overlay.evidence.ownership[$0.id] ?? .owned) != .owned }
                 if !excluded.isEmpty {
                     Rule()
-                    Text("Outside my finances").font(.role(.heading))
-                    Caption("These accounts are saved and excluded from totals. Include an account to restore its balances and activity.")
+                    SectionHeader("Outside my finances", info: "These accounts are saved and excluded from totals. Include an account to restore its balances and activity.")
                     ForEach(excluded) { account in
                         HStack {
                             Text(state.overlay.accountNames[account.id] ?? account.name)

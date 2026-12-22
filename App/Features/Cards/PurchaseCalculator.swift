@@ -13,7 +13,7 @@ struct PurchaseCalculator: View {
         let ranked = PurchaseOptimizer.rankedCards(amount: amount, category: state.purchaseCategory, merchant: state.purchaseMerchant, cards: plan.cards,
                                                    fractionDigits: currencyDigits(state.currency), date: plan.through, usage: plan.usage)
         VStack(alignment: .leading, spacing: Space.x4) {
-            SectionHeader("Check a purchase", detail: "Compares your cards on one amount, counting the limits already used.") {
+            SectionHeader("Check a purchase", info: "Compares your cards on one amount, counting the limits already used.") {
                 Button("Safari settings") { openSafari() }.accessibilityIdentifier("shop-safari")
                     .help("Turn on the Stashed extension to send a checkout total here")
             }

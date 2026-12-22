@@ -13,23 +13,60 @@ struct Caption: View {
     }
 }
 
-/// Names a section inside a screen. Optional supporting line and trailing controls.
+/// A small "i" that holds an explanation. It opens when the pointer rests on it, stays open after a
+/// click, and VoiceOver reads the text without opening it. Facts, warnings and errors stay on the page.
+struct InfoSign: View {
+    let text: String
+    let about: String
+    @State private var open = false
+    @State private var pinned = false
+    @State private var over = false
+
+    init(_ text: String, about: String) { self.text = text; self.about = about }
+
+    var body: some View {
+        Button { pinned.toggle(); open = pinned } label: {
+            Image(systemName: open ? "info.circle.fill" : "info.circle").font(.system(size: 13, weight: .regular))
+                .foregroundStyle(open ? Color.accent : Color.textSecondary)
+                .frame(width: 22, height: 22).contentShape(Circle())
+        }
+        .buttonStyle(.pressable)
+        .onHover { over = $0; if !$0 && !pinned { open = false } }
+        .task(id: over) {
+            guard over, !open else { return }
+            do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+            open = true
+        }
+        .popover(isPresented: Binding(get: { open }, set: { open = $0; if !$0 { pinned = false } }), arrowEdge: .bottom) {
+            Text(text).font(.role(.body)).foregroundStyle(Color.text).lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true).frame(width: 270, alignment: .leading)
+                .padding(Space.x4).background(PS.panel.padding(-Space.x10))
+        }
+        .accessibilityLabel("About " + about).accessibilityHint(text)
+    }
+}
+
+/// Names a section inside a screen, with trailing controls. `note` is a short fact shown under the
+/// title; `info` explains the section and waits behind an `InfoSign`.
 struct SectionHeader<Trailing: View>: View {
     let title: String
-    var detail: String?
+    var note: String?
+    var info: String?
     @ViewBuilder var trailing: () -> Trailing
 
-    init(_ title: String, detail: String? = nil, @ViewBuilder trailing: @escaping () -> Trailing = { EmptyView() }) {
-        self.title = title; self.detail = detail; self.trailing = trailing
+    init(_ title: String, note: String? = nil, info: String? = nil, @ViewBuilder trailing: @escaping () -> Trailing = { EmptyView() }) {
+        self.title = title; self.note = note; self.info = info; self.trailing = trailing
     }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.x4) {
             VStack(alignment: .leading, spacing: Space.x1) {
-                Text(title).font(PS.heading).foregroundStyle(PS.ink)
-                    .accessibilityAddTraits(.isHeader)
-                if let detail {
-                    Text(detail).font(.role(.body)).foregroundStyle(.textSecondary)
+                HStack(spacing: Space.x1) {
+                    Text(title).font(PS.heading).foregroundStyle(PS.ink).accessibilityAddTraits(.isHeader)
+                    if let info { InfoSign(info, about: title) }
+                }
+                if let note {
+                    Text(note).font(.role(.body)).foregroundStyle(.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -54,7 +91,7 @@ struct Figure: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.x1) {
             Caption(label)
-            MoneyFigure(value, lead ? .figureLead : .figure).foregroundStyle(tint).figureMotion(value)
+            MoneyFigure(value, lead ? .figureLead : .figure).foregroundStyle(tint)
             if let change { ChangeLabel(change) }
             if let detail {
                 Text(detail).font(.role(.caption)).foregroundStyle(.textSecondary).lineLimit(1)
@@ -160,7 +197,7 @@ struct StatCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.x1) {
             Caption(label)
-            MoneyFigure(value, lead ? .figureLead : .title).foregroundStyle(tint).figureMotion(value)
+            MoneyFigure(value, lead ? .figureLead : .title).foregroundStyle(tint)
             // One line, kept even when empty, so figures and trends line up across a row of cards.
             Group {
                 if let change { ChangeLabel(change, oneLine: true) }

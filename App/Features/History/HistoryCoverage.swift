@@ -133,7 +133,7 @@ struct HistoryCoverage: View {
                     Caption(detail(record, account: account))
                 }.accessibilityElement(children: .combine).accessibilityIdentifier("history-coverage-account")
             }
-            Caption("An account with entries can still have missing days unless its statement covers the whole month.")
+            PulseNote("Entries alone don’t prove a full month", info: "An account with entries can still have missing days unless its statement covers the whole month.")
         }.padding(.top, Space.x1).accessibilityElement(children: .contain).accessibilityIdentifier("history-coverage")
     }
 

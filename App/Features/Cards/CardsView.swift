@@ -73,7 +73,7 @@ struct CardsView: View {
 
     private var setup: some View {
         VStack(alignment: .leading, spacing: Space.x4) {
-            SectionHeader("Which card is this?", detail: "Terms come with the app. Nothing is looked up online, so no one learns which cards you hold.")
+            SectionHeader("Which card is this?", info: "Terms come with the app. Nothing is looked up online, so no one learns which cards you hold.")
             VStack(spacing: 0) {
                 Rule()
                 ForEach(unlinked) { account in
@@ -108,17 +108,17 @@ struct CardsView: View {
                 switch reminder {
                 case .limit(let limit):
                     AttentionRow("Limit", title: limit.left > 0 ? "\(name(limit.card)) has \(amount(limit.left)) of its bonus limit left" : "\(name(limit.card)) has used its bonus limit",
-                                 detail: limit.left > 0 ? "Purchases beyond it earn the lower rate until \(day(limit.lastDay))."
+                                 info: limit.left > 0 ? "Purchases beyond it earn the lower rate until \(day(limit.lastDay))."
                                     : "Purchases earn the lower rate until \(day(limit.lastDay)). The list below already allows for that.") { EmptyView() }
                 case .activate(let card, let rule):
                     AttentionRow("Activate", title: "Turn on \(rateText(rule.rate)) for \(ruleNames(rule)) with \(name(card))",
-                                 detail: "Activate it with the card’s issuer first, then mark it here. Until then Stashed counts the base rate."
+                                 info: "Activate it with the card’s issuer first, then mark it here. Until then Stashed counts the base rate."
                                     + (rule.through.map { " It ends \(day($0))." } ?? ""), urgent: true) {
                         Button("I’ve activated it") { activate(rule, card: card) }.accessibilityIdentifier("card-activated")
                     }
                 case .fee(let card, let fee, let due):
                     AttentionRow("Fee due", title: "\(name(card)) charges its \(amount(fee)) fee around \(day(due))",
-                                 detail: "See below whether its cashback covers the fee.") { EmptyView() }
+                                 info: "See below whether its cashback covers the fee.") { EmptyView() }
                 }
                 Rule()
             }
@@ -138,7 +138,7 @@ struct CardsView: View {
 
     private func picks(_ plan: CardPlan) -> some View {
         VStack(alignment: .leading, spacing: Space.x4) {
-            SectionHeader("Use this card for", detail: "Best cashback on your next purchase today") {
+            SectionHeader("Use this card for", info: "Best cashback on your next purchase today") {
                 Button("Add card") { editor = CardDraft(account: nil) }.accessibilityIdentifier("card-new")
             }
             VStack(spacing: 0) {
@@ -178,7 +178,7 @@ struct CardsView: View {
 
     @ViewBuilder private func results(_ plan: CardPlan) -> some View {
         VStack(alignment: .leading, spacing: Space.x4) {
-            SectionHeader("The last 12 months", detail: "Estimated from posted purchases and the terms you saved, less refunds.")
+            SectionHeader("The last 12 months", info: "Estimated from posted purchases and the terms you saved, less refunds.")
             if plan.categories.isEmpty {
                 Text("No purchases on a linked card yet. Link a card to its account to see what it earns.").foregroundStyle(Color.textSecondary)
             } else {
@@ -222,7 +222,7 @@ struct CardsView: View {
 
     private func reviews(_ plan: CardPlan, saved: [CardPreference]) -> some View {
         VStack(alignment: .leading, spacing: Space.x4) {
-            SectionHeader("Your cards", detail: "A fee is worth paying when the card earns more than your next-best card would have on the same purchases.")
+            SectionHeader("Your cards", info: "A fee is worth paying when the card earns more than your next-best card would have on the same purchases. Only cashback is counted. Travel credits, insurance, points and sign-up offers are not.")
             VStack(spacing: 0) {
                 Rule()
                 ForEach(plan.reviews) { review in
@@ -233,7 +233,7 @@ struct CardsView: View {
             if !plan.unmatchedPayouts.isEmpty {
                 Caption("\(amount(plan.unmatchedPayouts.reduce(0) { $0 + $1.amount })) in rewards deposits could belong to more than one card, so it isn’t compared with an estimate.")
             }
-            Caption("Only cashback is counted. Travel credits, insurance, points and sign-up offers are not.")
+            Caption("Cashback only")
         }
     }
 

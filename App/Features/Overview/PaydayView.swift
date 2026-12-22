@@ -51,7 +51,7 @@ struct PaydayView: View {
     private func panel(_ forecasts: [PaydayForecast]) -> some View {
         VStack(alignment: .leading, spacing: Space.x3) {
             SectionHeader("Until payday",
-                          detail: "An estimate from your balance, pay schedule, bills and a normal week’s spending. It updates as transactions arrive.")
+                          info: "An estimate from your balance, pay schedule, bills and a normal week’s spending. It updates as transactions arrive.")
             VStack(spacing: 0) {
                 ForEach(forecasts) { forecast in
                     row(forecast)

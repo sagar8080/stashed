@@ -324,20 +324,23 @@ private struct RibbonDiagram: View {
             GeometryReader { proxy in
                 let g = RibbonGeometry(model: model, size: proxy.size, compact: compact)
                 ZStack(alignment: .topLeading) {
-                    ForEach(g.ribbons) { ribbon in
-                        let ink = ribbon.ink
-                        let emphasis = hovered == ribbon.key || focused == ribbon.key ? 0.12 : 0
-                        // Flat, translucent fills so crossing ribbons stay readable. The selected flow
-                        // keeps its own colour and comes forward; the rest step back.
-                        let strength = ribbon.key == selection ? ribbon.strengths.upperBound
-                            : (ribbon.strengths.lowerBound + ribbon.strengths.upperBound) / 2 * 0.8
-                        ribbon.path.fill(ink.opacity(min(1, strength + emphasis)))
-                            .contentShape(ribbon.path)
-                            .onTapGesture { selection = ribbon.key }
-                            .onHover { inside in hovered = inside ? ribbon.key : nil }
-                            .accessibilityHidden(true)
-                    }
-                    if let pool = g.pool { Path(pool).fill(Color.textSecondary.opacity(0.55)).allowsHitTesting(false) }
+                    // The money runs across from its sources to where it went.
+                    ZStack(alignment: .topLeading) {
+                        ForEach(g.ribbons) { ribbon in
+                            let ink = ribbon.ink
+                            let emphasis = hovered == ribbon.key || focused == ribbon.key ? 0.12 : 0
+                            // Flat, translucent fills so crossing ribbons stay readable. The selected flow
+                            // keeps its own colour and comes forward; the rest step back.
+                            let strength = ribbon.key == selection ? ribbon.strengths.upperBound
+                                : (ribbon.strengths.lowerBound + ribbon.strengths.upperBound) / 2 * 0.8
+                            ribbon.path.fill(ink.opacity(min(1, strength + emphasis)))
+                                .contentShape(ribbon.path)
+                                .onTapGesture { selection = ribbon.key }
+                                .onHover { inside in hovered = inside ? ribbon.key : nil }
+                                .accessibilityHidden(true)
+                        }
+                        if let pool = g.pool { Path(pool).fill(Color.textSecondary.opacity(0.55)).allowsHitTesting(false) }
+                    }.wipesIn().motion(.state, value: selection).motion(.state, value: hovered)
                     ForEach(g.sources + g.allocations + g.categories) { node in
                         Rectangle().fill(node.metric.ink).frame(width: RibbonGeometry.rail, height: max(0.75, node.height))
                             .position(x: node.x + RibbonGeometry.rail / 2, y: node.center).allowsHitTesting(false)

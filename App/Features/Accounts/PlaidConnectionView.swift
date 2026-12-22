@@ -136,9 +136,9 @@ struct PlaidConnectionView: View {
         } else {
             Label("Read-only bank access", systemImage: "lock.shield")
                 .font(.role(.bodyStrong))
-            Text("Choose which accounts to share in Plaid. Stashed reads balances and posted transactions. It cannot make payments, transfer funds or change your bank accounts.")
+            Text("You choose the accounts. Stashed can read them, and cannot pay, transfer or change anything.")
                 .foregroundStyle(Color.textSecondary)
-            Text("After you confirm sign-in, Stashed checks for unfinished history and categories while unlocked. Periodic refresh stays off unless enabled in Settings.")
+            Text("Periodic refresh stays off unless you turn it on in Settings.")
                 .font(.role(.caption)).foregroundStyle(Color.textSecondary)
             setup
         }
@@ -273,7 +273,7 @@ struct PlaidConnectionView: View {
             credentials
             if environment == .production {
                 optionalDetails
-                Text("The bank helper encrypts your keys on this Mac. Your first sync runs after approval. Periodic refresh is off by default.")
+                Text("Your keys are encrypted on this Mac.")
                     .font(.role(.caption)).foregroundStyle(Color.textSecondary)
             } else {
                 Text("Use your Sandbox secret and a test institution. Never enter a Production secret here.")

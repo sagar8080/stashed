@@ -197,7 +197,7 @@ struct AnswerVisual: View {
                 SectorMark(angle: .value("Amount", point.value), innerRadius: .ratio(0.69), angularInset: 1)
                     .foregroundStyle(tint(point))
                     .accessibilityLabel(privacy.display(point.label)).accessibilityValue(display(point.value))
-            }.frame(height: 176)
+            }.sweepsIn().frame(height: 176)
             ForEach(points) { point in
                 Button { selected = point.id } label: {
                     HStack {
@@ -233,6 +233,7 @@ struct AnswerVisual: View {
                 }
             }
             .chartXSelection(value: $selectedMonth)
+            .chartPlotStyle { $0.risesIn(columns: context.months.count) }
             .frame(height: 210)
             HStack {
                 if points.contains(where: { $0.average != nil }) { Caption("Line shows the trailing 3-month average") }

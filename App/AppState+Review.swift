@@ -13,6 +13,10 @@ struct ReviewDecisions: Codable, Equatable, Sendable {
     /// Set-aside charges leave Recurring, reminders and the payday forecast.
     var bills: Set<String> = []
     var notBills: Set<String> = []
+    /// Alerts put off, by `PossibleProblem.id`, and the day each comes back.
+    var snoozed: [String: Date] = [:]
+    /// Kinds of alert turned off, by `PossibleProblem.mute` key, with the name to show for each.
+    var muted: [String: String] = [:]
 
     static let setting = "review.decisions.v1"
 
@@ -25,6 +29,8 @@ struct ReviewDecisions: Codable, Equatable, Sendable {
         notProblems = try container.decodeIfPresent(Set<String>.self, forKey: .notProblems) ?? []
         bills = try container.decodeIfPresent(Set<String>.self, forKey: .bills) ?? []
         notBills = try container.decodeIfPresent(Set<String>.self, forKey: .notBills) ?? []
+        snoozed = try container.decodeIfPresent([String: Date].self, forKey: .snoozed) ?? [:]
+        muted = try container.decodeIfPresent([String: String].self, forKey: .muted) ?? [:]
     }
 
     static func load(from store: LedgerStore) throws -> ReviewDecisions {
@@ -99,6 +105,8 @@ struct ReviewUndo: Sendable {
         case transfer(TransferPair)
         case dismissed(String)
         case notProblem(String)
+        case snoozed(String, until: Date?)
+        case muted(String)
         case confirmedRecurring(Set<String>)
         case notRecurring(String)
     }
@@ -424,6 +432,8 @@ extension AppState {
             case .transfer(let pair): forgetTransfer(pair)
             case .dismissed(let id): updateDecisions { $0.dismissed.remove(id) }
             case .notProblem(let id): updateDecisions { $0.notProblems.remove(id) }
+            case .snoozed(let id, let until): updateDecisions { $0.snoozed[id] = until }
+            case .muted(let key): updateDecisions { $0.muted[key] = nil }
             case .confirmedRecurring(let ids): updateDecisions { $0.bills.subtract(ids) }
             case .notRecurring(let id):
                 updateDecisions { $0.notBills.remove(id) }

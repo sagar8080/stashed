@@ -11,7 +11,7 @@ struct ImportHistoryView: View {
         let records = state.imports.filter { $0.source.kind != .manual }.sorted { $0.importedAt > $1.importedAt }
         if !records.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
-                SectionHeader("Imports", detail: "Removing an import takes out the transactions only it brought in.")
+                SectionHeader("Imports", info: "Removing an import takes out the transactions only it brought in.")
                 ForEach(showAll ? records : Array(records.prefix(8))) { record in
                     HStack(alignment: .firstTextBaseline, spacing: Space.x3) {
                         VStack(alignment: .leading, spacing: Space.half) {

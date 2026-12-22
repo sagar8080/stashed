@@ -25,7 +25,7 @@ struct BalanceMovementView: View {
             : AnyLayout(HStackLayout(alignment: .top, spacing: Space.x5))
         layout {
             VStack(alignment: .leading, spacing: Space.x2) {
-                SectionHeader("Balance movement", detail: periodCaption)
+                SectionHeader("Balance movement", note: periodCaption)
                 MonthlyBalancePlot(months: months, selectedDate: month?.date, currency: currency, choose: onSelectMonth)
                 BalanceLegend()
             }.frame(maxWidth: .infinity, alignment: .leading)
@@ -143,7 +143,7 @@ private struct MonthlyBalancePlot: View {
             ZStack(alignment: .topLeading) {
                 Canvas { ctx, _ in
                     drawChart(in: ctx, plot: plot, slot: slot, scale: scale)
-                }.accessibilityHidden(true)
+                }.risesIn(columns: months.count).accessibilityHidden(true)
                 if !hasReports {
                     Text("No balance reports in this period")
                         .font(.role(.body)).foregroundStyle(Color.textSecondary)
@@ -442,6 +442,7 @@ private struct DailyStepChart: View {
             .chartXAxis(.hidden).chartYAxis(.hidden)
             .chartXScale(domain: 0...max(1, days.count - 1), range: .plotDimension(startPadding: 3, endPadding: 3))
             .chartYScale(domain: (low - pad)...(high + pad))
+            .chartPlotStyle { $0.wipesIn() }
             .frame(height: 42)
             .accessibilityHidden(true)
             dayLabels

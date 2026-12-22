@@ -117,6 +117,21 @@ private struct MonthTrend: View {
             }
         }
         .chartLegend(.hidden)
+        .chartPlotStyle { plot in
+            if balance { plot.wipesIn() } else { plot.risesIn(columns: values.count) }
+        }
+        .chartReadout(indices.compactMap { index -> ChartStop<Double>? in
+            let point = values[index], title = point.date.formatted(.dateTime.month(.wide).year())
+            if balance {
+                return point.displayBalance.map { ChartStop(x: Double(index), title: title, lines: [
+                    .init(name: point.isEstimated ? "Estimated" : "Net worth", value: money($0, currency, cents: true), color: .accent, y: amountValue($0))]) }
+            }
+            return point.spending.map { spending in
+                ChartStop(x: Double(index), title: title, lines: (point.income.map { [.init(name: "Income", value: money($0, currency, cents: true), color: .gain)] } ?? [])
+                    + [.init(name: "Spending", value: money(spending, currency, cents: true), color: .accent)])
+            }
+        })
+        .motion(.value, value: amounts)
         .chartXScale(domain: -0.5...(Double(values.count) - 0.5))
         .chartYScale(domain: axis.domain)
         .chartXAxis {
@@ -199,7 +214,7 @@ private struct SpendingMix: View {
                                angularInset: parts.count > 1 ? 1.5 : 0)
                         .cornerRadius(4).foregroundStyle(part.tint)
                 }
-                .chartLegend(.hidden)
+                .chartLegend(.hidden).sweepsIn().motion(.disclosure, value: pie)
                 .chartOverlay { proxy in
                     GeometryReader { geometry in
                         Color.clear.contentShape(Rectangle()).onTapGesture { location in

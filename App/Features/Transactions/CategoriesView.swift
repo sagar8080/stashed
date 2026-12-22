@@ -37,13 +37,12 @@ struct CategoriesView: View {
                         }
                         Button("Add", action: add).disabled(!canAdd).accessibilityIdentifier("category-add")
                     }
-                    Text("A budget named for a group, such as Food, covers every category in it.")
-                        .font(.role(.caption)).foregroundStyle(Color.textSecondary)
+                    InfoSign("A budget named for a group, such as Food, covers every category in it.", about: "groups")
                 }
             }
             ForEach(groups) { group in
                 VStack(alignment: .leading, spacing: 0) {
-                    SectionHeader(group.name, detail: group.categories.count == 1 ? "1 category" : "\(group.categories.count) categories")
+                    SectionHeader(group.name, note: group.categories.count == 1 ? "1 category" : "\(group.categories.count) categories")
                     ForEach(group.categories, id: \.self) { category in
                         row(category, uses: counts[SpendingCategory.key(category)] ?? 0, names: names)
                         Rule()
@@ -53,7 +52,7 @@ struct CategoriesView: View {
             let hidden = state.overlay.hiddenCategories.values.sorted()
             if !hidden.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
-                    SectionHeader("Hidden", detail: "Left out of pickers. Transactions that use one keep it.")
+                    SectionHeader("Hidden", info: "Left out of pickers. Transactions that use one keep it.")
                     ForEach(hidden, id: \.self) { category in
                         HStack(spacing: Space.x3) {
                             CategoryLabel(category: category)

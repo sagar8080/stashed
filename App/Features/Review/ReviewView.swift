@@ -43,6 +43,7 @@ struct ReviewView: View {
             if !transfers.isEmpty { transferSection(transfers) }
             if !recurring.isEmpty { recurringSection(recurring) }
             refundSection
+            mutedSection
             rulesSection
         }
         .foregroundStyle(.text)
@@ -56,7 +57,8 @@ struct ReviewView: View {
         let selected = groups.first { $0.id == selectedID } ?? groups[0]
         return VStack(alignment: .leading, spacing: Space.x4) {
             SectionHeader("Uncategorized",
-                          detail: "\(AppState.count(count, "transaction")) from \(AppState.count(groups.count, "merchant")). Suggestions come from how you’ve categorized before, on this Mac.") {
+                          note: "\(AppState.count(count, "transaction")) from \(AppState.count(groups.count, "merchant"))",
+                          info: "Suggestions come from how you’ve categorized before, on this Mac.") {
                 if !confident.isEmpty {
                     Button("Accept \(confident.count) likely") { perform(state.acceptConfident(confident)) }
                         .help("Put each merchant in its likely category. You can undo this.")
@@ -214,13 +216,15 @@ struct ReviewView: View {
     private func problemSection(_ problems: [PossibleProblem]) -> some View {
         VStack(alignment: .leading, spacing: Space.x4) {
             SectionHeader("Possible problems",
-                          detail: "Found by rules on this Mac in the last 60 days. Each may be fine; the transactions show why it’s here.")
+                          info: "Found by rules on this Mac in the last 60 days. Each may be fine; the transactions show why it’s here.")
             LazyVStack(spacing: 0) {
                 ForEach(problems) { problem in
                     VStack(alignment: .leading, spacing: Space.x2) {
-                        AttentionRow(problem.label.text, title: problem.title, detail: problem.detail, urgent: problem.label.urgent) {
-                            Button("Not a problem") { perform(state.setAside(problem)) }
-                                .accessibilityIdentifier("review-not-problem")
+                        AttentionRow(problem.label.text, title: problem.subject, brief: problem.brief, info: problem.detail,
+                                     urgent: problem.label.urgent, category: problem.evidence.first?.category) {
+                            AlertChoices(mute: problem.mute.name) { perform(state.setAside(problem)) }
+                                snooze: { perform(state.snooze(problem, days: $0)) }
+                                silence: { perform(state.mute(problem)) }
                         }
                         VStack(spacing: 0) {
                             ForEach(problem.evidence.prefix(5).map { (AppState.rowKey($0), $0) }, id: \.0) { _, row in
@@ -246,7 +250,7 @@ struct ReviewView: View {
         let statuses = state.refundStatuses
         if !statuses.isEmpty {
             VStack(alignment: .leading, spacing: Space.x4) {
-                SectionHeader("Refunds you’re tracking", detail: "Stashed looks for a credit from the same merchant on the same account.")
+                SectionHeader("Refunds you’re tracking", info: "Stashed looks for a credit from the same merchant on the same account.")
                 ForEach(statuses) { status in
                     HStack(spacing: Space.x4) {
                         VStack(alignment: .leading, spacing: Space.x1) {
@@ -263,12 +267,31 @@ struct ReviewView: View {
         }
     }
 
+    // MARK: Alerts turned off
+
+    @ViewBuilder private var mutedSection: some View {
+        let muted = state.reviewDecisions.muted.sorted { $0.value < $1.value }
+        if !muted.isEmpty {
+            VStack(alignment: .leading, spacing: Space.x3) {
+                SectionHeader("Alerts you turned off")
+                ForEach(muted, id: \.key) { key, name in
+                    HStack {
+                        Text(name.prefix(1).uppercased() + name.dropFirst())
+                        Spacer(minLength: Space.x2)
+                        Button("Turn back on") { state.unmute(key) }.controlSize(.small)
+                    }
+                    Rule()
+                }
+            }.accessibilityElement(children: .contain).accessibilityIdentifier("review-muted")
+        }
+    }
+
     // MARK: Recurring charges
 
     private func recurringSection(_ payments: [RecurringPayment]) -> some View {
         VStack(alignment: .leading, spacing: Space.x4) {
             SectionHeader("New recurring charges",
-                          detail: "Schedules Stashed found in your history. They count in Recurring, reminders and the payday forecast unless you set them aside.") {
+                          info: "Schedules Stashed found in your history. They count in Recurring, reminders and the payday forecast unless you set them aside.") {
                 if payments.count > 1 {
                     Button("Confirm all \(payments.count)") { perform(state.confirm(payments)) }
                         .accessibilityIdentifier("review-confirm-recurring")
@@ -277,8 +300,8 @@ struct ReviewView: View {
             LazyVStack(spacing: 0) {
                 ForEach(payments) { payment in
                     AttentionRow("Recurring", title: payment.merchantName,
-                                 detail: "\(payment.frequency.rawValue.capitalized), next on \(day(payment.nextDate)), \(accountName(payment.accountID))",
-                                 amount: money(payment.amount, payment.currency, cents: true)) {
+                                 brief: "\(payment.frequency.rawValue.capitalized), next on \(day(payment.nextDate)), \(accountName(payment.accountID))",
+                                 amount: money(payment.amount, payment.currency, cents: true), category: payment.category) {
                         Button("Confirm") { perform(state.confirm([payment])) }
                         Button("Not recurring") { perform(state.setAside(payment)) }
                             .accessibilityIdentifier("review-not-recurring")
@@ -301,7 +324,7 @@ struct ReviewView: View {
     private func transferSection(_ transfers: [PairRows]) -> some View {
         VStack(alignment: .leading, spacing: Space.x4) {
             SectionHeader("Possible transfers",
-                          detail: "Money that left one of your accounts and arrived in another. A linked transfer counts as neither spending nor income.")
+                          info: "Money that left one of your accounts and arrived in another. A linked transfer counts as neither spending nor income.")
             LazyVStack(spacing: 0) {
                 ForEach(transfers) { item in
                     HStack(alignment: .center, spacing: Space.x4) {
@@ -328,7 +351,7 @@ struct ReviewView: View {
     private var rulesSection: some View {
         let rules = state.overlay.rules, revision = state.ledgerRevision
         return VStack(alignment: .leading, spacing: Space.x4) {
-            SectionHeader("Rules", detail: rules.isEmpty
+            SectionHeader("Rules", info: rules.isEmpty
                           ? "When you change a transaction’s category, Stashed offers to remember it as a rule for that merchant."
                           : "Applied in order; the first that matches decides. A category you set on one transaction always wins.")
             if !rules.isEmpty, let ruleReport, ruleReport.revision == revision {

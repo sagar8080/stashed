@@ -49,6 +49,16 @@ struct TodayForecastChart: View {
         calendar.isDate(forecast.balanceDate, inSameDayAs: now) ? anchor : calendar.startOfDay(for: now)
     }
 
+    private var stops: [ChartStop<Date>] {
+        soFar.map { ChartStop(x: $0.date, title: short($0.date), lines: [.init(name: "Balance", value: money(Decimal($0.middle), currency), color: .text, y: $0.middle)]) }
+            + forecast.days.map { day in
+                let low = day.balance.lowerBound, high = day.balance.upperBound
+                return ChartStop(x: close(of: day.date), title: short(day.date) + ", estimated", lines: low == high
+                    ? [.init(name: "Expected", value: "~" + money(low, currency), color: .accent)]
+                    : [.init(name: "High", value: "~" + money(high, currency), color: .accent), .init(name: "Low", value: "~" + money(low, currency), color: .accent)])
+            }
+    }
+
     private func short(_ date: Date) -> String { date.formatted(.dateTime.month(.abbreviated).day()) }
 
     var body: some View {
@@ -117,6 +127,9 @@ struct TodayForecastChart: View {
             }
             .chartLegend(.hidden)
             .chartYScale(domain: floor...ceiling)
+            .chartPlotStyle { $0.wipesIn() }
+            .chartReadout(stops)
+            .motion(.value, value: values)
             .frame(height: 210)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(summary)

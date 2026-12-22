@@ -159,13 +159,23 @@ struct MoneyFigure: View {
     var role: TypeRole = .figureLead
     init(_ text: String, _ role: TypeRole = .figureLead) { self.text = text; self.role = role }
     var body: some View {
+        RollingFigure(text) { figure($0) }
+    }
+    private func figure(_ text: String) -> some View {
         // Only a two-digit ending is cents; "~$1,200 to $1,400" and "48%" stay whole.
         let cut = text.count > 3 && text.suffix(2).allSatisfy(\.isNumber) && ".,".contains(text[text.index(text.endIndex, offsetBy: -3)])
             ? text.index(text.endIndex, offsetBy: -3) : text.endIndex
         let whole = Text(text[..<cut]).font(.role(role))
         let cents = Text(text[cut...]).font(.system(size: role.size * 0.6, weight: .semibold).monospacedDigit())
-        Text("\(whole)\(cents)").lineLimit(1).minimumScaleFactor(0.6)
+        return Text("\(whole)\(cents)").lineLimit(1).minimumScaleFactor(0.6)
     }
+}
+/// A panel's figure, with rolling digits.
+struct PulseFigure: View {
+    let text: String
+    var font: Font
+    init(_ text: String, _ font: Font = PS.title) { self.text = text; self.font = font }
+    var body: some View { RollingFigure(text) { Text($0).pulseMetric(font) } }
 }
 struct PulseTabs: View {
     let labels: [String]
@@ -187,11 +197,14 @@ struct PulseTabs: View {
 }
 struct PulseHeading: View {
     let title: String
+    /// How to read the panel, or what it leaves out. It waits behind an `InfoSign`.
+    var info: String?
     var action: (() -> Void)?
-    init(_ title: String, action: (() -> Void)? = nil) { self.title = title; self.action = action }
+    init(_ title: String, info: String? = nil, action: (() -> Void)? = nil) { self.title = title; self.info = info; self.action = action }
     var body: some View {
         HStack {
             Text(title).font(PS.heading).lineLimit(2).minimumScaleFactor(0.8)
+            if let info { InfoSign(info, about: title) }
             Spacer(minLength: 4)
             if let action {
                 Button(action: action) { Image(systemName: "arrow.up.right").frame(width: 30,height: 30).background(PS.soft,in: Circle()) }
@@ -202,8 +215,15 @@ struct PulseHeading: View {
 }
 struct PulseNote: View {
     let text: String
-    init(_ text: String) { self.text = text }
-    var body: some View { Text(text).font(PS.note).foregroundStyle(PS.secondary).fixedSize(horizontal: false, vertical: true) }
+    /// How the fact was worked out. It waits behind an `InfoSign`.
+    var info: String?
+    init(_ text: String, info: String? = nil) { self.text = text; self.info = info }
+    var body: some View {
+        HStack(spacing: Space.x1) {
+            Text(text).font(PS.note).foregroundStyle(PS.secondary).fixedSize(horizontal: false, vertical: true)
+            if let info { InfoSign(info, about: text) }
+        }
+    }
 }
 struct PulseLegend: View {
     let name: String
@@ -224,7 +244,7 @@ struct PulseBar: View {
     var body: some View {
         GeometryReader { geo in
             Capsule().fill(PS.rule.opacity(0.7)).overlay(alignment: .leading) {
-                Capsule().fill(tone).frame(width: max(0,min(1,fraction)) * geo.size.width)
+                Capsule().fill(tone).frame(width: max(0,min(1,fraction)) * geo.size.width).growsIn().motion(.value, value: fraction)
             }
         }.frame(height: 7)
     }

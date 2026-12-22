@@ -31,14 +31,22 @@ struct PulseRing: View {
                         ctx.stroke(path, with: .color(slice.color), lineWidth: size * 0.105)
                         start = end
                     }
-                }
+                }.modifier(RingArrival(gauge: gauge))
                 VStack(spacing: Space.x1) {
-                    if !center.isEmpty { Text(center).pulseMetric(gauge ? PS.large : PS.amount) }
+                    if !center.isEmpty { PulseFigure(center, gauge ? PS.large : PS.amount) }
                     if !caption.isEmpty { PulseNote(caption) }
                 }.frame(width: size*0.63).position(x: middle.x, y: middle.y - (gauge ? size*0.105 : 0))
             }
         }.accessibilityElement(children: .combine)
             .accessibilityValue(slices.map { $0.name + " " + $0.amount.formatted() }.joined(separator: ", "))
+    }
+}
+
+/// A ring is drawn around from the top; a gauge fills from the left.
+private struct RingArrival: ViewModifier {
+    let gauge: Bool
+    func body(content: Content) -> some View {
+        if gauge { content.wipesIn() } else { content.sweepsIn() }
     }
 }
 
@@ -92,7 +100,7 @@ extension PulseContent {
                 PulseTabs(labels: ["Income","Spending","Left over"], value: $ui.metric)
             }
             HStack {
-                Text(current.value(metric).map(value) ?? "—").pulseMetric()
+                PulseFigure(current.value(metric).map(value) ?? "—")
                 PulseNote(current.rangeLabel)
                 if let prior, let v = current.value(metric) {
                     Text(signedMoney(v-prior,cur) + " vs. 3-month average").font(PS.small)
@@ -151,12 +159,20 @@ extension PulseContent {
                             }
                         }
                     }
-                }.frame(height: 223)
+                }
+                .chartPlotStyle { $0.risesIn(columns: periods.count) }
+                .chartReadout(periods.indices.compactMap { i -> ChartStop<Double>? in
+                    guard let amount = periods[i].value(metric) else { return nil }
+                    return ChartStop(x: Double(i), title: periods[i].rangeLabel, lines: [.init(name: name, value: value(amount), color: color)]
+                        + (averages[i].map { [.init(name: "3-month average", value: value($0), color: PS.peach, y: amountValue($0))] } ?? []))
+                })
+                .motion(.value, value: [metric, index, ui.sameDays ? 1 : 0])
+                .frame(height: 223)
             Spacer(minLength: 0)
             Divider()
             HStack {
-                PulseNote(!current.observed ? "No income or spending recorded for these dates." :
-                          current.covered ? "Select a month to explore it." : "Some days may be missing from your records.")
+                if !current.observed { PulseNote("No income or spending recorded for these dates") }
+                else if !current.covered { PulseNote("Some days may be missing from your records") }
                 Spacer()
                 Button("See entries (\(entries.count))") { rows(entries, name + ", " + current.rangeLabel) }
                     .disabled(entries.isEmpty)
@@ -178,14 +194,14 @@ extension PulseContent {
                      PulseSlice(name: "Remaining", amount: max(0,base-max(0,spent)), color: PS.sea)]
         return VStack(alignment: .leading, spacing: Space.x3) {
             if hasBudget {
-                PulseHeading("Monthly budget") { show(.budgets) }
+                PulseHeading("Monthly budget", info: "Includes only categories with limits.") { show(.budgets) }
             } else {
                 PulseHeading("Share of income")
             }
             PulseNote(current.rangeLabel)
             if base > 0 {
                 if spent < 0 {
-                    Text(value(-spent)).pulseMetric(PS.large).foregroundStyle(PS.gain)
+                    PulseFigure(value(-spent), PS.large).foregroundStyle(PS.gain)
                     PulseNote("Refunds exceeded purchases by this amount.")
                 } else {
                     PulseRing(slices: parts, gauge: true, center: amountValue(spent/base).formatted(.percent.precision(.fractionLength(0))), caption: "spent")
@@ -196,7 +212,7 @@ extension PulseContent {
                 PulseLegend(over ? "Over" : "Remaining",over ? PS.loss : PS.sea,value(abs(base - spent)))
             } else if current.observed {
                 Spacer()
-                Text(value(income)).pulseMetric(PS.large)
+                PulseFigure(value(income), PS.large)
                 PulseNote(income < 0 ? "Income reversals exceeded deposits." : "No net income for these dates.")
                 PulseLegend("Net spending", PS.accent, value(spend))
             } else {
@@ -204,10 +220,7 @@ extension PulseContent {
                 PulseNote("No income or spending recorded for these dates.")
             }
             Spacer()
-            if hasBudget {
-                Divider()
-                PulseNote("Includes only categories with limits.")
-            } else if !deposits.isEmpty {
+            if !hasBudget, !deposits.isEmpty {
                 Divider()
                 Button("See income entries (\(deposits.count))") { rows(deposits, "Income, " + current.rangeLabel) }
                     .buttonStyle(.pressable).foregroundStyle(PS.accent)
@@ -229,14 +242,13 @@ extension PulseContent {
                         } label: {
                             VStack(alignment: .leading, spacing: Space.x1) {
                                 if rect.height > 35 { Text(item.name).font(PS.strong).lineLimit(1) }
-                                if rect.height > 62 { Text(value(item.amount)).pulseMetric(PS.strong) }
+                                if rect.height > 62 { PulseFigure(value(item.amount), PS.strong) }
                             }.padding(Space.x2).frame(width: max(0,rect.width-4),height: max(0,rect.height-4), alignment: .bottomLeading)
                                 .foregroundStyle(Color.canvas).background(item.color,in: RoundedRectangle(cornerRadius: 10)).clipped()
                         }.buttonStyle(.pressable).help(item.name+" "+value(item.amount)).position(x: rect.midX,y: rect.midY)
                     }
                 }.frame(height: 199)
                 Spacer(minLength: 0)
-                PulseNote("Select a category to explore")
             } else { PulseNote("No positive category totals this month.") }
         }.pulseCard()
     }

@@ -109,7 +109,7 @@ struct SpendingPatternsSection: View {
         if !trends.isEmpty {
             VStack(alignment: .leading, spacing: Space.x6) {
                 VStack(alignment: .leading, spacing: Space.x3) {
-                    SectionHeader("Six months by category", detail: trendMessage(trends)) {
+                    SectionHeader("Six months by category", note: trendMessage(trends)) {
                         if trends.count > 8 {
                             Button(showAllTrends ? "Show fewer" : "Show all \(trends.count)") { showAllTrends.toggle() }
                                 .buttonStyle(.pressable).font(.role(.caption)).foregroundStyle(Color.accent)
@@ -134,7 +134,7 @@ struct SpendingPatternsSection: View {
                 HStack(alignment: .top, spacing: PS.gap) {
                     if !merchants.isEmpty {
                         VStack(alignment: .leading, spacing: Space.x3) {
-                            SectionHeader("Where it went", detail: merchantMessage(merchants))
+                            SectionHeader("Where it went", note: merchantMessage(merchants))
                             RankBars(items: merchants.map {
                                 RankItem(name: $0.merchant, amount: $0.amount, color: .category($0.category),
                                          detail: $0.count == 1 ? $0.category : $0.category + ", \($0.count) entries", symbolCategory: $0.category)
@@ -147,7 +147,7 @@ struct SpendingPatternsSection: View {
                     }
                     if weekdays.contains(where: { $0.average != 0 }) {
                         VStack(alignment: .leading, spacing: Space.x3) {
-                            SectionHeader("Days money goes out", detail: weekdayMessage(weekdays))
+                            SectionHeader("Days money goes out", note: weekdayMessage(weekdays))
                             WeekdayColumns(days: weekdays, currency: state.currency, height: 170)
                         }
                         .pulseCard()

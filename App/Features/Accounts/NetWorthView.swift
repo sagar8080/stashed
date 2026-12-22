@@ -109,6 +109,12 @@ private struct WorthHistoryChart: View {
                     }
                 }
             }
+            .chartPlotStyle { $0.wipesIn() }
+            .chartReadout(slots.compactMap { slot in
+                slot.value.map { ChartStop(x: Double(slot.id), title: slot.date.formatted(.dateTime.month(.wide).year()),
+                    lines: [.init(name: slot.estimated ? "Estimated" : "Net worth", value: money($0, currency, cents: true), color: .accent, y: amountValue($0))]) }
+            })
+            .motion(.state, value: focus)
             .accessibilityHidden(true).frame(height: 182)
             HStack(spacing: 0) {
                 ForEach(slots) { slot in
@@ -244,7 +250,7 @@ private struct WorthExplorer: View {
                     WorthHistoryChart(readings: window, focus: current.date, currency: currency, select: select)
                 }
                 if (plotting && window.contains(where: \.estimated)) || current.estimated {
-                    Label("~ Estimated from a reported balance and posted transactions." + (plotting ? " Diamonds mark months with estimates." : ""),
+                    Label("~ Estimated" + (plotting ? ". Diamonds mark estimated months." : ""),
                           systemImage: "diamond").font(.role(.caption)).foregroundStyle(Color.textSecondary)
                 }
                 }.leadSurface()

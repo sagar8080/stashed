@@ -148,9 +148,10 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: Space.x3) {
             Label("Privacy and locking", systemImage: "lock.shield").font(PS.heading)
             if state.isReady && !state.isLocked {
-                Text("Private merchants").font(.role(.bodyStrong))
-                Text("Enter a merchant’s billing name to show matching past and future transactions as “\(LedgerOverlay.privateLabel)”. You can also turn Private merchant on or off in a transaction.")
-                    .font(.role(.caption)).foregroundStyle(Color.textSecondary).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: Space.x1) {
+                    Text("Private merchants").font(.role(.bodyStrong))
+                    InfoSign("Enter a merchant’s billing name to show matching past and future transactions as “\(LedgerOverlay.privateLabel)”. You can also turn Private merchant on or off in a transaction.", about: "private merchants")
+                }
                 HStack {
                     SecureField("Merchant name", text: $privateName)
                         .accessibilityIdentifier("private-merchant-name")

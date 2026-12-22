@@ -56,8 +56,8 @@ struct PurchaseReview: View {
                     TextField("Find a merchant or category", text: $search)
                 }
                 HStack {
-                    Text(value(flagged.reduce(0) { $0 - $1.amount })).pulseMetric(PS.amount)
-                    PulseNote("Tagged purchases less tagged refunds in \(String(selected)). Tags apply to the whole purchase. Review eligibility separately.")
+                    PulseFigure(value(flagged.reduce(0) { $0 - $1.amount }), PS.amount)
+                    PulseNote("Tagged in \(String(selected))", info: "Tagged purchases less tagged refunds. Tags apply to the whole purchase. Review eligibility separately.")
                     Spacer()
                     Button("Export totals…") {
                         summary = ReviewSummary(year: selected, currency: state.currency, groups: groups, rows: flagged, tags: tags)
@@ -71,7 +71,7 @@ struct PurchaseReview: View {
                             if !list.isEmpty {
                                 VStack(alignment: .leading) {
                                     PulseNote(group)
-                                    Text(value(list.reduce(0) { $0 - $1.amount })).pulseMetric(PS.strong)
+                                    PulseFigure(value(list.reduce(0) { $0 - $1.amount }), PS.strong)
                                 }.pulseTile()
                             }
                         }
@@ -243,7 +243,7 @@ private struct ReceiptLines: View {
                 }.disabled(reviewed == nil || reviewed == receipt)
                 Button("Split purchase…") { confirming = true }.disabled(split == nil || reviewed != receipt)
             }
-            PulseNote("Save items matching the receipt total first. Splitting also requires the exact charge amount.")
+            PulseNote("Match the receipt total first", info: "Save items that add up to the receipt total. Splitting also needs the exact charge amount.")
         }
         .onAppear {
             lines = (receipt.items ?? []).map {

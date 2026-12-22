@@ -16,13 +16,13 @@ extension PulseContent {
                             if report.now.observed {
                                 // The ring already prints this total unless refunds reduce it.
                                 if mix.isEmpty || report.now.flow.netSpending != report.now.flow.spent {
-                                    Text(value(report.now.flow.netSpending)).pulseMetric()
+                                    PulseFigure(value(report.now.flow.netSpending))
                                     PulseNote("Net spending, " + report.now.rangeLabel)
                                 }
                                 VStack(spacing:Space.x2) {
                                     ForEach(mix) { PulseLegend($0.name,$0.color,value($0.amount)) }
                                 }
-                                if report.now.flow.refunds>0 { PulseNote("Reduced by "+value(report.now.flow.refunds)+" in refunds beyond purchases in the same category.") }
+                                if report.now.flow.refunds>0 { PulseNote("Less "+value(report.now.flow.refunds)+" in refunds", info: "Refunds beyond purchases in the same category.") }
                                 if let item = report.increases.first {
                                     Text(item.name+" rose "+value(item.delta)).font(PS.strong).padding(.top,Space.x1)
                                     PulseNote(compareDates)
@@ -67,7 +67,7 @@ extension PulseContent {
                         } else {
                             Image(systemName:symbol).font(PS.large).foregroundStyle(PS.accent).frame(maxWidth:.infinity,minHeight:120)
                         }
-                        Text(value(item.amount)).pulseMetric()
+                        PulseFigure(value(item.amount))
                         if report.comparable { PulseNote(signedMoney(item.delta,cur)+" vs. "+report.prior.label) }
                     }.pulseTile(PS.tint)
                     let places = merchants(item).filter { $0.now > 0 }.sorted { $0.now == $1.now ? $0.name < $1.name : $0.now > $1.now }
@@ -89,7 +89,7 @@ extension PulseContent {
                                     Text(entry.date.formatted(.dateTime.month().day())).font(PS.small).foregroundStyle(PS.secondary)
                                 }
                                 Spacer()
-                                Text(signedMoney(entry.amount,cur,cents:true)).pulseMetric(PS.strong)
+                                PulseFigure(signedMoney(entry.amount,cur,cents:true), PS.strong)
                             }
                         }.buttonStyle(.row)
                     }
@@ -124,7 +124,7 @@ extension PulseContent {
                 PulseHeading("Account movements") { rows(flow.transfers,"Account movements") }
                 PulseLegend("Received",PS.sea,value(moves.received))
                 PulseLegend("Sent",PS.peach,value(moves.sent))
-                PulseNote(AppState.count(moves.linked.count,"account route")+" matched on both sides, "+String(moves.unpaired.count)+" with one side missing. Transfers don’t count as spending.")
+                PulseNote(AppState.count(moves.linked.count,"route")+" matched, "+String(moves.unpaired.count)+" with one side missing", info: "Transfers between your accounts don’t count as spending.")
                 Spacer()
                 Button("Open all-time overview") { state.overviewMonthly=false; show(.overview) }.buttonStyle(PulseAction())
             }.pulseCard()
@@ -133,7 +133,7 @@ extension PulseContent {
     private var miniFlow: some View {
         VStack(alignment:.leading,spacing:Space.x3) {
             PulseHeading("Last six months")
-            Text(report.now.value(2).map { signedMoney($0,cur) } ?? "—").pulseMetric()
+            PulseFigure(report.now.value(2).map { signedMoney($0,cur) } ?? "—")
             PulseNote(report.now.observed && !report.now.incomeRecorded ? "Income not recorded in " + report.now.label : "Income less spending, " + report.now.rangeLabel)
             Chart(report.calendarPeriods.suffix(6)) { p in
                 if p.observed {
@@ -145,6 +145,11 @@ extension PulseContent {
                         .position(by:.value("Measure","Spending")).foregroundStyle(PS.accent).cornerRadius(4)
                 }
             }.chartXScale(domain:report.calendarPeriods.suffix(6).map(\.label)).chartYAxis(.hidden)
+                .chartPlotStyle { $0.risesIn(columns: 6) }
+                .chartReadout(report.calendarPeriods.suffix(6).filter(\.observed).map { p in
+                    ChartStop(x: p.label, title: p.label, lines: (p.incomeRecorded ? [.init(name: "Income", value: value(p.flow.netIncome), color: PS.sea)] : [])
+                        + [.init(name: "Spending", value: value(p.flow.netSpending), color: PS.accent)])
+                })
                 .chartXAxis { AxisMarks { _ in AxisValueLabel().foregroundStyle(Color.textSecondary) } }.frame(height:130)
             HStack { PulseLegend("Income",PS.sea); PulseLegend("Spending",PS.accent) }
         }.pulseCard()

@@ -94,6 +94,7 @@ public enum RefundTracker {
             let part = status.received > 0 ? "\(status.received.formatted(.currency(code: code))) has come back so far. " : ""
             return PossibleProblem(
                 id: "refund|" + status.id + "|\(status.credits.count)", kind: .refundOverdue, title: "Refund from \(MerchantName.display(purchase.merchant)) hasn’t arrived",
+                subject: MerchantName.display(purchase.merchant), brief: "Refund \(days) \(days == 1 ? "day" : "days") overdue",
                 detail: "You expected \(status.amount.formatted(.currency(code: code))) back within \(status.expected.days) days. \(part)It is \(days) \(days == 1 ? "day" : "days") past that.",
                 evidence: [purchase] + status.credits)
         }

@@ -184,6 +184,7 @@ so sizes are fixed and the system text-size setting governs only the sidebar.
   handle (`ChartKnob`) an `AmountStepper` takes the exact amount by keyboard, and Undo puts the old one back. Sheets
   are for creating and deleting; they lead with the amount, set large, and say what it comes to as it is typed.
 - **Subtitles** only where the title does not already say what the screen is for.
+- **Explanations wait behind an `InfoSign`**: how a figure was worked out, what it leaves out, how to read a chart. A page carries facts, in a few words. Warnings, errors, estimates marked `~`, and anything about consent, security or deleting stay in view.
 - **Sidebar** lists the eight areas. Show Imports only when statements wait for a decision. Expanding Accounts reveals exact
   balances in the selected currency, grouped by type. Selecting an account opens its transactions.
   Debt keeps its minus sign and stays neutral. Keep the searchable All screens button above the footer.
@@ -230,6 +231,7 @@ Implemented in `App/DesignSystem/Money.swift`. Always format through `money`, `s
 - **No shadows or 3D in marks.** The area under a line fades from its own colour to nothing (`Color.fade`); no other gradient. Bars are solid, with the current period at full strength and earlier ones lighter where one period is selected.
 - **A second cue besides colour** for every series a chart distinguishes: line style (income solid, spending
   dashed), point shape (circle, diamond), fill (hollow, filled), or a label in words.
+- **The pointer reads the chart** (`.chartReadout(_:)`): the nearest month or day, its exact figures and a dot on each line. Reading never changes a selection; that takes a click.
 - **The title or caption states the message** ("For every $100 earned, about $41 remained"), and every chart has a key in words.
 - Charts are hidden from VoiceOver as images and expose each month or point as a labelled, focusable element instead.
 
@@ -251,9 +253,10 @@ Every figure on screen is exact or says that it is not.
 
 ## Motion
 
-- Motion shows a change of state or where something came from; nothing loops and nothing moves for decoration. No count-up from zero.
-- `MotionKind.state` (150 ms ease-out): hover, press, selection. `MotionKind.disclosure` (250 ms): expanding. `MotionKind.value` (350 ms, snappy): a figure or a mark moving to a new value when the month or the data changes. `MotionKind.arrive` (450 ms, smooth): a chart drawn in, once.
-- Navigation takes effect immediately. A bar grows from its baseline and a line wipes in from the left the first time it is seen (`.growsIn(from:)`, `.wipesIn()`). A figure rolls its digits to the new value (`.figureMotion(_:)`). `Figure` and `StatCard` do so already.
+- Motion shows a change of state or where something came from; nothing loops. A chart is drawn in and a main figure rolls up once, when it is first seen.
+- `MotionKind.state` (150 ms ease-out): hover, press, selection. `MotionKind.disclosure` (250 ms): expanding. `MotionKind.value` (350 ms, snappy): a figure or a mark moving to a new value when the month or the data changes. `MotionKind.arrive` (800 ms, smooth): a chart drawn in or a figure rolling up, once.
+- Navigation takes effect immediately. Every chart arrives: columns rise one after another (`.risesIn(columns:)`), lines and flows run in from the left (`.wipesIn()`), rings are drawn around (`.sweepsIn()`), a single bar grows from its baseline (`.growsIn(from:)`). Add `.motion(.value, value:)` so the marks move when the data does.
+- `MoneyFigure` and `PulseFigure` roll their digits (`RollingFigure`) on arrival and on every change. VoiceOver and tests read the real amount from the start.
 - Anything clickable answers the pointer: `.buttonStyle(.row)` for a row or card (a wash on hover, deeper when pressed), `.buttonStyle(.pressable)` for a link or icon. `.plain` is not used; `Scripts/design-check.sh` refuses it, and refuses spacing or padding written as a number instead of `Space`.
 - Always through these or `.motion(_:value:)` / `withMotion(_:reduceMotion:_:)`; all land at once under Reduce Motion.
 
@@ -273,7 +276,10 @@ One way to show each of these. Use the component, never a local version.
 | `EmptyMessage` | What belongs here, what is missing and the one action that fills it | Add a preview from the person's own records where there are any. Never sample figures |
 | `CoverageNote` | Which accounts and dates a figure includes, and what is left out | Beside any total that covers less than everything. Names the accounts left out |
 | `PeriodControl` | The month a screen shows, with All time where offered | On the right of `ScreenHeader`. Shared by every screen that follows the selected month |
-| `AttentionRow` | One problem: a word for its kind, what happened, why it matters and what to do | A symbol joins the word when it is urgent. One main action |
+| `AttentionRow` | One item: who it is, a word for its kind, the reason in a few words, the amount and what to do | The full explanation is in its `InfoSign`. A symbol joins the word when it is urgent |
+| `AlertChoices` | Dismiss, and a menu to be reminded later or stop alerts like it | On every alert, wherever it is shown. Each choice can be undone |
+| `DecisionToast` | What was just decided, with Undo | At the foot of the window for seven seconds, longer under the pointer. Review keeps its own bar |
+| `InfoSign` | An explanation, on hover or a click | `SectionHeader(info:)`, `PulseHeading(info:)` and `PulseNote(info:)` place it |
 | `StatCard` | One figure with one change line and an optional trend | Every card in a row has the same height and lines up, with or without a change or trend |
 | `AmountStepper` | One amount changed in place | Saves on Return, on a nudge or when the field loses focus. An invalid amount goes back to the saved one |
 | `QuietButton`, `PulseAction`, `TextLink` | The three buttons | Quiet is the window's default. One `PulseAction(primary: true)` per region. `TextLink` for going somewhere |
