@@ -130,10 +130,3 @@ public struct MonthlyRecap: Equatable, Sendable {
                             largestChange: largestChange, merchants: merchants, largestPurchase: largestPurchase, fees: fees, netWorth: netWorth, lines: lines)
     }
 }
-
-extension FinancialInsight {
-    /// A possible problem as an insight, so Insights can list what Review found.
-    public init(_ problem: PossibleProblem) {
-        self.init(id: "problem." + problem.id, title: problem.title, detail: problem.detail, evidence: problem.evidence)
-    }
-}

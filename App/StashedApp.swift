@@ -88,6 +88,12 @@ struct StashedApp: App {
                     .disabled(state.workspaceHidden || state.showingAddData || state.isBusy || !state.isReady)
                 Button("Synchronize Accounts") { Task { await state.synchronize() } }
                     .keyboardShortcut("r").disabled(state.workspaceHidden || !state.canSync || state.isBusy)
+                Button("Export Transactions…") {
+                    openWindow(id: "workspace")
+                    state.destination = .transactions
+                    state.exportRequested = true
+                }.keyboardShortcut("e", modifiers: [.command, .shift])
+                    .disabled(state.workspaceHidden || !state.isReady || state.isLocked || state.snapshot.transactions.isEmpty)
             }
             CommandMenu("Workspace") {
                 Button("Ask Stashed…") { openWindow(id: "workspace"); state.ask() }

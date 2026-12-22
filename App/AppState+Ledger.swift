@@ -1,6 +1,8 @@
+import AppKit
 import Foundation
 import FinanceCore
 import FinanceStorage
+import UniformTypeIdentifiers
 
 /// Changing the ledger: edits over imported rows, rules, splits, transfers and categories,
 /// hand-entered transactions, import history, search and export.
@@ -8,7 +10,6 @@ extension AppState {
     // MARK: Edits over imported rows
 
     var categoryNames: [String] { overlay.categoryNames(in: rawSnapshot) }
-    var searchResults: [LedgerTransaction] { query.results(in: snapshot) }
 
     /// The saved edit for the transaction a row shows. Split lines share their transaction's edit.
     func edit(for row: LedgerTransaction) -> TransactionEdit { overlay.edits[row.ledgerKey] ?? TransactionEdit() }
@@ -76,6 +77,13 @@ extension AppState {
         var edit = edit(for: row)
         edit.merchant = name?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         return save(edit, for: row.ledgerKey)
+    }
+
+    /// The name the import gave a row, before any rename. Nil for a private merchant.
+    func importedMerchant(of row: LedgerTransaction) -> String? {
+        guard let original = rawSnapshot.transactions.first(where: { TransactionKey($0) == row.ledgerKey }),
+              !overlay.isPrivate(original) else { return nil }
+        return original.merchant
     }
 
     @discardableResult
@@ -427,6 +435,18 @@ extension AppState {
         await changeHistory { try $0.updateManualTransaction(row) } != nil
     }
 
+    /// Corrects an entry the person typed in. The stored category stays, because category edits are kept apart from it.
+    /// A rename saved earlier would hide the corrected name, so it goes.
+    func correctEntry(_ row: LedgerTransaction, merchant: String, amount: Decimal, date: Date) async -> Bool {
+        guard isHandEntered(row), row.splitParentID == nil,
+              var stored = rawSnapshot.transactions.first(where: { TransactionKey($0) == row.ledgerKey }) else { return false }
+        if edit(for: row).merchant != nil, !renameMerchant(nil, for: row) { return false }
+        stored.merchant = merchant
+        stored.amount = amount
+        stored.date = date
+        return await updateTransaction(stored)
+    }
+
     func isHandEntered(_ row: LedgerTransaction) -> Bool {
         guard !isSample, let store else { return false }
         return (try? store.isManual(row.ledgerKey)) ?? false
@@ -466,6 +486,22 @@ extension AppState {
             return copy
         }
         try LedgerCSV.data(safeRows, accounts: snapshot.accounts).write(to: url, options: [.atomic])
+    }
+
+    /// Asks where to save the rows. The file is plain text, so the panel says it isn't encrypted.
+    func exportTransactions(_ rows: [LedgerTransaction]) {
+        guard isReady, !isLocked, !rows.isEmpty else { return }
+        let opened = session
+        let panel = NSSavePanel()
+        panel.title = "Export transactions"
+        panel.message = "Saves \(rows.count == 1 ? "1 entry" : "\(rows.count.formatted()) entries") as plain text. The file is not encrypted, so keep it somewhere safe."
+        panel.nameFieldStringValue = "Stashed transactions.csv"
+        panel.allowedContentTypes = [.commaSeparatedText]
+        guard panel.runModal() == .OK, let url = panel.url, session == opened, !isLocked else { return }
+        do {
+            try exportCSV(rows, to: url)
+            notice = "Exported \(rows.count == 1 ? "1 entry" : "\(rows.count.formatted()) entries")."
+        } catch { errorMessage = "Couldn’t save the export. " + error.localizedDescription }
     }
 
     func setOwnership(_ ownership: Ownership, for id: String) {

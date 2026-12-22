@@ -197,6 +197,9 @@ struct TransactionsView: View {
                 Picker("Sort order", selection: $order) {
                     ForEach(TransactionOrder.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }.labelsHidden().pickerStyle(.menu).fixedSize().accessibilityIdentifier("ledger-sort")
+                Button("Export…") { state.exportTransactions(visible.map(\.transaction)) }
+                    .disabled(visible.isEmpty).fixedSize().accessibilityIdentifier("ledger-export")
+                    .help("Save the entries listed here as a CSV file")
             }
             HStack(spacing: Space.x2) {
                 Text(list == nil ? "Updating…" : "\(visible.count) \(visible.count == 1 ? "entry" : "entries")")
@@ -246,7 +249,7 @@ struct TransactionsView: View {
             if let id = selectedID, let entry = state.presentedRow(id: id) {
                 let row = LedgerRow(id: AppState.rowKey(entry), transaction: entry,
                                     accountName: state.snapshot.accounts.first(where: { $0.id == entry.accountID })?.name ?? "Account")
-                TransactionInspector(state: state, row: row, dismiss: { selectedID = nil }).frame(width: 390, height: 445)
+                TransactionInspector(state: state, row: row, dismiss: { selectedID = nil }).frame(width: 430, height: 620)
             }
         }
         .onChange(of: state.selectionDate) {
@@ -258,6 +261,8 @@ struct TransactionsView: View {
         .onChange(of: state.isSample) { reset(); selectedID = nil }
         .onChange(of: state.currency) { reset(); selectedID = nil }
         .onChange(of: state.overlay.privateMerchants) { reset() }
+        .onChange(of: state.exportRequested, initial: true) { exportIfAsked(visible, ready: list != nil) }
+        .onChange(of: list == nil) { exportIfAsked(visible, ready: list != nil) }
         .onChange(of: state.ledgerRequest?.id, initial: true) {
             guard let request = state.ledgerRequest else { return }
             scope = .all; query = ""
@@ -268,6 +273,13 @@ struct TransactionsView: View {
             selectedID = request.rowKey
             state.ledgerRequest = nil
         }
+    }
+
+    /// File > Export Transactions opens this screen first, then saves what it lists.
+    private func exportIfAsked(_ rows: [LedgerRow], ready: Bool) {
+        guard state.exportRequested, ready else { return }
+        state.exportRequested = false
+        if !rows.isEmpty { state.exportTransactions(rows.map(\.transaction)) }
     }
 
     private func token(_ name: String, remove: @escaping () -> Void) -> some View {
@@ -364,123 +376,6 @@ struct TransactionRows: View {
          .background(PS.panel)
          .frame(height: min(overview ? 392 : 560, max(100, CGFloat(visible.count) * 34 + 38)))
      }
-}
-
-struct TransactionInspector: View {
-    let state: AppState
-    let row: LedgerRow
-    let dismiss: () -> Void
-    @State private var custom = ""
-    /// A rule Stashed offers after a category change, so the merchant's other transactions follow.
-    @State private var offer: RuleOffer?
-    @State private var confirmingReveal = false
-
-    var body: some View {
-        let entry = row.transaction
-        let categories = Set(state.visibleCategoryNames + ["Transfer", entry.category])
-        ScrollView {
-            VStack(alignment: .leading, spacing: Space.x4) {
-                HStack {
-                    Caption("Transaction detail")
-                    Spacer()
-                    Button(action: dismiss) { Image(systemName: "xmark") }.buttonStyle(.pressable)
-                        .accessibilityLabel("Close transaction").accessibilityIdentifier("transaction-close")
-                }
-                Text(entry.merchant).font(.role(.heading)).textSelection(.enabled).accessibilityIdentifier("transaction-merchant")
-                Text(money(entry.amount, state.currency, cents: true)).font(.role(.figure)).monospacedDigit()
-                    .accessibilityIdentifier("transaction-amount")
-                let masked = state.isPrivateMerchant(entry)
-                Toggle("Private merchant", isOn: Binding(get: { masked }, set: { enabled in
-                    offer = nil
-                    if enabled { state.setPrivateMerchant(true, for: entry) }
-                    else { confirmingReveal = true }
-                })).disabled(state.isBusy)
-                    .accessibilityIdentifier("transaction-private-merchant")
-                    .confirmationDialog("Show the original merchant name again?", isPresented: $confirmingReveal) {
-                        Button("Show name") { state.setPrivateMerchant(false, for: entry) }
-                        Button("Cancel", role: .cancel) {}
-                    }
-                Text("Show matching past and future charges as “\(LedgerOverlay.privateLabel)” and hide their notes. Categories and totals stay the same.")
-                    .font(.role(.caption)).foregroundStyle(Color.textSecondary).fixedSize(horizontal: false, vertical: true)
-                Rule()
-                LabeledContent("Date", value: entry.date.formatted(date: .abbreviated, time: .omitted))
-                LabeledContent("Account", value: row.accountName)
-                LabeledContent("Status", value: entry.isPending ? "Pending" : "Posted")
-                if let kind = entry.economicKind {
-                    if let peer = entry.transferPeer {
-                        LabeledContent("Linked account", value: state.snapshot.accounts.first { $0.id == peer.accountID }?.name ?? "Transfer")
-                    } else {
-                        Menu {
-                            Button("Use statement evidence") { state.setPurpose(nil, for: entry) }
-                            Divider()
-                            ForEach(EconomicKind.allCases, id: \.self) { option in
-                                Button(option.title) { state.setPurpose(option, for: entry) }
-                            }
-                        } label: { LabeledContent("Purpose", value: kind.title) }
-                        .accessibilityIdentifier("transaction-purpose")
-                    }
-                    if let event = state.journal?.event(for: entry) { Caption(event.explanation) }
-                }
-                Rule()
-                Picker("Category", selection: Binding(get: { entry.category }, set: { next in
-                    change(entry, to: next)
-                })) {
-                    ForEach(CategoryCatalog.arranged(Array(categories), placements: state.overlay.categoryGroups)) { group in
-                        Section(group.name) { ForEach(group.categories, id: \.self) { Text($0).tag($0) } }
-                    }
-                }
-                    .accessibilityIdentifier("transaction-category")
-                if let local = state.localCategory(for: entry) {
-                    Text("Estimated by \(local.engine). Choose a category above to correct it.")
-                        .font(.role(.caption)).foregroundStyle(Color.textSecondary)
-                        .accessibilityIdentifier("transaction-local-category")
-                }
-                if let offer, !masked { ruleOffer(offer) }
-                HStack {
-                    TextField("Custom category", text: $custom).onSubmit(save).accessibilityIdentifier("transaction-custom-category")
-                    Button("Apply", action: save).disabled(custom.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        .accessibilityIdentifier("transaction-apply-category")
-                }
-                Button("Manage categories") { state.destination = .categories }
-                    .buttonStyle(.pressable).font(.role(.caption)).foregroundStyle(Color.accent).accessibilityIdentifier("transaction-manage-categories")
-                if entry.splitParentID == nil, state.edit(for: entry).category != nil {
-                    Button("Restore imported category") { state.setCategory(nil, for: entry) }
-                        .foregroundStyle(Color.accent).accessibilityIdentifier("transaction-restore-category")
-                }
-            }.padding(Space.x6)
-        }.background(Color.canvas).foregroundStyle(Color.text).onChange(of: row.id) { custom = ""; offer = nil }
-    }
-
-    private func save() {
-        let value = custom.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty else { return }
-        change(row.transaction, to: value)
-        custom = ""
-    }
-
-    private func change(_ entry: LedgerTransaction, to category: String) {
-        guard state.setCategory(category, for: entry) else { return }
-        offer = state.ruleOffer(for: entry, category: category)
-    }
-
-    private func ruleOffer(_ offer: RuleOffer) -> some View {
-        Panel {
-            VStack(alignment: .leading, spacing: Space.x2) {
-                Text("Always put \(offer.merchant) in \(offer.rule.category)?").font(.role(.bodyStrong))
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(offer.changes == 0 ? "Later imports from \(offer.merchant) will follow."
-                     : "\(AppState.count(offer.changes, "other transaction")) change too, and later imports follow.")
-                    .font(.role(.caption)).foregroundStyle(Color.textSecondary).fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: Space.x2) {
-                    Button("Create rule") {
-                        state.acceptRuleOffer(offer)
-                        self.offer = nil
-                    }.buttonStyle(.borderedProminent).accessibilityIdentifier("transaction-create-rule")
-                    Button("Not now") { self.offer = nil }.accessibilityIdentifier("transaction-skip-rule")
-                }
-            }
-        }.accessibilityElement(children: .contain).accessibilityIdentifier("transaction-rule-offer")
-    }
 }
 
 extension EconomicKind {

@@ -28,6 +28,7 @@ extension PulseContent {
                 Button("Explore changes") { show(.charts, 0) }.buttonStyle(PulseAction())
             }.pulseTile()
         }
+        recap
         let layout = mainWidth > 940 ? AnyLayout(HStackLayout(spacing:PS.gap)) : AnyLayout(VStackLayout(spacing:PS.gap))
         layout {
             miniSpend.frame(minHeight:280)
@@ -36,6 +37,18 @@ extension PulseContent {
         }
         upcoming
         Button("Open daily forecast and review") { show(.today) }.buttonStyle(.pressable).foregroundStyle(PS.accent)
+    }
+
+    /// Last month in a few sentences, for the first week of a new one.
+    @ViewBuilder private var recap: some View {
+        let calendar = Calendar.current
+        if calendar.component(.day, from: state.reference) <= 7,
+           let last = calendar.date(byAdding: .month, value: -1, to: state.reference), let recap = state.recap(of: last) {
+            VStack(alignment:.leading,spacing:Space.x3) {
+                PulseHeading(last.formatted(.dateTime.month(.wide)) + " in review") { state.selectionDate=last; state.overviewMonthly=true; show(.overview) }
+                ForEach(recap.lines.prefix(4),id:\.self) { Text($0).fixedSize(horizontal:false,vertical:true) }
+            }.pulseCard().accessibilityIdentifier("pulse-recap")
+        }
     }
 
     private var worth: some View {

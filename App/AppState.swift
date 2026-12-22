@@ -124,6 +124,8 @@ final class AppState {
     }
     var overviewMonthly = false
     var transactionsAllTime = false
+    /// Set by File > Export Transactions, cleared once the Transactions screen has its rows.
+    var exportRequested = false
 
     func showOverview(month: Date) {
         selectionDate = month

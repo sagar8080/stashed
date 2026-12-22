@@ -101,8 +101,8 @@ struct BudgetWorkspace: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("budget-summary")
             }
-            PlanningRule()
-            PlanningHeading(title: "Category limits") {
+            if !rows.isEmpty { PlanningRule() }
+            PlanningHeading(title: rows.isEmpty ? "Set your first budget" : "Category limits") {
                 if outer.count > 1 {
                     PlanAction(text: "Move limits", icon: "arrow.left.arrow.right", id: "budget-move") { moving = true }
                         .sheet(isPresented: $moving) {
@@ -115,7 +115,9 @@ struct BudgetWorkspace: View {
                 PlanAction(text: "New budget", icon: "plus", id: "budget-new") { edit(nil) }
             }
             if rows.isEmpty {
-                Text("Set a monthly limit for a spending category. Posted purchases and refunds determine the remaining amount.").foregroundStyle(Color.textSecondary)
+                Text("A budget is a monthly limit for a category. Stashed counts posted purchases and refunds against it and shows what is left.")
+                    .foregroundStyle(Color.textSecondary)
+                BudgetSuggestions(state: state, limit: 6)
             } else {
                 let picked = rows.first { $0.id == selection } ?? rows[0]
                 HStack(alignment: .top, spacing: Space.x5) {
@@ -226,6 +228,7 @@ struct BudgetWorkspace: View {
                         }
                     }.accessibilityIdentifier("budget-uncovered")
                 }
+                BudgetSuggestions(state: state, limit: 3)
                 if !picked.activity.rows.isEmpty {
                     PlanningRule()
                     Caption(picked.limit.category + " activity")
@@ -305,6 +308,53 @@ extension BudgetStatus {
     }
 }
 
+/// Limits worked out from past months, each with its reason and one click to accept.
+private struct BudgetSuggestions: View {
+    let state: AppState
+    let limit: Int
+    @State private var found: [BudgetSuggestion] = []
+
+    private struct Key: Equatable {
+        let revision: UInt64, budgets: [BudgetLimit], currency: String
+    }
+
+    var body: some View {
+        Group {
+            if !found.isEmpty {
+                VStack(alignment: .leading, spacing: Space.x2) {
+                    PlanningRule()
+                    Text("Suggested from your past spending").font(.role(.bodyStrong))
+                    ForEach(found.prefix(limit)) { item in
+                        HStack(spacing: Space.x3) {
+                            CategoryIcon(category: item.category)
+                            VStack(alignment: .leading, spacing: Space.half) {
+                                Text(item.category).font(.role(.bodyStrong))
+                                Text(reason(item)).font(.role(.caption)).foregroundStyle(Color.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: Space.x2)
+                            Text(money(item.suggested, state.currency) + " a month").font(.role(.amountStrong))
+                            Button(item.current == nil ? "Add" : "Change") { state.accept(item) }
+                                .accessibilityLabel((item.current == nil ? "Add a budget for " : "Change the budget for ") + item.category)
+                                .accessibilityIdentifier("budget-suggestion-" + item.id)
+                        }.padding(.vertical, Space.x1)
+                    }
+                }.accessibilityElement(children: .contain).accessibilityIdentifier("budget-suggestions")
+            }
+        }
+        .task(id: Key(revision: state.ledgerRevision, budgets: state.preferences.budgets, currency: state.currency)) {
+            found = state.budgetSuggestions
+        }
+    }
+
+    private func reason(_ item: BudgetSuggestion) -> String {
+        switch item.reason {
+        case .noBudget: "You usually spend about \(money(item.typical, state.currency)) a month."
+        case .oftenOver(let months, let total): "You went over in \(months) of the last \(total) months."
+        case .alwaysUnder(let highest): "Your highest month was \(money(highest, state.currency)), well under the limit."
+        }
+    }
+}
 
 private struct MoveLimits: View {
     let state: AppState

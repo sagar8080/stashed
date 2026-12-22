@@ -42,6 +42,7 @@ struct ReviewView: View {
             if !groups.isEmpty { uncategorized(groups) }
             if !transfers.isEmpty { transferSection(transfers) }
             if !recurring.isEmpty { recurringSection(recurring) }
+            refundSection
             rulesSection
         }
         .foregroundStyle(.text)
@@ -241,6 +242,30 @@ struct ReviewView: View {
                     Rule()
                 }
             }
+        }
+    }
+
+    // MARK: Refunds
+
+    /// Refunds still to come. A late one is also listed with the possible problems.
+    @ViewBuilder private var refundSection: some View {
+        let statuses = state.refundStatuses
+        if !statuses.isEmpty {
+            VStack(alignment: .leading, spacing: Space.x4) {
+                SectionHeader("Refunds you’re tracking", detail: "Stashed looks for a credit from the same merchant on the same account.")
+                ForEach(statuses) { status in
+                    HStack(spacing: Space.x4) {
+                        VStack(alignment: .leading, spacing: Space.x1) {
+                            Text(status.purchase?.merchant ?? "Unknown purchase").font(.role(.bodyStrong)).lineLimit(1)
+                            RefundLine(status: status, currency: status.purchase.map(currency(of:)) ?? state.currency)
+                        }
+                        Spacer(minLength: Space.x2)
+                        if let purchase = status.purchase { Button("Open") { state.openLedger(transaction: purchase) } }
+                        Button(status.state == .received ? "Done" : "Stop tracking") { state.forgetRefund(status.id) }
+                    }
+                    Rule()
+                }
+            }.accessibilityElement(children: .contain).accessibilityIdentifier("review-refunds")
         }
     }
 

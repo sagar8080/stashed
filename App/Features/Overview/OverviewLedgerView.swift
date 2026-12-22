@@ -49,7 +49,7 @@ struct OverviewLedgerView: View {
             if let selectedID, let row = state.presentedRow(id: selectedID) {
                 TransactionInspector(state: state, row: LedgerRow(id: AppState.rowKey(row), transaction: row,
                     accountName: accounts[row.accountID] ?? "Account"), dismiss: { self.selectedID = nil })
-                    .frame(width: 385, height: 435)
+                    .frame(width: 430, height: 620)
             }
         }
     }

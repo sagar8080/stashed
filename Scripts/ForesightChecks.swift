@@ -62,12 +62,12 @@ import Foundation
     try check(parsedMoney("−1.25", currency: "usd") == -1.25 && parsedMoney("12.345", currency: "USD") == nil &&
               parsedMoney("50x", currency: "USD") == nil && parsedMoney("10.5", currency: "JPY") == nil, "Money input changed an amount")
     try check(state.safeToSpend.first { $0.accountID == checking.id }?.available == safe.available - 200, "The cushion did not lower safe to spend")
-    try check(state.monthlyRecap?.lines.isEmpty == false && state.monthChange != nil, "No recap or month comparison")
+    try check(state.recap(of: state.selectionDate)?.lines.isEmpty == false && state.monthChange != nil, "No recap or month comparison")
 
     // A charge that didn't arrive goes to Review, unless the person said it isn't recurring.
     let late = try state.possibleProblems.first { $0.kind == .billLate }.unwrapped("The missing charge was not raised")
-    try check(late.evidence.count == 3 && late.recurringID != nil && state.problemInsights.contains { $0.id == "problem." + late.id },
-              "The late charge lost its evidence or its insight")
+    try check(late.evidence.count == 3 && late.recurringID != nil,
+              "The late charge lost its evidence")
     try check(state.reviewCount == state.reviewGroups.count + state.suggestedTransfers.count + state.possibleProblems.count +
               state.recurringToReview.count, "The review count is wrong")
     try check(state.updateDecisions { $0.notBills.insert(late.recurringID ?? "") } && !state.possibleProblems.contains { $0.id == late.id },
@@ -75,11 +75,11 @@ import Foundation
     try check(state.updateDecisions { $0.notBills.removeAll() }, "Could not restore the recurring charge")
 
     // Debt terms, with the arithmetic done on the Mac.
-    try check(state.debtAccountsNeedingTerms.map(\.id) == [card.id] && state.debts.isEmpty, "The card wasn't waiting for its terms")
+    try check(state.debts.isEmpty, "The card had terms before any were entered")
     try check(!state.setDebtTerms(DebtTerms(accountID: checking.id, apr: 24, minimumPayment: 60)) &&
               !state.setDebtTerms(DebtTerms(accountID: card.id, apr: 240, minimumPayment: 60)), "Impossible debt terms were saved")
     try check(state.setDebtTerms(DebtTerms(accountID: card.id, apr: 24, minimumPayment: 60, creditLimit: 5000)), "Could not save debt terms")
-    let plans = state.payoffPlans(monthlyPayment: 400)
+    let plans = DebtPlanner.compare(state.debts, monthlyPayment: 400, from: state.reference)
     try check(state.debts.map(\.balance) == [3000] && plans.count == 3 && plans[0].months == nil && plans[1].months != nil &&
               plans[1].totalInterest > 0, "The payoff plans are wrong")
 

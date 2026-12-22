@@ -49,6 +49,7 @@ struct RecurringView: View {
                         Spacer(minLength: 0)
                     }.padding(.vertical, Space.x1)
                     commitments(charges, total: estimated)
+                    if month == current { renewals }
                     Rule()
                     paymentCalendar(month: month, charges: charges)
                     agenda(charges)
@@ -69,6 +70,27 @@ struct RecurringView: View {
             }.reportSurface()
         }.foregroundStyle(PS.ink)
         .onChange(of: month) { selectedDay = nil; evidenceID = nil }
+    }
+
+    /// Yearly and quarterly charges are the easiest to forget, so the next 30 days of them lead the calendar.
+    @ViewBuilder private var renewals: some View {
+        let due = state.upcomingRenewals
+        if !due.isEmpty {
+            VStack(alignment: .leading, spacing: Space.x2) {
+                Text("Renewing in the next 30 days").font(.role(.bodyStrong))
+                ForEach(due) { payment in
+                    HStack {
+                        CategoryIcon(category: payment.category)
+                        VStack(alignment: .leading, spacing: Space.half) {
+                            Text(payment.merchantName)
+                            Caption(payment.frequency.rawValue.capitalized + ", " + payment.nextDate.formatted(.dateTime.month(.abbreviated).day()))
+                        }
+                        Spacer()
+                        Text("~" + money(payment.amount, payment.currency, cents: true)).font(.role(.amount))
+                    }.accessibilityElement(children: .combine)
+                }
+            }.accessibilityElement(children: .contain).accessibilityIdentifier("recurring-renewals")
+        }
     }
 
     private func reset() { selectedMonth = nil; selectedDay = nil; evidenceID = nil }

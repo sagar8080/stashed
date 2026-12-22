@@ -247,10 +247,10 @@ extension AppState {
         return analytics.monthChange(containing: selectionDate, through: periodEnd)
     }
 
-    /// The selected month in figures and fixed sentences. Nil for a month with no activity.
-    var monthlyRecap: MonthlyRecap? {
+    /// A month in figures and fixed sentences. Nil for a month with no activity.
+    func recap(of month: Date) -> MonthlyRecap? {
         guard isReady else { return nil }
-        return MonthlyRecap.make(snapshot: snapshot, month: selectionDate, currency: currency)
+        return MonthlyRecap.make(snapshot: snapshot, month: month, currency: currency)
     }
 
     // MARK: Suggested budgets
@@ -285,15 +285,6 @@ extension AppState {
         return DebtPlanner.debts(in: LedgerSnapshot(accounts: snapshot.accounts.filter { ids.contains($0.id) }), terms: records.debts)
     }
 
-    /// Cards and loans that owe something and still need a rate and a minimum payment.
-    var debtAccountsNeedingTerms: [FinancialAccount] {
-        guard isReady else { return [] }
-        let known = Set(records.debts.map(\.accountID))
-        return snapshot.accounts.filter {
-            [.credit, .loan].contains($0.kind) && $0.balance < 0 && $0.currency.uppercased() == currency && !known.contains($0.id)
-        }
-    }
-
     /// Saves one account's terms. False when the account isn't a card or loan, or the figures can't be right.
     @discardableResult
     func setDebtTerms(_ terms: DebtTerms) -> Bool {
@@ -312,11 +303,6 @@ extension AppState {
             records.linkedDebt.remove(accountID)
             records.debts.removeAll { $0.accountID == accountID }
         }
-    }
-
-    /// Minimums only, highest rate first and smallest balance first, at one monthly payment.
-    func payoffPlans(monthlyPayment: Decimal) -> [PayoffPlan] {
-        DebtPlanner.compare(debts, monthlyPayment: monthlyPayment, from: reference)
     }
 
     /// Interest charged to an account in the last 12 months, with the rows behind it.
@@ -513,9 +499,4 @@ extension AppState {
     }
 
     func removeReceipt(from row: LedgerTransaction) { updateRecords { $0.receipts[row.ledgerKey.rowKey] = nil } }
-
-    // MARK: Insights
-
-    /// What Review found, as insights.
-    var problemInsights: [FinancialInsight] { possibleProblems.map(FinancialInsight.init) }
 }
