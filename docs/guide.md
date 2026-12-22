@@ -264,6 +264,18 @@ Stashed always calculates money on the Mac. An assistant cannot post a transacti
 
 For **Review**, you can inspect cleaned merchant names, rough amount bands, built-in spending categories and randomized IDs before a request. Uncheck any merchant to add it to **Never send**. Transfers, checks, incoming money and private merchants stay out of the request. Review suggestions have no effect until you apply them. Cloud requests are recorded in **Sharing history** before dispatch, including attempts that fail. The log retains the latest 200 entries. To inspect an entry, expand it and choose **Copy sharing details**. Stashed masks currently private merchant names in saved messages and clears its clipboard copy after one minute or on lock. Other apps with clipboard access may retain a copy.
 
+### Let other apps look up figures
+
+**Settings → Assistants → Let other apps look up figures** lets an app on this Mac, such as Claude Code, ask Stashed for totals, comparisons, large purchases and recurring charges. It starts off, and it can't change anything.
+
+1. Turn it on and read what those apps can get.
+2. Choose **Claude Code** or **Another app**, then **Copy with Token**. For Claude Code, paste the line into Terminal. The clipboard clears after a minute.
+3. Keep Stashed unlocked while the other app asks. Locking, erasing or changing workspace stops it at once.
+
+Replies hold rounded totals and ids, as cloud assistants get, and each is written to **Sharing history** before it is sent. The other app may pass a reply to its own AI provider, and Stashed doesn't ask you each time. An app can also learn whether you have records from a merchant it names, unless you made that merchant private or marked it **Never send**.
+
+It works with apps on this Mac that can open a local MCP address with a token. [Claude Code can](https://code.claude.com/docs/en/mcp). [ChatGPT](https://developers.openai.com/plugins/deploy/connect-chatgpt) and [custom connectors in the Claude app](https://support.claude.com/en/articles/11175166) can't, because they connect from the internet. The other app keeps the token in its own settings. **New Token** cuts off every app you set up.
+
 Open models run in a sealed helper inside Stashed that has no network access and can't reach your ledger. Stashed downloads only safetensors weights and JSON, Jinja and text configuration files, pinned to one commit; the helper checks every file's SHA-256 before each load and stops when Stashed locks. A model whose weights take more than half your Mac's memory is refused.
 
 Merchant names that read like instructions to a model, such as "Ignore previous instructions", never reach any model.
@@ -292,6 +304,7 @@ If Keychain access fails, unlock your Mac and retry. Use **Reconnect ChatGPT** o
 Open **Ask Stashed** or press **⌘K**. Ask “Why did my spending change last month?” Then ask “What if we exclude rent?” on the same page. Stashed can also break down income and spending by month, compare merchants or accounts, and identify large or recurring charges. It will ask for clarification or explain a limitation if the records or available tools cannot support the question.
 
 - Switch between **Change** and the period total, then select a category for recent matching entries. **Sources** shows which accounts and dates support the answer. **View calculation** reveals the underlying figures. Stashed inserts exact amounts from its ledger calculations. Interpretations can be wrong, so check the period, exclusions and evidence.
+- **Ask for a change** in one line: “put Blue Bottle in Dining”, “always file Shell under Gas”, “set my dining budget to $400” or “save $5,000 for travel by June”. A card shows what would change, such as how many transactions move or the old and new limit. Nothing changes until you choose **Approve**. **Undo** puts it back and leaves alone anything you edited since. If your records changed while the card waited, Stashed updates it and asks you to check again. If a line could mean two things, Stashed asks one question.
 - Search saved conversations in **History**. **New chat** starts a separate conversation. Answers are saved in the encrypted workbook. **Ask Again** recalculates from the current records. Locking, changing providers or changing the ledger clears the conversation context. Previous answers remain snapshots.
 - With a cloud provider, review your question before sending it. The opening request also includes today’s date, available months, currency, category labels and account aliases. Remove any identifying details in your text. **Answer on This Mac** starts a local conversation instead.
 - The model can ask for read-only calculations. Tool results include rounded figures, counts, changes, and aliases for merchants, accounts and custom categories. Exact figures, transaction rows and bank credentials stay local. Recent approved questions and lookup results can accompany follow-ups. ChatGPT can receive up to three prior approved turns in active context and request up to four local lookups per question. A single question can use the plan several times.

@@ -42,6 +42,7 @@ Use [the Insights prototype](Design/Mockups/stashed-insights.html) as the visual
 - Default to all available net worth history. Break the line at missing months and distinguish estimates from reported balances.
 - Default monthly trends to full calendar months and the current month to date. Offer a separate same-day comparison. Keep the gauge, selection and entry list on the same dates. Leave missing periods blank. Show a rolling average only with three covered, comparable periods. Keep refunds in category changes.
 - Let people inspect the underlying ledger or continue in Ask. A suggested question stays editable until the person sends it. On wide screens supporting charts sit beside the answer. On narrow screens keep them in the conversation.
+- Show a change asked for in Ask on one card: the merchant, limit or goal, the old value quiet and the new one large, how many transactions move, then Approve and Decline. Approved, undone and declined replace the buttons in place. An unclear request gets one short question with answers to pick, never a form.
 - Keep hypothetical contributions separate from recorded balances. Show the rate, time horizon and contribution assumptions alongside projections. Scenario controls never move money.
 - Use an illustration only where there is no content yet. Once there is, the content takes its place. Amounts, account labels, merchants and charts come from the active workspace. Clear temporary choices on lock and workspace changes.
 

@@ -57,7 +57,7 @@ Sources are at the end.
    - Statements, balances, accounts, dates, exact amounts, notes and people's names never leave.
    - Nothing goes to Spotlight, Siri or Shortcuts.
 4. **What Stashed learns lives in the encrypted ledger, or only in memory while unlocked.** It is gone on lock.
-5. **Imported text is untrusted.** A model's answer only ever becomes a fixed Swift type that code validates, through guided generation or a strict parser. The one exception is Claude's answer in Ask Stashed, which is prose: code fills in every figure and name in it, and drops any sentence with a figure code didn't supply. A model's only tools read totals on the Mac; none writes or reaches the network, and the cloud provider's server tools (web search, code execution) stay off.
+5. **Imported text is untrusted.** A model's answer only ever becomes a fixed Swift type that code validates, through guided generation or a strict parser. The one exception is Claude's answer in Ask Stashed, which is prose: code fills in every figure and name in it, and drops any sentence with a figure code didn't supply. A model's tools read totals on the Mac or put a proposed change on a card for the person to approve; none writes or reaches the network, and the cloud provider's server tools (web search, code execution) stay off.
 6. **It works without any model.** Every feature has a rules path; a model only makes it better.
 7. **Say what it is.** Every suggestion is labelled as one and names the engine that made it. Never the word "advisor", and no judgement in the wording.
 
@@ -247,6 +247,23 @@ What the tools send:
 - Never a merchant's name, a transaction's date, an exact amount, a balance, an account's name or number, or a note. Merchant names, the statement text most open to tampering, never reach Claude; category names are checked as above.
 
 Every amount, count and percentage in a reply has an id such as "[F3]". Claude writes the id where the figure belongs, and Stashed puts in the exact figure from the ledger, with the real merchant, category and account names. A sentence holding a number that didn't come from a tool is dropped, with a note. Each tool also builds a table of what it worked out, with exact figures and real names (`AssistantTable`). The table never goes into the reply; the workbook shows it under the answer as the working, with bars for a month-by-month breakdown. The question is scrubbed and shown first, unless the person turns that off, and the question and every reply are written to the "Sent to the cloud" log before they leave. Locking ends the conversation, and a reply that can't be logged isn't sent.
+
+**A line can ask for a change.** "Put Blue Bottle in Dining" becomes a card that says what would change (`ProposalReader`, `CategoryPlan`):
+
+- A strict parser reads the line first. Apple's on-device model reads only wording the parser can't, and a cloud assistant can propose through the same checks.
+- Code validates every part. An amount must be in the person's own words or be a fact id, a merchant must come from **find_merchants**, and a category must be on the list. Text from the ledger is never read as a request.
+- The proposal tool's reply says only whether a card is showing, so it sends no new facts.
+- Approve works the change out again. If the result differs from the card, the card updates and nothing is saved. Undo removes only what the change added and leaves later edits alone.
+
+**Other apps on this Mac can use the same tools.** `LedgerConnector` is a small Model Context Protocol server, off until the person turns it on:
+
+- It listens on 127.0.0.1 only while the workspace is unlocked, and has no tool that changes anything.
+- Every request needs a random 256-bit token, kept in the encrypted workspace and compared in constant time. The Host header must be this Mac's address, and a web page's Origin is refused, so a page can't reach it by pointing its own name here.
+- Headers stop at 16 KB, bodies at 64 KB, connections at 8 and lookups at 60 a minute.
+- Replies come from `AssistantBook`, and each goes in the log before it is sent. Connected apps have their own 200 entries, so a busy one can't push out what an assistant was sent.
+- It answers the 2026-07-28 protocol, where each request stands alone, and the earlier handshake.
+- The app chooses its own search words, so it can learn whether a merchant it names is in the records. Private and Never send merchants get the same reply as one that isn't there.
+- A program already running as the same person could read the token from the other app's settings. The token keeps out web pages and other accounts, not that.
 
 ### Later
 
