@@ -48,7 +48,7 @@ import FoundationModels
         ("ONLINE TRANSFER TO SAV XXXXXX4421 REF #IB0K9", -500, .transfer),
         ("ATM WITHDRAWAL 0412 MAIN ST", -60, .transfer),
         ("CHASE CREDIT CRD AUTOPAY PPD ID: 4760039224", -1200, .accountPayment),
-        ("GUSTO PAYROLL INDN:SAGAR Q PUBLIC CO ID:9138 PPD", -10, .income),
+        ("GUSTO PAYROLL INDN:JOHN Q PUBLIC CO ID:9138 PPD", -10, .income),
         ("ACME CORP PAYROLL", 2400, .moneyIn),
         ("AMAZON REFUND", 25, .moneyIn),
     ])

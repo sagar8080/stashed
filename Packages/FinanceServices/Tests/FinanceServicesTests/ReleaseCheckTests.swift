@@ -39,7 +39,12 @@ import Testing
     @Test func aForeignPageOpensTheReleaseListInstead() {
         for page in ["https://example.org/sagar8080/stashed/releases/tag/v2", "http://github.com/sagar8080/stashed/releases/tag/v2", "file:///etc/hosts",
                      "https://github.com/someone/else/releases/tag/v2", "https://name@github.com/sagar8080/stashed/releases/tag/v2",
-                     "https://github.com/sagar8080/stashed/releases/../../../other", ""] {
+                     "https://github.com/sagar8080/stashed/releases/../../../other", "https://github.com/sagar8080/stashed/releases/%2e%2e/%2e%2e/%2e%2e/other",
+                     "https://github.com/sagar8080/stashed/releases/tag/%2E%2E/%2E%2E/%2E%2E/%2E%2E/other", "https://github.com/sagar8080/stashed/releases/tag/..",
+                     "https://github.com/sagar8080/stashed/releases/tag/v2/../../../../other", "https://github.com/sagar8080/stashed/releases/download/v2/Stashed.zip",
+                     "https://github.com/sagar8080/stashed/releases/tag/v2?next=https://example.org", "https://github.com/sagar8080/stashed/releases/tag/v2#x",
+                     "https://github.com/sagar8080/stashed/releases/tag/", "https://github.com:444/sagar8080/stashed/releases/tag/v2",
+                     "https://github.com/sagar8080/stashed/releases/tag/" + String(repeating: "1", count: 65), ""] {
             #expect(ReleaseCheck.page(page) == ReleaseCheck.releases, "\(page)")
         }
     }

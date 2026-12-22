@@ -81,7 +81,14 @@ public struct ReleaseCheck: Sendable {
             settings.timeoutIntervalForResource = 30
             let session = URLSession(configuration: settings, delegate: SameHost(), delegateQueue: nil)
             defer { session.finishTasksAndInvalidate() }
-            return try await session.data(for: request)
+            // Stops reading at the limit, whatever length the answer claims.
+            let (bytes, response) = try await session.bytes(for: request)
+            var data = Data()
+            for try await byte in bytes {
+                data.append(byte)
+                if data.count > Self.largest { break }
+            }
+            return (data, response)
         })
     }
 
@@ -130,8 +137,11 @@ public struct ReleaseCheck: Sendable {
 
     /// Only a page of this project's own releases ever opens. Anything else opens the list of them.
     static func page(_ text: String) -> URL {
-        guard let url = URL(string: text), url.scheme == "https", url.host() == "github.com", url.user() == nil, url.port == nil,
-              url.path().hasPrefix("/" + repository + "/releases/"), !url.path().contains("..") else { return releases }
+        // Matched as written: an encoded "%2e%2e" is a parent folder to a browser. A tag needs none of the characters left out.
+        let prefix = releases.absoluteString + "/tag/", tag = text.dropFirst(prefix.count)
+        guard text.hasPrefix(prefix), (1...64).contains(tag.utf8.count), !tag.contains(".."),
+              tag.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || "._+-".utf8.contains($0) }),
+              let url = URL(string: text) else { return releases }
         return url
     }
 

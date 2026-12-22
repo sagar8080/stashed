@@ -15,6 +15,7 @@ Download **Stashed.zip** below. This Developer ID–signed and Apple-notarized a
 - **Keep an eye on it.** A widget can show what is safe to spend and your next three bills while Stashed is unlocked. It is off until you turn it on.
 - **Connect your own assistant.** Apps on this Mac can read rounded totals through a local connector. It is off until you turn it on, and it can’t change anything.
 - **Stay current.** Check for updates, or write a problem report you can read before you share it.
+- **Safer underneath.** The encrypted database engine is up to date, and an update link can only open this project’s own release page.
 - **Works better with VoiceOver.** Ranked rows open from VoiceOver, every field has a name, and more charts read out exact amounts.
 
 ### Get started
