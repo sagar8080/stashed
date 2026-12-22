@@ -1,3 +1,4 @@
+import FinanceCloud
 import FinanceCore
 import FinanceIntelligence
 import FinanceIntegrations
@@ -22,6 +23,120 @@ private struct SavedFeature: WorkspaceFeature {
     try check(state.feature(SavedFeature.self).count == 3 && state.records.features["later.version"] == unknown, "A feature's settings didn't survive a lock")
     try check(state.updateFeature(SavedFeature.self) { $0 = .init() } && state.records.features[SavedFeature.key] == nil, "Default settings left a document behind")
     try check(state.updateRecords { $0.features = [:] }, "Could not clear the documents")
+}
+
+/// A change asked for in one line: nothing moves before Approve, an old card is checked again, Undo puts
+/// everything back, and the card keeps its state through a lock.
+@MainActor private func checkProposals(_ state: AppState, relock: () async -> Void) async throws {
+    let page = state.addWorkbookPage(), overlay = state.overlay, budgets = state.preferences.budgets, goals = state.preferences.goals
+    let page2 = try page.unwrapped("Could not add a workbook page")
+    func ask(_ line: String) async throws -> UUID {
+        let (reading, _) = await state.readProposal(line)
+        guard case .change = reading else { throw Failure("“\(line)” was not read as a change: \(reading)") }
+        let id = UUID()
+        try check(state.addProposal(reading, question: line, to: page2, entry: id), "A proposal was not kept")
+        let fits = await state.refreshProposal(id)
+        try check(fits, "A proposal could not be worked out")
+        return id
+    }
+    func market() -> [LedgerTransaction] { state.snapshot.transactions.filter { $0.id.hasPrefix("fore-food") } }
+
+    // Past transactions, with a card from before the ledger moved on.
+    let move = try await ask("put Fore Corner Market in Dining")
+    guard case .category(let from, _, false, _)? = state.proposal(move)?.effect else { throw Failure("The card has no counts") }
+    try check(from.map(\.count).reduce(0, +) == 14 && state.overlay == overlay, "A proposal miscounted or changed the ledger before Approve")
+    let one = try market().first.unwrapped("No market purchase")
+    try check(state.setEdits([one.ledgerKey: TransactionEdit(category: "Dining")]), "Could not edit a purchase")
+    let stale = await state.approveProposal(move)
+    try check(stale != nil && state.proposal(move)?.status == .open && market().filter { $0.category == "Dining" }.count == 1, "An out-of-date card was approved without being checked again")
+    let moveProblem = await state.approveProposal(move)
+    try check(moveProblem == nil && market().allSatisfy { $0.category == "Dining" }, "Approve did not move the transactions")
+    state.lock()
+    try check(state.proposal(move) == nil, "A proposal stayed readable after locking")
+    await relock()
+    try check(state.proposal(move)?.status == .approved && market().allSatisfy { $0.category == "Dining" }, "An approved change did not survive a lock")
+    try check(state.undoProposal(move) == nil && market().filter { $0.category == "Groceries" }.count == 13, "Undo did not put the transactions back")
+    try check(state.setEdits([one.ledgerKey: TransactionEdit()]) && state.overlay.edits == overlay.edits, "Undo left an edit behind")
+
+    // A lasting rule, and one the person edited afterwards.
+    let rule = try await ask("always file Fore Corner Market under Dining")
+    let ruleProblem = await state.approveProposal(rule)
+    try check(ruleProblem == nil && state.overlay.rules.count == overlay.rules.count + 1 && market().allSatisfy { $0.category == "Dining" }, "A rule was not saved")
+    try check(state.undoProposal(rule) == nil && state.overlay.rules == overlay.rules && market().allSatisfy { $0.category == "Groceries" }, "Undo left the rule behind")
+
+    // A limit and a goal, approved, undone and declined.
+    let limit = try await ask("set my dining budget to $400")
+    try check(state.preferences.budgets == budgets, "A limit changed before Approve")
+    let limitProblem = await state.approveProposal(limit)
+    try check(limitProblem == nil && state.preferences.budgets.contains { $0.category == "Dining" && $0.limit == 400 }, "A limit was not saved")
+    try check(state.undoProposal(limit) == nil && state.preferences.budgets == budgets, "Undo did not restore the limits")
+    let month = Calendar.current.date(byAdding: .month, value: 5, to: .now)!.formatted(.dateTime.month(.wide).year().locale(Locale(identifier: "en_US")))
+    let goal = try await ask("save $5,000 for a check trip by \(month)")
+    guard case .goal(let saved, let monthly, nil, nil)? = state.proposal(goal)?.effect else { throw Failure("The goal has no monthly amount") }
+    try check(saved == 0 && monthly == 1000, "The goal's monthly amount is wrong: \(monthly)")
+    state.declineProposal(goal)
+    let afterDecline = await state.approveProposal(goal)
+    try check(afterDecline == nil && state.preferences.goals == goals, "A declined goal was saved")
+    state.lock()
+    await relock()
+    try check(state.proposal(goal)?.status == .declined && state.proposal(limit)?.status == .undone, "Decided cards did not survive a lock")
+    try check(state.preferences.budgets == budgets && state.preferences.goals == goals && state.overlay.rules == overlay.rules, "The proposal checks left something behind")
+    state.removeWorkbookPage(page2)
+    try check(state.feature(SavedProposals.self).records.isEmpty, "Deleting a page left its proposals behind")
+}
+
+/// The connector: off at first, answers only its token, logs before it sends, and stops with the lock.
+@MainActor private func checkConnector(_ state: AppState, relock: () async -> Void) async throws {
+    func call(_ port: UInt16, _ token: String, _ tool: String = "overview", _ arguments: String = "{}") async -> (Int, String)? {
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/mcp")!, timeoutInterval: 10)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        request.httpBody = Data(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"\#(tool)","arguments":\#(arguments)}}"#.utf8)
+        let client = URLSession(configuration: .ephemeral)
+        defer { client.invalidateAndCancel() }
+        guard let (data, response) = try? await client.data(for: request) else { return nil }
+        return ((response as? HTTPURLResponse)?.statusCode ?? 0, String(decoding: data, as: UTF8.self))
+    }
+    let log = state.cloudLog
+    try check(state.connector == nil && !state.feature(ConnectorSettings.self).isOn, "The connector was on before anyone turned it on")
+    try check(state.setConnector(on: true), "The connector did not start: \(state.connectorProblem ?? "")")
+    let settings = state.feature(ConnectorSettings.self), port = settings.port, token = settings.token
+    try check(port != 0 && state.connector?.port == port && token.count == 43, "The connector's address or token was not kept")
+    let wrong = await call(port, "wrong")
+    try check(wrong?.0 == 401 && state.cloudLog == log, "A wrong token was answered")
+    let overview = try await call(port, token).unwrapped("The connector did not answer")
+    try check(overview.0 == 200 && overview.1.contains("A1") && !overview.1.contains("Foresight checking") && !overview.1.contains("fore-chk"), "The overview is wrong or names an account")
+    let found = try await call(port, token, "find_merchants", #"{"words":["Outfitters"]}"#).unwrapped("No reply to a search")
+    try check(found.1.contains("M1") && !found.1.lowercased().contains("outfitters"), "A search was refused or gave a name")
+    try check(state.cloudLog.entries.count == log.entries.count + 2 && state.cloudLog.entries.first?.engine == .connectedApp
+              && state.cloudLog.entries.first.map { found.1.contains($0.preview.prefix(20)) } == true, "A reply was not logged as sent")
+    state.updateIntelligence { $0.neverSend["check"] = "Outfitters" }
+    let blocked = await call(port, token, "find_merchants", #"{"words":["Outfitters"]}"#)
+    try check(blocked?.1.contains("M1") == false, "A Never send merchant was found")
+    state.updateIntelligence { $0.neverSend["check"] = nil }
+
+    // A lock in the middle of a request ends it, and nothing listens until the workspace opens again.
+    async let interrupted = call(port, token, "recurring_charges")
+    state.lock()
+    let answered = await interrupted
+    try check(answered == nil && state.connector == nil && state.connectorRecords == nil, "A request was answered through a lock")
+    let whileLocked = await call(port, token)
+    try check(whileLocked == nil && state.feature(ConnectorSettings.self) == ConnectorSettings() && !state.setConnector(on: true), "The connector outlived the lock")
+    await relock()
+    try check(state.connector?.port == port, "The connector did not come back at the same address: \(state.connectorProblem ?? "")")
+    let reopened = await call(port, token)
+    try check(reopened?.0 == 200, "The connector's setup stopped working after a lock")
+    state.renewConnector()
+    let renewed = state.feature(ConnectorSettings.self).token
+    let withOld = await call(port, token)
+    try check(withOld?.0 == 401 && renewed != token, "The old token still worked")
+    let withNew = await call(port, renewed)
+    try check(withNew?.0 == 200, "The new token did not work")
+    try check(state.setConnector(on: false) && state.connector == nil, "The connector did not turn off")
+    let whenOff = await call(port, renewed)
+    try check(whenOff == nil, "The connector answered after it was turned off")
+    try check(state.updateFeature(ConnectorSettings.self) { $0 = .init() }, "Could not clear the connector's settings")
 }
 
 @MainActor func checkForesight(state: AppState, relock: () async -> Void) async throws {
@@ -51,6 +166,9 @@ private struct SavedFeature: WorkspaceFeature {
     func shown(_ id: String) throws -> LedgerTransaction {
         try state.snapshot.transactions.first { $0.id == id }.unwrapped("Missing the row \(id)")
     }
+
+    try await checkProposals(state, relock: relock)
+    try await checkConnector(state, relock: relock)
 
     // The forecast and safe to spend, and a what-if that changes neither the ledger nor the base forecast.
     let forecast = try state.cashForecasts.first { $0.accountID == checking.id }.unwrapped("No forecast for the checking account")

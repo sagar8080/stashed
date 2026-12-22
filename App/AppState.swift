@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import LocalAuthentication
+import FinanceCloud
 import FinanceCore
 import FinanceStorage
 import FinanceIntegrations
@@ -307,6 +308,10 @@ final class AppState {
     @ObservationIgnored var testProposalReader: (any ProposalWordingReader)?
     @ObservationIgnored var testChargeExplainer: (any ChargeExplaining)?
     #endif
+    /// Answers other apps on this Mac while the workspace is open. Nil whenever it isn't listening.
+    var connector: LedgerConnector?
+    var connectorProblem: String?
+    @ObservationIgnored var connectorRecords: ConnectorRecords?
     private(set) var imports: [ImportRecord] = []
     var query = LedgerQuery()
     private(set) var answerSnapshot = UUID()
@@ -742,6 +747,7 @@ final class AppState {
         present(ledger, preparation: projection)
         schedulePlaidCatchUp()
         scheduleLocalPurchaseCategories()
+        startConnector()
         defaults.set(true, forKey: "personalWorkspace")
     }
 
@@ -759,6 +765,7 @@ final class AppState {
     }
 
     private func clearWorkspaceDetails() {
+        stopConnector()
         workspaceHidden = false
         pulseQuestion = nil
         insightRequest = nil

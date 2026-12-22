@@ -38,24 +38,31 @@ extension AppState {
     /// order in the question scrubber and the book's local account lookup.
     func startAssistantChat(page: UUID, local: Bool = false) async -> AssistantChat? {
         guard isReady, !isLocked, let engine = local ? localAssistant : assistantEngine else { return nil }
-        let ledger = snapshot, unit = currency, through = throughToday, rev = ledgerRevision, opened = session
+        let rev = ledgerRevision, opened = session, unit = currency, settings = intelligence
         guard !engine.engine.isCloud || CurrencyPrecision.isValid(unit) else { return nil }
-        let ignored = reviewDecisions.notBills, settings = intelligence
+        let build = assistantBook(proposing: true)
+        guard let book = try? await Self.background(build), isReady, !isLocked, session == opened, ledgerRevision == rev, unit == currency,
+              settings == intelligence, !Task.isCancelled else { return nil }
+        return AssistantChat(state: self, page: page, engine: engine, book: book, currency: unit, revision: rev)
+    }
+
+    /// The figures an assistant or a connected app can ask for, ready to be put together off the main actor.
+    /// Only a conversation can propose a change.
+    func assistantBook(proposing: Bool) -> @Sendable () throws -> AssistantBook {
+        let ledger = snapshot, unit = currency, through = throughToday, rev = ledgerRevision
+        let ignored = reviewDecisions.notBills
         let hidden = journal?.presented.hidden ?? [], invalid = journal?.invalidSources ?? []
         let cache = watched.flatMap { $0.revision == rev && $0.through == through ? $0.recurring : nil }
         let edits = overlay, raw = rawSnapshot, plans = preferences
-        let book = try? await Self.background {
+        return {
             let accounts = ledger.accounts.filter { $0.currency.uppercased() == unit }
                 .map { AssistantBook.Account(id: $0.id, name: $0.name, kind: Self.kindName($0.kind)) }
             let bills = cache ?? LedgerAnalytics(snapshot: ledger, currency: unit).recurring(asOf: through)
             return AssistantBook(snapshot: ledger, currency: unit, accounts: accounts, categories: edits.categoryNames(in: raw),
                                  recurring: bills.filter { !ignored.contains($0.id) }, today: through,
                                  hidden: hidden, invalidSources: invalid,
-                                 proposals: ProposalBook(presented: ledger, raw: raw, overlay: edits, budgets: plans.budgets, goals: plans.goals, currency: unit, today: through))
+                                 proposals: !proposing ? nil : ProposalBook(presented: ledger, raw: raw, overlay: edits, budgets: plans.budgets, goals: plans.goals, currency: unit, today: through))
         }
-        guard let book, isReady, !isLocked, session == opened, ledgerRevision == rev, unit == currency,
-              settings == intelligence, !Task.isCancelled else { return nil }
-        return AssistantChat(state: self, page: page, engine: engine, book: book, currency: unit, revision: rev)
     }
 
     func scrubbedAssistantQuestion(_ question: String) -> String? {

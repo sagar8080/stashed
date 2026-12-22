@@ -60,6 +60,10 @@ struct IntelligenceSettingsSection: View {
                 Text("You review each question and merchant request before it is sent.")
                     .font(.role(.caption)).foregroundStyle(.textSecondary).fixedSize(horizontal: false, vertical: true)
             }
+            if state.personalReady {
+                Rule()
+                ConnectorSettingsRow(state: state)
+            }
             if !state.intelligence.neverSend.isEmpty {
                 Caption("Never send")
                 let privacy = HistoricalMerchantPrivacy(state)

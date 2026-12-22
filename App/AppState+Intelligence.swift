@@ -125,8 +125,19 @@ struct CloudLog: Codable, Equatable, Sendable {
         }
     }
 
-    /// Newest first, at most `limit`.
+    /// Newest first, at most `limit` for assistants and as many again for connected apps, so a busy
+    /// app can't push out the record of what an assistant was sent.
     var entries: [Entry] = []
+
+    mutating func insert(_ entry: Entry) {
+        entries.insert(entry, at: 0)
+        var kept = [Bool: Int]()
+        entries = entries.filter { item in
+            kept[item.engine == .connectedApp, default: 0] += 1
+            return kept[item.engine == .connectedApp, default: 0] <= Self.limit
+        }
+    }
+
     static let limit = 200
     static let setting = "intelligence.cloudLog.v1"
 
@@ -345,8 +356,7 @@ extension AppState {
     func recordCloud(_ entry: CloudLog.Entry, session opened: UInt64) throws {
         guard session == opened, isReady, !isLocked else { throw CancellationError() }
         var log = cloudLog
-        log.entries.insert(entry, at: 0)
-        log.entries = Array(log.entries.prefix(CloudLog.limit))
+        log.insert(entry)
         if isSample {
             sampleCloudLog = log
         } else {
