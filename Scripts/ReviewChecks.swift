@@ -164,7 +164,8 @@ import Synchronization
     let notes = state.plan(.note("New"), for: mine())
     try check(notes.privateRows == 1 && notes.changed == 2 && notes.replaced == 2, "A bulk note opened a private merchant")
     try state.exportCSV(mine(), to: file)
-    try check(!(try String(contentsOf: file, encoding: .utf8)).localizedCaseInsensitiveContains("secretshop"), "The export named a private merchant")
+    let exported = try String(contentsOf: file, encoding: .utf8)
+    try check(!exported.localizedCaseInsensitiveContains("secretshop"), "The export named a private merchant")
 
     // Everything comes back after a lock, and none of it stays in memory.
     let book = state.tagBook, views = state.feature(SavedViews.self)
@@ -190,18 +191,19 @@ import Synchronization
     let again = await state.importData(origin: ImportSource(.statement, label: "activity-again.csv")) { LedgerSnapshot(accounts: [account], transactions: source) }
     try check(again && state.tagBook == book, "Importing again lost tags")
     let kept = FinancialAccount(id: "csv:activity-kept", name: "Activity kept", institution: "Fixture bank", kind: .credit, currency: "USD", balance: -90, asOf: day)
-    let second = await state.importData(origin: ImportSource(.statement, label: "activity-kept.csv")) {
-        LedgerSnapshot(accounts: [kept], transactions: [row("kept-1", "FIXTURE LODGE", -40, account: kept.id)])
-    }
+    let twin = row("kept-1", "FIXTURE LODGE", -40, account: kept.id)
+    let second = await state.importData(origin: ImportSource(.statement, label: "activity-kept.csv")) { LedgerSnapshot(accounts: [kept], transactions: [twin]) }
     try check(second, "The second account did not import")
-    try check(await state.mergeAccount(account.id, into: kept.id) != nil, "Could not merge the accounts")
+    let summary = await state.mergeAccount(account.id, into: kept.id)
+    try check(summary != nil, "Could not merge the accounts")
     let lodgeNow = TransactionKey(accountID: kept.id, transactionID: "kept-1"), ferryNow = TransactionKey(accountID: kept.id, transactionID: "act-2")
     try check(state.tagBook.ids(for: lodgeNow).contains(trips.id) && state.tagBook.taxGroup(for: lodgeNow) == "Education" &&
               state.tagBook.ids(for: ferryNow) == [trips.id] && state.tagBook.ids(for: lodge.ledgerKey).isEmpty, "Tags did not follow a merged account")
     let merged = state.tagBook
     await relock()
     try check(state.tagBook == merged, "Merged tags were not saved")
-    try check(await state.deleteAccount(kept.id) && !state.tagBook.rows.keys.contains { $0.contains("activity-kept") }, "A deleted account left tags behind")
+    let deleted = await state.deleteAccount(kept.id)
+    try check(deleted && !state.tagBook.rows.keys.contains { $0.contains("activity-kept") }, "A deleted account left tags behind")
 
     // Any item can wait. The count, the queue and Home agree, and it comes back on its day.
     await state.prepareReview()

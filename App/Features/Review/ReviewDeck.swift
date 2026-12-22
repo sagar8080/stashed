@@ -18,6 +18,8 @@ struct ReviewDeck: View {
     /// The item a decision was just made about. Return can reach both the field and the button, and must decide once.
     @State private var deciding: String?
     @State private var width: CGFloat = 0
+    /// The charges a recurring charge rests on, newest first.
+    @State private var charges: [LedgerTransaction] = []
     @FocusState private var typing: Bool
 
     private var index: Int { items.firstIndex { $0.id == currentID } ?? min(place, items.count - 1) }
@@ -34,6 +36,7 @@ struct ReviewDeck: View {
             text = ""; splitting = nil; deciding = nil
             chosen = suggestion(item)
             typing = isGroup(item)
+            charges = evidence(item)
         }
         .onChange(of: suggestion(item)) { if text.isEmpty { chosen = suggestion(item) } }
         .background { shortcuts(item) }
@@ -41,6 +44,15 @@ struct ReviewDeck: View {
 
     private func isGroup(_ item: ReviewItem) -> Bool { if case .group = item { true } else { false } }
     private func suggestion(_ item: ReviewItem) -> String? { if case .group(let group) = item { group.suggestion?.category } else { nil } }
+
+    private func evidence(_ item: ReviewItem) -> [LedgerTransaction] {
+        guard case .recurring(let payment) = item else { return [] }
+        let rows = state.snapshot.transactions.filter {
+            $0.accountID == payment.accountID && !$0.isPending && $0.amount < 0 && $0.date <= payment.lastDate.addingTimeInterval(1) &&
+                $0.merchantMatchKey == payment.merchantKey
+        }
+        return Array(rows.sorted { $0.date > $1.date }.prefix(payment.occurrences))
+    }
 
     private func go(_ offset: Int) {
         guard items.count > 1 else { return }
@@ -122,7 +134,7 @@ struct ReviewDeck: View {
                         Caption("Suggested by \(engine.name)" + (engine.isCloud ? "." : ", on this Mac.") + " Check it before you accept.")
                     }
                 } else {
-                    Text("New to you. Your choice is remembered for next time.").font(.role(.body)).foregroundStyle(Color.textSecondary).accessibilityIdentifier("review-reason")
+                    Text("No suggestion yet. Your choice is remembered for next time.").font(.role(.body)).foregroundStyle(Color.textSecondary).accessibilityIdentifier("review-reason")
                 }
                 CategoryFinder(likely: Array((guesses + common).prefix(7)), names: state.assignableCategories, text: $text, chosen: $chosen,
                                focus: $typing, identifier: "review-choose") { approve(group, item) }
@@ -193,6 +205,7 @@ struct ReviewDeck: View {
             fact("Last charge", day(payment.lastDate))
             fact("Next expected", "~" + day(payment.nextDate))
         }
+        if !charges.isEmpty { ReviewEvidence(state: state, rows: charges) }
         Spacer(minLength: 0)
         actions(item, yes: "Yes, it repeats", yesID: "review-confirm-one", no: "Not recurring", noID: "review-not-recurring") {
             act(item) { state.confirm([payment]) }
@@ -207,8 +220,7 @@ struct ReviewDeck: View {
 
     @ViewBuilder private func problem(_ problem: PossibleProblem, _ item: ReviewItem) -> some View {
         let label = problem.label
-        head(label.text, urgent: label.urgent, title: problem.subject, category: problem.evidence.first?.category, symbol: "bell.fill", detail: problem.brief)
-        Text(problem.detail).font(.role(.body)).foregroundStyle(Color.textSecondary).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("review-reason")
+        head(label.text, urgent: label.urgent, title: problem.subject, category: problem.evidence.first?.category, symbol: "bell.fill", detail: problem.brief, info: problem.detail)
         ReviewEvidence(state: state, rows: problem.evidence)
         Spacer(minLength: 0)
         actions(item, yes: "Dismiss", yesID: "review-problem-dismiss", no: nil, noID: "") { act(item) { state.setAside(problem) } } refuse: { nil } more: {
@@ -341,7 +353,7 @@ struct ReviewEvidence: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach((all ? rows : Array(rows.prefix(limit))).map { (AppState.rowKey($0), $0) }, id: \.0) { _, row in
                 line(row)
-                Rule()
+                if AppState.rowKey(row) != AppState.rowKey((all ? rows : Array(rows.prefix(limit))).last ?? row) { Rule() }
             }
             if rows.count > limit {
                 Button(all ? "Show fewer" : "Show all \(rows.count)") { all.toggle() }.buttonStyle(TextLink()).font(.role(.caption)).padding(.top, Space.x2)

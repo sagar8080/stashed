@@ -58,11 +58,13 @@ struct ReviewView: View {
                 if asList { list(items).reportSurface() }
                 else { ReviewDeck(state: state, items: items, currentID: $currentID, decide: decide) }
             }
-            VStack(alignment: .leading, spacing: Metrics.sectionGap) {
-                refundSection
-                mutedSection
-                rulesSection
-            }.reportSurface()
+            if !state.refundStatuses.isEmpty || !state.reviewDecisions.muted.isEmpty || !state.overlay.rules.isEmpty {
+                VStack(alignment: .leading, spacing: Metrics.sectionGap) {
+                    refundSection
+                    mutedSection
+                    if !state.overlay.rules.isEmpty { rulesSection }
+                }.reportSurface()
+            }
         }
         .foregroundStyle(.text)
     }
@@ -102,7 +104,7 @@ struct ReviewView: View {
         let day = Calendar.current.startOfDay(for: state.throughToday)
         let later = state.reviewDecisions.snoozed.values.filter { $0 > day }
         return EmptyMessage(symbol: "checkmark", title: finished.isEmpty ? "Nothing to review" : "All done",
-                            detail: finished.isEmpty ? "Every transaction has a category and nothing looks wrong." :
+                            detail: finished.isEmpty ? "Nothing is waiting for a decision." :
                                 "You settled \(AppState.count(finished.count, "item")). New ones show up here as they arrive.") {
             VStack(spacing: Space.x3) {
                 if let next = later.min() {
@@ -384,9 +386,7 @@ struct ReviewView: View {
     private var rulesSection: some View {
         let rules = state.overlay.rules, revision = state.ledgerRevision
         return VStack(alignment: .leading, spacing: Space.x4) {
-            SectionHeader("Rules", info: rules.isEmpty
-                          ? "When you change a transaction’s category, Stashed offers to remember it as a rule for that merchant."
-                          : "Applied in order; the first that matches decides. A category you set on one transaction always wins.")
+            SectionHeader("Rules", info: "Applied in order; the first that matches decides. A category you set on one transaction always wins.")
             if !rules.isEmpty, let ruleReport, ruleReport.revision == revision {
                 LazyVStack(spacing: 0) {
                     ForEach(ruleReport.rows) { row in
