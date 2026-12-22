@@ -290,14 +290,19 @@ One way to show each of these. Use the component, never a local version.
 | `MonthInReview` | A finished month in five cards: in and out, where it went, what moved, who was paid, where it left you | Only for a month that is over. One figure and one chart a card, turned with the arrow keys |
 | `AttentionRow` | One item: who it is, a word for its kind, the reason in a few words, the amount and what to do | The full explanation is in its `InfoSign`. A symbol joins the word when it is urgent |
 | `AlertChoices` | Dismiss, and a menu to be reminded later or stop alerts like it | On every alert, wherever it is shown. Each choice can be undone |
-| `DecisionToast` | What was just decided, with Undo | At the foot of the window for seven seconds, longer under the pointer. Review keeps its own bar |
+| `DecisionToast` | What was just decided, with Undo | At the foot of the window for seven seconds, longer under the pointer. Review also keeps an Undo for its last decision |
 | `InfoSign` | An explanation, on hover or a click | `SectionHeader(info:)`, `PulseHeading(info:)` and `PulseNote(info:)` place it |
 | `StatCard` | One figure with one change line and an optional trend | Every card in a row has the same height and lines up, with or without a change or trend |
 | `AmountStepper` | One amount changed in place | Saves on Return, on a nudge or when the field loses focus. An invalid amount goes back to the saved one |
 | `QuietButton`, `PulseAction`, `TextLink` | The three buttons | Quiet is the window's default. One `PulseAction(primary: true)` per region. `TextLink` for going somewhere |
 | `CardArt` | A payment card, drawn, in one colour for each issuer | Beside the card's name. Never a logo or a copy of a real card |
 | `SceneryView`, `SceneryPanel` | A place, alone or with words on it | See Scenes. `EmptyMessage(scene:)` for the first screen of an area |
-| `TransactionInspector` | One transaction | Always in this order: name, facts, category, note, transfer, refund, receipt, corrections, privacy |
+| `ReviewDeck` | One waiting decision, large, with the queue beside it | Return approves and every other action shows its key. The reason comes before the choice. The list is one press away |
+| `CategoryFinder` | A category, by a few letters or one press | Offers the likely ones before anything is typed. A new name is never marked on its own |
+| `SplitEditor` | One transaction divided along a bar | The last part takes what is left, so a split always adds up |
+| `BulkBar` | What can be done to the selected entries | Says how many change and what stays before anything is saved. One Undo for all of it |
+| `TagChip`, `TagTotals` | The person's own labels | Money in and out stay apart, one line for each currency |
+| `TransactionInspector` | One transaction | Always in this order: name, facts, category, split, tags, note, transfer, refund, receipt, corrections, privacy |
 
 ## The Floor, for SwiftUI
 

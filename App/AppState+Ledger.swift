@@ -61,7 +61,7 @@ extension AppState {
         let key = row.ledgerKey
         let category = category?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         if row.splitParentID != nil {
-            guard let category, var lines = overlay.splits[key], let index = splitIndex(of: row), lines.indices.contains(index) else { return false }
+            guard let category, var lines = overlay.splits[key], let index = row.splitIndex, lines.indices.contains(index) else { return false }
             lines[index].category = category
             return setSplit(lines, for: row)
         }
@@ -105,7 +105,9 @@ extension AppState {
     func deleteTransaction(_ row: LedgerTransaction) async -> Bool {
         let key = row.ledgerKey
         guard !isSample, let store, (try? store.isManual(key)) == true else { return setHidden(true, for: row) }
-        return await changeHistory { try $0.deleteManualTransaction(key) } != nil
+        guard await changeHistory({ try $0.deleteManualTransaction(key) }) != nil else { return false }
+        updateTags { $0.forget([key]) }
+        return true
     }
 
     // MARK: Splits
@@ -126,22 +128,20 @@ extension AppState {
         return changeOverlay(reload: true) { $0.splits[key] = lines } personal: { try $0.setSplit(lines, for: key) }
     }
 
-    /// Saves several edits at once, as one change. An empty edit removes the saved one.
+    /// Saves several edits, and whole splits, at once as one change. An empty edit removes the saved one, and an
+    /// empty split makes its transaction whole.
     @discardableResult
-    func setEdits(_ edits: [TransactionKey: TransactionEdit], unlinking pair: TransferPair? = nil) -> Bool {
-        guard !edits.isEmpty else { return true }
+    func setEdits(_ edits: [TransactionKey: TransactionEdit], unlinking pair: TransferPair? = nil,
+                  splits: [TransactionKey: [SplitLine]] = [:]) -> Bool {
+        guard !edits.isEmpty || !splits.isEmpty else { return true }
         var saved = edits
-        return changeOverlay { overlay in
+        return changeOverlay(reload: !splits.isEmpty) { overlay in
             for (key, edit) in saved { overlay.edits[key] = edit.isEmpty ? nil : edit }
+            for (key, lines) in splits { overlay.splits[key] = lines.isEmpty ? nil : lines }
             if let pair { overlay.linkedTransfers.remove(pair) }
         } personal: { store in
-            saved = try store.setEdits(edits, unlinking: pair)
+            saved = try store.setEdits(edits, unlinking: pair, splits: splits)
         }
-    }
-
-    private func splitIndex(of row: LedgerTransaction) -> Int? {
-        guard let parent = row.splitParentID, row.id.hasPrefix(parent + "#split-") else { return nil }
-        return Int(row.id.dropFirst(parent.count + 7)).map { $0 - 1 }
     }
 
     // MARK: Transfers
@@ -404,7 +404,21 @@ extension AppState {
     /// Merges one account into another in the personal ledger. A connected account can only be the one kept.
     func mergeAccount(_ source: String, into target: String) async -> MergeSummary? {
         guard let from = rawSnapshot.accounts.first(where: { $0.id == source }), Self.isStatementAccount(from),
-              let summary = await changeHistory({ try $0.mergeAccount(source, into: target) }) else { return nil }
+              let (summary, moves) = await changeHistory({ store in
+                  var moves: [TransactionKey: TransactionKey] = [:]
+                  let summary = try store.mergeAccount(source, into: target, following: PlanningRecords.setting) { data, found in
+                      moves = found
+                      // Records this version can't read stay as they are.
+                      guard var records = try? JSONDecoder().decode(PlanningRecords.self, from: data) else { return data }
+                      var book = records.tagBook
+                      book.rekey(found)
+                      try records.setTagBook(book)
+                      return try JSONEncoder().encode(records)
+                  }
+                  return (summary, moves)
+              }) else { return nil }
+        // The records in memory may have changed since, so they follow on their own. Doing it twice changes nothing.
+        updateTags { $0.rekey(moves) }
         if let store, let plans = try? store.workspace() { preferences = plans }
         notice = "Merged " + from.name + ". " + Self.count(summary.moved, "transaction") + " moved, and " +
             String(summary.shared) + " both accounts had " + (summary.shared == 1 ? "is" : "are") + " kept once."
@@ -465,8 +479,10 @@ extension AppState {
 
     /// Undoes an import: what only it reported goes, and the rest shows as other imports reported it.
     func undoImport(_ id: UUID) async -> UndoSummary? {
+        let before = Set(rawSnapshot.transactions.map(TransactionKey.init))
         let summary = await changeHistory { try $0.undoImport(id) }
         if let summary {
+            forgetTags(missingSince: before)
             let removed = summary.removedTransactions
             notice = removed == 0 ? "Import undone. Other imports still include its transactions." :
                 "Import undone. Removed \(removed) transaction\(removed == 1 ? "" : "s")."
@@ -476,8 +492,10 @@ extension AppState {
 
     func deleteAccount(_ id: String) async -> Bool {
         let name = snapshot.accounts.first { $0.id == id }?.name ?? "The account"
+        let before = Set(rawSnapshot.transactions.map(TransactionKey.init))
         let deleted = await changeHistory { try $0.deleteAccount(id) } != nil
         if deleted {
+            forgetTags(missingSince: before)
             if ledgerRequest?.accountID == id { ledgerRequest = nil }
             notice = "\(name) and its transactions were deleted."
         }
@@ -496,7 +514,8 @@ extension AppState {
             copy.note = nil
             return copy
         }
-        try LedgerCSV.data(safeRows, accounts: snapshot.accounts).write(to: url, options: [.atomic])
+        let exported = Set(rows.map(\.ledgerKey))
+        try LedgerCSV.data(safeRows, accounts: snapshot.accounts, tags: tagNames.filter { exported.contains($0.key) }).write(to: url, options: [.atomic])
     }
 
     /// Asks where to save the rows. The file is plain text, so the panel says it isn't encrypted.
@@ -525,7 +544,7 @@ extension AppState {
     func setPurpose(_ kind: EconomicKind?, for row: LedgerTransaction) {
         guard row.transferPeer == nil, !row.isPending else { return }
         let key = row.ledgerKey
-        let split = splitIndex(of: row).flatMap { index in
+        let split = row.splitIndex.flatMap { index in
             overlay.splits[key].flatMap { $0.indices.contains(index) ? $0[index].identity : nil }
         }
         guard row.splitParentID == nil || split != nil else { return }

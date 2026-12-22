@@ -80,10 +80,13 @@ public enum LedgerCSV {
     public static let header = ["Date", "Account", "Merchant", "Category", "Amount", "Currency", "Status", "Note", "Split of", "Transaction ID"]
 
     /// RFC 4180 text with CRLF line endings. Dates are local calendar days; amounts are plain numbers.
-    public static func text(_ rows: [LedgerTransaction], accounts: [FinancialAccount], calendar: Calendar = .current) -> String {
+    /// With `tags`, names by `LedgerTransaction.ledgerKey`, a Tags column follows. Every part of a split has its transaction's tags.
+    public static func text(_ rows: [LedgerTransaction], accounts: [FinancialAccount], tags: [TransactionKey: [String]] = [:],
+                            calendar: Calendar = .current) -> String {
         let byID = Dictionary(accounts.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let purpose = rows.contains { $0.economicKind != nil }
-        var lines = [(header + (purpose ? ["Purpose"] : [])).map(field).joined(separator: ",")]
+        let tagged = !tags.isEmpty
+        var lines = [(header + (purpose ? ["Purpose"] : []) + (tagged ? ["Tags"] : [])).map(field).joined(separator: ",")]
         for row in rows {
             let account = byID[row.accountID]
             let day = calendar.dateComponents([.year, .month, .day], from: row.date)
@@ -94,14 +97,16 @@ public enum LedgerCSV {
                 NSDecimalString(&amount, Locale(identifier: "en_US_POSIX")), account?.currency.uppercased() ?? "",
                 row.isPending ? "Pending" : "Posted", text(row.note ?? ""), row.splitParentID ?? "", row.splitParentID == nil ? row.id : "",
             ]
-            lines.append((cells + (purpose ? [row.economicKind?.rawValue ?? ""] : [])).map(field).joined(separator: ","))
+            let names = tagged ? [text((tags[row.ledgerKey] ?? []).joined(separator: "; "))] : []
+            lines.append((cells + (purpose ? [row.economicKind?.rawValue ?? ""] : []) + names).map(field).joined(separator: ","))
         }
         return lines.joined(separator: "\r\n") + "\r\n"
     }
 
     /// UTF-8 with a byte order mark, so spreadsheets don't misread accented names.
-    public static func data(_ rows: [LedgerTransaction], accounts: [FinancialAccount], calendar: Calendar = .current) -> Data {
-        Data([0xEF, 0xBB, 0xBF]) + Data(text(rows, accounts: accounts, calendar: calendar).utf8)
+    public static func data(_ rows: [LedgerTransaction], accounts: [FinancialAccount], tags: [TransactionKey: [String]] = [:],
+                            calendar: Calendar = .current) -> Data {
+        Data([0xEF, 0xBB, 0xBF]) + Data(text(rows, accounts: accounts, tags: tags, calendar: calendar).utf8)
     }
 
     /// Text a spreadsheet could run as a formula starts with a quote instead.

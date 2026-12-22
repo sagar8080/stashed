@@ -30,11 +30,12 @@ extension LedgerStore {
 
     /// One encrypted transaction for the entire action, including releasing
     /// a confirmed transfer when a person gives one side a different purpose.
-    /// Return exactly what was saved so the caller need not reload every table.
+    /// Return exactly what was saved so the caller need not reload every table. `splits` replaces whole splits
+    /// in the same write; an empty one makes its transaction whole again.
     @discardableResult
     public func setEdits(_ edits: [TransactionKey: TransactionEdit], unlinking pair: TransferPair? = nil,
-                         now: Date = Date()) throws -> [TransactionKey: TransactionEdit] {
-        guard !edits.isEmpty || pair != nil else { return [:] }
+                         splits: [TransactionKey: [SplitLine]] = [:], now: Date = Date()) throws -> [TransactionKey: TransactionEdit] {
+        guard !edits.isEmpty || !splits.isEmpty || pair != nil else { return [:] }
         let saved = edits.mapValues { edit in
             TransactionEdit(category: LedgerEdits.text(edit.category), merchant: LedgerEdits.text(edit.merchant),
                             note: LedgerEdits.text(edit.note), isHidden: edit.isHidden)
@@ -64,6 +65,7 @@ extension LedgerStore {
                     """, arguments: [pair.outflow.accountID, pair.outflow.transactionID, pair.inflow.accountID, pair.inflow.transactionID])
                 guard db.changesCount == 1 else { throw LedgerStoreError.invalidTransfer }
             }
+            for (key, lines) in splits { try LedgerEdits.saveSplit(lines.isEmpty ? nil : lines, for: key, db: db) }
         }
         return saved
     }
@@ -93,28 +95,7 @@ extension LedgerStore {
 
     /// Splits a transaction into parts, or with nil makes it whole again.
     public func setSplit(_ lines: [SplitLine]?, for key: TransactionKey) throws {
-        try queue.write { db in
-            guard let posting = try LedgerEdits.postingAmount(key, db: db) else { throw LedgerStoreError.invalidReference }
-            if let lines, !SplitLine.isValid(lines, total: posting.amount, currency: posting.currency) {
-                throw LedgerStoreError.invalidSplit
-            }
-            try db.execute(sql: "DELETE FROM transactionSplit WHERE accountID = ? AND transactionID = ?",
-                           arguments: [key.accountID, key.transactionID])
-            let retained = Set((lines ?? []).compactMap { $0.identity })
-            let overrides = try String.fetchAll(db, sql: "SELECT splitID FROM economicOverride WHERE accountID = ? AND transactionID = ? AND splitID != ''",
-                                                arguments: [key.accountID, key.transactionID])
-            for split in overrides where !retained.contains(split) {
-                try db.execute(sql: "DELETE FROM economicOverride WHERE accountID = ? AND transactionID = ? AND splitID = ?",
-                               arguments: [key.accountID, key.transactionID, split])
-            }
-            guard let lines else { return }
-            for (position, line) in lines.enumerated() {
-                try db.execute(sql: """
-                    INSERT INTO transactionSplit (accountID, transactionID, position, category, amount, note, stableID) VALUES (?, ?, ?, ?, ?, ?, ?)
-                    """, arguments: [key.accountID, key.transactionID, position, line.category.trimmingCharacters(in: .whitespacesAndNewlines),
-                                     try LedgerStore.encode(line.amount), LedgerEdits.text(line.note), line.identity ?? UUID().uuidString])
-            }
-        }
+        try queue.write { db in try LedgerEdits.saveSplit(lines, for: key, db: db) }
     }
 
     /// Confirms a pair as a transfer, rejects it, or with nil forgets the decision.
@@ -234,8 +215,12 @@ extension LedgerStore {
 
     /// Merges `source` into `target`. Transactions only `source` has move across with their edits; ones both have,
     /// by identity or by amount and day, are kept once as `target` has them. `source` is then gone.
+    ///
+    /// `follow` rewrites one setting that names transactions, in the same write: it gets what is saved and, for each
+    /// transaction that was in `source`, the one that stands for it now.
     @discardableResult
-    public func mergeAccount(_ source: String, into target: String, calendar: Calendar = .current) throws -> MergeSummary {
+    public func mergeAccount(_ source: String, into target: String, calendar: Calendar = .current,
+                             following setting: String? = nil, _ follow: (Data, [TransactionKey: TransactionKey]) throws -> Data = { data, _ in data }) throws -> MergeSummary {
         try queue.write { db in
             func rows(_ account: String) throws -> [LedgerTransaction] {
                 try Row.fetchAll(db, sql: "SELECT * FROM ledgerTransaction WHERE accountID = ? ORDER BY date, id", arguments: [account]).map { row in
@@ -320,6 +305,13 @@ extension LedgerStore {
             var kinds = try LedgerEdits.table(LedgerEdits.accountKindSetting, db: db)
             kinds[source] = nil
             try LedgerEdits.save(kinds, as: LedgerEdits.accountKindSetting, db: db)
+            if let setting, let saved = try Data.fetchOne(db, sql: "SELECT data FROM setting WHERE name = ?", arguments: [setting]) {
+                func key(_ account: String, _ id: String) -> TransactionKey { TransactionKey(accountID: account, transactionID: id) }
+                var moves: [TransactionKey: TransactionKey] = [:]
+                for row in overlap.known + overlap.new { moves[key(source, row.id)] = key(target, row.id) }
+                for pair in overlap.repeats { moves[key(source, pair.incoming.id)] = key(target, pair.existing.id) }
+                try db.execute(sql: "UPDATE setting SET data = ? WHERE name = ?", arguments: [try follow(saved, moves), setting])
+            }
             try LedgerHistory.dropEmptyBatches(db)
             return MergeSummary(moved: overlap.new.count, shared: overlap.known.count + overlap.repeats.count)
         }
@@ -434,6 +426,31 @@ enum LedgerEdits {
                 updatedAt REAL NOT NULL
             );
             """)
+    }
+
+    // MARK: Splits
+
+    static func saveSplit(_ lines: [SplitLine]?, for key: TransactionKey, db: Database) throws {
+        guard let posting = try postingAmount(key, db: db) else { throw LedgerStoreError.invalidReference }
+        if let lines, !SplitLine.isValid(lines, total: posting.amount, currency: posting.currency) {
+            throw LedgerStoreError.invalidSplit
+        }
+        try db.execute(sql: "DELETE FROM transactionSplit WHERE accountID = ? AND transactionID = ?",
+                       arguments: [key.accountID, key.transactionID])
+        let retained = Set((lines ?? []).compactMap { $0.identity })
+        let overrides = try String.fetchAll(db, sql: "SELECT splitID FROM economicOverride WHERE accountID = ? AND transactionID = ? AND splitID != ''",
+                                            arguments: [key.accountID, key.transactionID])
+        for split in overrides where !retained.contains(split) {
+            try db.execute(sql: "DELETE FROM economicOverride WHERE accountID = ? AND transactionID = ? AND splitID = ?",
+                           arguments: [key.accountID, key.transactionID, split])
+        }
+        guard let lines else { return }
+        for (position, line) in lines.enumerated() {
+            try db.execute(sql: """
+                INSERT INTO transactionSplit (accountID, transactionID, position, category, amount, note, stableID) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, arguments: [key.accountID, key.transactionID, position, line.category.trimmingCharacters(in: .whitespacesAndNewlines),
+                                 try LedgerStore.encode(line.amount), text(line.note), line.identity ?? UUID().uuidString])
+        }
     }
 
     // MARK: Reading

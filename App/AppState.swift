@@ -262,6 +262,10 @@ final class AppState {
     var reviewDecisions = ReviewDecisions()
     /// The last decision made outside Review, offered back with Undo for a few seconds.
     var recentDecision: ReviewUndo?
+    /// The latest decision that can still be undone, after its message has gone.
+    var lastDecision: ReviewUndo?
+    @ObservationIgnored var tagCache: TagCache?
+    @ObservationIgnored var privateNames: PrivateNames?
     /// Counts decisions, so a second one restarts the timer.
     var decisionCount = 0
     @ObservationIgnored var sampleReviewDecisions = ReviewDecisions()
@@ -813,6 +817,9 @@ final class AppState {
         analyticsCache = nil
         categoryIndex = nil
         recordsCache = nil
+        tagCache = nil
+        privateNames = nil
+        lastDecision = nil
         worthCache = nil
         lastStatementGroup = nil
         failedStatements = []

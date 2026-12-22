@@ -2,70 +2,143 @@ import SwiftUI
 import FinanceCore
 import FinanceIntelligence
 
-/// One place for what Stashed isn't sure about: merchants with no category, likely transfers,
-/// and the rules it follows. Every item says what Stashed thinks and why, and nothing changes
-/// until the person decides. Each decision can be undone.
+/// One place for what Stashed isn't sure about, one decision at a time or as a list, and the rules it
+/// follows. Every item says what Stashed thinks and why, and nothing changes until the person decides.
+/// Each decision can be undone.
 struct ReviewView: View {
     let state: AppState
     @Environment(\.undoManager) private var undoManager
     @State private var selectedID: String?
-    @State private var lastAction: ReviewUndo?
-    @State private var showAllRows = false
+    @AppStorage("reviewAsList") private var asList = false
+    /// The queue as last prepared. Checking the ledger again after a decision must not take the next card away.
+    @State private var held: Held?
+    /// Decided since the queue was prepared, so they leave at once.
+    @State private var decided: Set<String> = []
+    /// Decided while this screen has been open, newest last.
+    @State private var finished: [String] = []
+    @State private var currentID: String?
     @State private var pendingCloud: PendingCloudRequest?
     @State private var ruleReport: (revision: UInt64, rows: [AppState.RuleSummary])?
 
+    private struct Held {
+        let items: [ReviewItem]
+        let forModel: [ReviewGroup]
+        let scope: Scope
+    }
+    /// What a held queue belongs to. A name made private, or another workspace, must not outlive the change.
+    private struct Scope: Equatable { let session: UInt64; let isSample: Bool; let hidden: Set<String> }
+    private var scope: Scope { Scope(session: state.session, isSample: state.isSample, hidden: state.overlay.privateMerchants) }
+
     var body: some View {
+        let fresh = state.reviewIsPrepared ? Held(items: state.reviewQueue, forModel: state.groupsForModel, scope: scope) : nil
+        let queue = fresh ?? held.flatMap { $0.scope == scope ? Held(items: $0.items.filter { !decided.contains($0.id) }, forModel: $0.forModel, scope: $0.scope) : nil }
         Group {
-            if state.reviewIsPrepared { review }
+            if let queue { review(queue) }
             else { ProgressView("Checking transactions").frame(maxWidth: .infinity).padding(Space.x6) }
         }
-        .onChange(of: state.isSample) { lastAction = nil; selectedID = nil; pendingCloud = nil }
-        .onChange(of: state.currency) { lastAction = nil; selectedID = nil; pendingCloud = nil }
+        .onChange(of: fresh?.items.map(\.id), initial: true) { before, now in
+            guard let fresh, let now else { return }
+            // An undone decision comes back on top.
+            if let last = finished.last, now.contains(last), before?.contains(last) != true { currentID = last }
+            finished.removeAll(where: now.contains)
+            held = fresh
+            decided = []
+        }
+        .onChange(of: scope) { held = nil; decided = []; finished = []; currentID = nil; selectedID = nil; pendingCloud = nil }
         .onChange(of: state.ledgerRevision) { pendingCloud = nil }
-        .onChange(of: state.overlay.privateMerchants) { lastAction = nil; selectedID = nil; pendingCloud = nil }
-        .onChange(of: selectedID) { showAllRows = false }
         .sheet(item: $pendingCloud) { pending in CloudSendSheet(state: state, pending: pending) }
     }
 
-    @ViewBuilder private var review: some View {
-        let groups = state.reviewGroups
-        let transfers = state.suggestedTransfers.compactMap { pair in state.rows(of: pair).map { PairRows(pair: pair, outflow: $0.outflow, inflow: $0.inflow) } }
-        let problems = state.possibleProblems
-        let recurring = state.recurringToReview
-        VStack(alignment: .leading, spacing: Metrics.sectionGap) {
-            if let lastAction { undoBar(lastAction) }
-            if groups.isEmpty && transfers.isEmpty && problems.isEmpty && recurring.isEmpty {
-                EmptyMessage(symbol: "checkmark.circle", title: "Nothing to review",
-                             detail: "You’re caught up. We’ll flag new transactions here when we need your help.")
+    @ViewBuilder private func review(_ queue: Held) -> some View {
+        let items = queue.items
+        VStack(alignment: .leading, spacing: Space.x5) {
+            if items.isEmpty { empty.reportSurface() }
+            else {
+                header(items, forModel: queue.forModel)
+                if asList { list(items).reportSurface() }
+                else { ReviewDeck(state: state, items: items, currentID: $currentID, decide: decide) }
             }
+            if !state.refundStatuses.isEmpty || !state.reviewDecisions.muted.isEmpty || !state.overlay.rules.isEmpty {
+                VStack(alignment: .leading, spacing: Metrics.sectionGap) {
+                    refundSection
+                    mutedSection
+                    if !state.overlay.rules.isEmpty { rulesSection }
+                }.reportSurface()
+            }
+        }
+        .foregroundStyle(.text)
+    }
+
+    private func header(_ items: [ReviewItem], forModel: [ReviewGroup]) -> some View {
+        let confident = items.compactMap { if case .group(let group) = $0, group.suggestion?.isConfident == true { group } else { nil } }
+        return VStack(alignment: .leading, spacing: Space.x3) {
+            HStack(spacing: Space.x3) {
+                Text("\(items.count.formatted()) left").font(.role(.heading)).monospacedDigit().contentTransition(.numericText())
+                    .accessibilityAddTraits(.isHeader).accessibilityIdentifier("review-left")
+                if !finished.isEmpty {
+                    ProgressView(value: Double(finished.count), total: Double(finished.count + items.count)).frame(width: 120)
+                        .accessibilityLabel("Decided").accessibilityValue("\(finished.count) of \(finished.count + items.count)")
+                }
+                undoButton
+                Spacer(minLength: Space.x2)
+                if !confident.isEmpty {
+                    Button("Accept \(confident.count) likely") { perform(confident.map { .group($0) }) { state.acceptConfident(confident) } }
+                        .help("Put each merchant in its likely category. You can undo this.")
+                        .accessibilityIdentifier("review-accept-likely")
+                }
+                PulseTabs(labels: ["One at a time", "List"], value: Binding(get: { asList ? 1 : 0 }, set: { asList = $0 == 1 }),
+                          identifier: { $0 == 0 ? "review-deck" : "review-list" })
+            }
+            modelPrompt(forModel)
+        }.motion(.value, value: items.count)
+    }
+
+    @ViewBuilder private var undoButton: some View {
+        if let last = state.lastDecision, !finished.isEmpty {
+            Button("Undo", systemImage: "arrow.uturn.backward") { undoManager?.removeAllActions(withTarget: state); state.undo(last) }
+                .help(last.summary).accessibilityIdentifier("review-undo")
+        }
+    }
+
+    private var empty: some View {
+        let day = Calendar.current.startOfDay(for: state.throughToday)
+        let later = state.reviewDecisions.snoozed.values.filter { $0 > day }
+        return EmptyMessage(symbol: "checkmark", title: finished.isEmpty ? "Nothing to review" : "All done",
+                            detail: finished.isEmpty ? "Nothing is waiting for a decision." :
+                                "You settled \(AppState.count(finished.count, "item")). New ones show up here as they arrive.") {
+            VStack(spacing: Space.x3) {
+                if let next = later.min() {
+                    Caption("\(later.count) put off, " + (later.count == 1 ? "back " : "the first back ") + next.formatted(.dateTime.month(.abbreviated).day()))
+                }
+                HStack(spacing: Space.x2) { undoButton; Button("See transactions") { state.destination = .transactions } }
+            }
+        }.accessibilityElement(children: .contain).accessibilityIdentifier("review-empty")
+    }
+
+    // MARK: List
+
+    private func list(_ items: [ReviewItem]) -> some View {
+        let groups = items.compactMap { if case .group(let group) = $0 { group } else { nil } }
+        let transfers = items.compactMap { if case .transfer(let pair, let out, let into) = $0 { PairRows(pair: pair, outflow: out, inflow: into) } else { nil } }
+        let problems = items.compactMap { if case .problem(let problem) = $0 { problem } else { nil } }
+        let recurring = items.compactMap { if case .recurring(let payment) = $0 { payment } else { nil } }
+        return VStack(alignment: .leading, spacing: Metrics.sectionGap) {
             if !problems.isEmpty { problemSection(problems) }
             if !groups.isEmpty { uncategorized(groups) }
             if !transfers.isEmpty { transferSection(transfers) }
             if !recurring.isEmpty { recurringSection(recurring) }
-            refundSection
-            mutedSection
-            rulesSection
         }
-        .foregroundStyle(.text)
     }
 
     // MARK: Uncategorized
 
     private func uncategorized(_ groups: [ReviewGroup]) -> some View {
         let count = groups.reduce(0) { $0 + $1.rows.count }
-        let confident = groups.filter { $0.suggestion?.isConfident == true }
         let selected = groups.first { $0.id == selectedID } ?? groups[0]
         return VStack(alignment: .leading, spacing: Space.x4) {
             SectionHeader("Uncategorized",
                           note: "\(AppState.count(count, "transaction")) from \(AppState.count(groups.count, "merchant"))",
-                          info: "Suggestions come from how you’ve categorized before, on this Mac.") {
-                if !confident.isEmpty {
-                    Button("Accept \(confident.count) likely") { perform(state.acceptConfident(confident)) }
-                        .help("Put each merchant in its likely category. You can undo this.")
-                        .accessibilityIdentifier("review-accept-likely")
-                }
-            }
-            modelPrompt
+                          info: "Suggestions come from how you’ve categorized before, on this Mac.")
             HStack(alignment: .top, spacing: Space.x6) {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(groups) { group in
@@ -101,10 +174,7 @@ struct ReviewView: View {
     }
 
     private func groupDetail(_ group: ReviewGroup) -> some View {
-        let categories = state.visibleCategoryNames.filter {
-            !SpendingCategory.isTransfer($0) && !LocalSpendingCategory.needsDetail($0)
-        }
-        let rows = showAllRows ? group.rows : Array(group.rows.prefix(6))
+        let categories = state.assignableCategories
         return VStack(alignment: .leading, spacing: Space.x4) {
             VStack(alignment: .leading, spacing: Space.x1) {
                 Text(group.merchant).font(.role(.heading)).accessibilityIdentifier("review-merchant")
@@ -125,22 +195,22 @@ struct ReviewView: View {
             }
             HStack(spacing: Space.x2) {
                 if let guess = group.suggestion {
-                    Button("Put in \(guess.category)") { perform(state.categorize(group, as: guess.category)) }
+                    Button("Put in \(guess.category)") { perform([.group(group)]) { state.categorize(group, as: guess.category) } }
                         .buttonStyle(PulseAction(primary: true)).accessibilityIdentifier("review-accept")
                 }
                 Menu(group.suggestion == nil ? "Choose category" : "Another category") {
                     if group.guesses.count > 1 {
                         Section("Also possible") {
                             ForEach(group.guesses.dropFirst(), id: \.category) { guess in
-                                Button(guess.category) { perform(state.categorize(group, as: guess.category)) }
+                                Button(guess.category) { perform([.group(group)]) { state.categorize(group, as: guess.category) } }
                             }
                         }
                     }
                     ForEach(categories, id: \.self) { name in
-                        Button(name) { perform(state.categorize(group, as: name)) }
+                        Button(name) { perform([.group(group)]) { state.categorize(group, as: name) } }
                     }
                 }.fixedSize().accessibilityIdentifier("review-choose")
-                Button("Leave uncategorized") { perform(state.dismiss(group)) }
+                Button("Leave uncategorized") { perform([.group(group)]) { state.dismiss(group) } }
                     .accessibilityIdentifier("review-dismiss")
             }
             if state.reviewEngine?.isCloud == true, state.intelligence.neverSend[group.merchantKey] == nil {
@@ -149,46 +219,19 @@ struct ReviewView: View {
             }
             Rule()
             Caption("Transactions")
-            VStack(spacing: 0) {
-                ForEach(rows, id: \.ledgerKey) { row in
-                    evidenceRow(row, currency: group.currency)
-                }
-            }
-            if group.rows.count > rows.count || showAllRows, group.rows.count > 6 {
-                Button(showAllRows ? "Show fewer" : "Show all \(group.rows.count)") { showAllRows.toggle() }
-                    .buttonStyle(.pressable).foregroundStyle(.accent)
-            }
+            ReviewEvidence(state: state, rows: group.rows, limit: 6).id(group.id)
         }
-    }
-
-    private func evidenceRow(_ row: LedgerTransaction, currency: String) -> some View {
-        Button { state.openLedger(transaction: row) } label: {
-            HStack(alignment: .firstTextBaseline, spacing: Space.x3) {
-                Text(row.date.formatted(.dateTime.month(.abbreviated).day().year())).font(.role(.caption))
-                    .foregroundStyle(.textSecondary).monospacedDigit().frame(width: 88, alignment: .leading)
-                VStack(alignment: .leading, spacing: Space.half) {
-                    Text(row.displayName).font(.role(.body)).lineLimit(1)
-                    Text(accountName(row.accountID)).font(.role(.caption)).foregroundStyle(.textSecondary).lineLimit(1)
-                }
-                Spacer(minLength: Space.x2)
-                Text(signedMoney(row.amount, currency, cents: true)).font(.role(.amount)).foregroundStyle(Color.amount(row.amount))
-                RowDisclosure()
-            }
-            .padding(.vertical, Space.x2).contentShape(Rectangle())
-        }
-        .buttonStyle(.row).help("Open in Transactions")
     }
 
     /// Offers the engine for this Mac for merchants history can't place, and says where the request goes.
-    @ViewBuilder private var modelPrompt: some View {
+    @ViewBuilder private func modelPrompt(_ pending: [ReviewGroup]) -> some View {
         if let suggesting = state.suggesting {
             HStack(spacing: Space.x2) {
                 ProgressView().controlSize(.small)
                 Text("Asking \(suggesting.engine.name) about \(AppState.count(suggesting.count, "merchant"))…")
                     .font(.role(.body)).foregroundStyle(.textSecondary)
             }.accessibilityElement(children: .combine).accessibilityIdentifier("review-suggesting")
-        } else if let engine = state.reviewEngine, !state.groupsForModel.isEmpty {
-            let pending = state.groupsForModel
+        } else if let engine = state.reviewEngine, !pending.isEmpty {
             HStack(alignment: .firstTextBaseline, spacing: Space.x3) {
                 Button(engine.isCloud ? "Ask \(engine.name)…" : "Ask \(engine.name)") {
                     // A cloud request is shown in full before it leaves; the Mac's own model is asked straight away.
@@ -222,19 +265,11 @@ struct ReviewView: View {
                     VStack(alignment: .leading, spacing: Space.x2) {
                         AttentionRow(problem.label.text, title: problem.subject, brief: problem.brief, info: problem.detail,
                                      urgent: problem.label.urgent, category: problem.evidence.first?.category) {
-                            AlertChoices(mute: problem.mute.name) { perform(state.setAside(problem)) }
-                                snooze: { perform(state.snooze(problem, days: $0)) }
-                                silence: { perform(state.mute(problem)) }
+                            AlertChoices(mute: problem.mute.name) { perform([.problem(problem)]) { state.setAside(problem) } }
+                                snooze: { days in perform([.problem(problem)]) { state.snooze(problem, days: days) } }
+                                silence: { perform([.problem(problem)]) { state.mute(problem) } }
                         }
-                        VStack(spacing: 0) {
-                            ForEach(problem.evidence.prefix(5).map { (AppState.rowKey($0), $0) }, id: \.0) { _, row in
-                                evidenceRow(row, currency: currency(of: row))
-                            }
-                        }
-                        if problem.evidence.count > 5 {
-                            Text("And \(AppState.count(problem.evidence.count - 5, "more transaction")).")
-                                .font(.role(.caption)).foregroundStyle(.textSecondary)
-                        }
+                        ReviewEvidence(state: state, rows: problem.evidence, limit: 5)
                     }
                     .padding(.bottom, Space.x3)
                     Rule()
@@ -293,7 +328,7 @@ struct ReviewView: View {
             SectionHeader("New recurring charges",
                           info: "Schedules Stashed found in your history. They count in Recurring, reminders and the payday forecast unless you set them aside.") {
                 if payments.count > 1 {
-                    Button("Confirm all \(payments.count)") { perform(state.confirm(payments)) }
+                    Button("Confirm all \(payments.count)") { perform(payments.map { .recurring($0) }) { state.confirm(payments) } }
                         .accessibilityIdentifier("review-confirm-recurring")
                 }
             }
@@ -302,8 +337,8 @@ struct ReviewView: View {
                     AttentionRow("Recurring", title: payment.merchantName,
                                  brief: "\(payment.frequency.rawValue.capitalized), next on \(day(payment.nextDate)), \(accountName(payment.accountID))",
                                  amount: money(payment.amount, payment.currency, cents: true), category: payment.category) {
-                        Button("Confirm") { perform(state.confirm([payment])) }
-                        Button("Not recurring") { perform(state.setAside(payment)) }
+                        Button("Confirm") { perform([.recurring(payment)]) { state.confirm([payment]) } }
+                        Button("Not recurring") { perform([.recurring(payment)]) { state.setAside(payment) } }
                             .accessibilityIdentifier("review-not-recurring")
                     }
                     Rule()
@@ -336,8 +371,8 @@ struct ReviewView: View {
                         }
                         Spacer(minLength: Space.x2)
                         Text(money(abs(item.outflow.amount), currency(of: item.outflow), cents: true)).font(.role(.amount))
-                        Button("Link") { perform(state.link(item.pair)) }.accessibilityIdentifier("review-link-transfer")
-                        Button("Not a transfer") { perform(state.separate(item.pair)) }.accessibilityIdentifier("review-reject-transfer")
+                        Button("Link") { perform([.transfer(item.pair, out: item.outflow, in: item.inflow)]) { state.link(item.pair) } }.accessibilityIdentifier("review-link-transfer")
+                        Button("Not a transfer") { perform([.transfer(item.pair, out: item.outflow, in: item.inflow)]) { state.separate(item.pair) } }.accessibilityIdentifier("review-reject-transfer")
                     }
                     .padding(.vertical, Space.x3)
                     Rule()
@@ -351,9 +386,7 @@ struct ReviewView: View {
     private var rulesSection: some View {
         let rules = state.overlay.rules, revision = state.ledgerRevision
         return VStack(alignment: .leading, spacing: Space.x4) {
-            SectionHeader("Rules", info: rules.isEmpty
-                          ? "When you change a transaction’s category, Stashed offers to remember it as a rule for that merchant."
-                          : "Applied in order; the first that matches decides. A category you set on one transaction always wins.")
+            SectionHeader("Rules", info: "Applied in order; the first that matches decides. A category you set on one transaction always wins.")
             if !rules.isEmpty, let ruleReport, ruleReport.revision == revision {
                 LazyVStack(spacing: 0) {
                     ForEach(ruleReport.rows) { row in
@@ -368,7 +401,7 @@ struct ReviewView: View {
                             Text(matches(row.matches))
                                 .font(.role(.caption)).foregroundStyle(.textSecondary).monospacedDigit()
                                 .frame(minWidth: 72, alignment: .trailing)
-                            Button { perform(state.removeRule(rule)) } label: { Image(systemName: "minus.circle") }
+                            Button { state.decided(state.removeRule(rule), "Remove Rule", undoManager) } label: { Image(systemName: "minus.circle") }
                                 .buttonStyle(.borderless).frame(minWidth: Metrics.minimumTarget, minHeight: Metrics.minimumTarget)
                                 .help("Remove rule").accessibilityLabel("Remove the rule for \(pattern)")
                         }
@@ -408,35 +441,16 @@ struct ReviewView: View {
         return parts.joined(separator: ", ")
     }
 
-    // MARK: Undo
+    // MARK: Decisions
 
-    private func undoBar(_ action: ReviewUndo) -> some View {
-        HStack(spacing: Space.x3) {
-            Image(systemName: "checkmark.circle").foregroundStyle(.positive).accessibilityHidden(true)
-            Text(action.summary).font(.role(.body)).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: Space.x2)
-            Button("Undo") {
-                undoManager?.removeAllActions(withTarget: state)
-                state.undo(action)
-                lastAction = nil
-            }.accessibilityIdentifier("review-undo")
-            Button { lastAction = nil } label: { Image(systemName: "xmark") }
-                .buttonStyle(.borderless).frame(minWidth: Metrics.minimumTarget, minHeight: Metrics.minimumTarget)
-                .accessibilityLabel("Dismiss")
-        }
-        .padding(.horizontal, Space.x4).padding(.vertical, Space.x2)
-        .background(.well, in: RoundedRectangle(cornerRadius: Radius.element))
-    }
+    private func decide(_ item: ReviewItem, _ action: () -> ReviewUndo?) -> Bool { perform([item], action) }
 
-    private func perform(_ action: ReviewUndo?) {
-        guard let action else { return }
-        lastAction = action
-        // Edit › Undo and ⌘Z reverse the last decision too.
-        undoManager?.removeAllActions(withTarget: state)
-        undoManager?.registerUndo(withTarget: state) { state in
-            MainActor.assumeIsolated { state.undo(action) }
-        }
-        undoManager?.setActionName("Review")
+    @discardableResult
+    private func perform(_ items: [ReviewItem], _ action: () -> ReviewUndo?) -> Bool {
+        guard state.decided(action(), "Review", undoManager) else { return false }
+        decided.formUnion(items.map(\.id))
+        finished += items.map(\.id)
+        return true
     }
 
     // MARK: Helpers

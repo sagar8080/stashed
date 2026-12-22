@@ -315,8 +315,21 @@ private func key(_ id: String, _ account: String = "checking") -> TransactionKey
     try store.setAccountSuffix("4411", for: "stmt")
     try store.saveRules([CategoryRule(pattern: "transit", accountID: "stmt", category: "Public Transit")])
 
-    let summary = try store.mergeAccount("stmt", into: "bank")
+    // A setting that names transactions is rewritten in the same write, and one that fails to be stops the merge.
+    try store.setSetting(Data("before".utf8), for: "fixture.keys")
+    #expect(throws: LedgerStoreError.corruptLedger) {
+        try store.mergeAccount("stmt", into: "bank", following: "fixture.keys") { _, _ in throw LedgerStoreError.corruptLedger }
+    }
+    #expect(try store.snapshot().accounts.contains { $0.id == "stmt" })
+    var moves: [TransactionKey: TransactionKey] = [:]
+    let summary = try store.mergeAccount("stmt", into: "bank", following: "fixture.keys") { data, found in
+        moves = found
+        return data + Data(" after".utf8)
+    }
     #expect(summary == MergeSummary(moved: 2, shared: 2))
+    #expect(try store.setting("fixture.keys") == Data("before after".utf8))
+    #expect(moves.count == 4 && moves[key("s3", "stmt")] == key("s3", "bank") && moves[key("s4", "stmt")] == key("s4", "bank"))
+    #expect(Set(moves.values.map(\.transactionID)) == ["b1", "b2", "s3", "s4"])
     let ledger = try store.snapshot(), overlay = try store.overlay()
     #expect(ledger.accounts.map(\.id) == ["bank", "savings"])
     #expect(Set(ledger.transactions.filter { $0.accountID == "bank" }.map(\.id)) == ["b1", "b2", "s3", "s4"])

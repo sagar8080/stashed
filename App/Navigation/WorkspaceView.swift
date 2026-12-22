@@ -78,7 +78,7 @@ struct WorkspaceView: View {
                                 }
                             }
                             // These lay out their own cards.
-                            if [.recurring, .accounts, .budgets, .savings, .cards, .insights].contains(state.destination) {
+                            if [.review, .recurring, .accounts, .budgets, .savings, .cards, .insights].contains(state.destination) {
                                 detail
                             } else {
                                 detail.reportSurface()

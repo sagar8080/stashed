@@ -45,7 +45,8 @@ struct WatchedLedger: Sendable {
     }
 
     private func unconfirmed(_ bill: RecurringPayment, _ decisions: ReviewDecisions) -> Bool {
-        !decisions.bills.contains(bill.id) && !decisions.notBills.contains(bill.id)
+        !decisions.bills.contains(bill.id) && !decisions.notBills.contains(bill.id) &&
+            !decisions.isPutOff(ReviewItem.id(of: bill), on: day)
     }
 
     func reviewCount(decisions: ReviewDecisions) -> Int {
@@ -101,12 +102,16 @@ extension AppState {
 
     /// Hides an alert until the start of a later day.
     func snooze(_ problem: PossibleProblem, days: Int) -> ReviewUndo? {
+        snooze(problem.id, subject: problem.subject, days: days)
+    }
+
+    func snooze(_ id: String, subject: String, days: Int) -> ReviewUndo? {
         let calendar = Calendar.current, today = calendar.startOfDay(for: throughToday)
         guard let until = calendar.date(byAdding: .day, value: days, to: today) else { return nil }
-        let before = reviewDecisions.snoozed[problem.id]
+        let before = reviewDecisions.snoozed[id]
         // Dates that have passed no longer hide anything, so they go.
-        guard updateDecisions({ $0.snoozed = $0.snoozed.filter { $0.value > today }; $0.snoozed[problem.id] = until }) else { return nil }
-        return ReviewUndo(summary: "\(problem.subject) comes back \(until.formatted(.dateTime.month(.abbreviated).day())).", steps: [.snoozed(problem.id, until: before)])
+        guard updateDecisions({ $0.snoozed = $0.snoozed.filter { $0.value > today }; $0.snoozed[id] = until }) else { return nil }
+        return ReviewUndo(summary: "\(subject) comes back \(until.formatted(.dateTime.month(.abbreviated).day())).", steps: [.snoozed(id, until: before)])
     }
 
     /// Turns off every alert like this one.
@@ -122,6 +127,7 @@ extension AppState {
     func announce(_ action: ReviewUndo?) {
         guard let action else { return }
         recentDecision = action
+        lastDecision = action
         decisionCount += 1
         AccessibilityNotification.Announcement(action.summary).post()
     }

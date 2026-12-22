@@ -103,7 +103,7 @@ struct TodayView: View {
             guard state.isReady, state.reviewIsPrepared, !state.snapshot.accounts.isEmpty, query == request else { return }
             let analytics = state.analytics, original = state.rawSnapshot, bills = state.activeBills, through = state.throughToday, reference = state.reference
             let problems = state.possibleProblems, uncategorized = state.reviewGroupCount
-            let transfers = state.suggestedTransfers.count, recurring = state.recurringToReview.count
+            let transfers = state.transfersToReview.count, recurring = state.recurringToReview.count
             guard var next = try? await state.screenReport(for: query, build: {
                 try Self.load(query, analytics: analytics, original: original, bills: bills, through: through, reference: reference)
             }), !Task.isCancelled, state.reviewIsPrepared, query == request else { return }

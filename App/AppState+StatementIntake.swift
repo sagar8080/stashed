@@ -182,9 +182,11 @@ extension AppState {
 
     func undoStatementGroup(_ id: UUID) async {
         guard personalReady, let store, id == lastStatementGroup else { return }
+        let before = Set(rawSnapshot.transactions.map(TransactionKey.init))
         _ = await performOperation { [self] in
             try await Self.background { try store.undoDocuments(id) }
             try await reloadStatements(store)
+            forgetTags(missingSince: before)
             lastStatementGroup = nil
             deferredDocuments = []
             failedStatements = []
