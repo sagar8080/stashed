@@ -36,6 +36,9 @@ struct PlanningRecords: Codable, Equatable, Sendable {
     /// The account savings contributions come out of. Nil means the first account with a forecast.
     var setAsideAccountID: String?
 
+    /// Each `WorkspaceFeature`'s document, by its key. One this version doesn't know is kept as it is.
+    var features: [String: Data] = [:]
+
     static let setting = "planning.records.v1"
 
     init() {}
@@ -60,6 +63,7 @@ struct PlanningRecords: Codable, Equatable, Sendable {
         cushion = try values.decodeIfPresent(Decimal.self, forKey: .cushion) ?? 0
         cushions = try values.decodeIfPresent([String: Decimal].self, forKey: .cushions) ?? [:]
         setAsideAccountID = try values.decodeIfPresent(String.self, forKey: .setAsideAccountID)
+        features = try values.decodeIfPresent([String: Data].self, forKey: .features) ?? [:]
     }
 
     static func load(from store: LedgerStore) throws -> PlanningRecords {

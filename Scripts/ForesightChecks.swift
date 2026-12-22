@@ -7,8 +7,26 @@ import Foundation
 /// The forecast, schedule watch, debt, refunds, receipts, search by meaning and charge
 /// explanations through the app state, against the real encrypted ledger: what the person
 /// enters survives locking, and nothing is left in memory after a lock.
+private struct SavedFeature: WorkspaceFeature {
+    static let key = "check.feature"
+    var count = 0
+}
+
+@MainActor private func checkFeatures(_ state: AppState, relock: () async -> Void) async throws {
+    let unknown = Data("{}".utf8)
+    try check(state.updateRecords { $0.features["later.version"] = unknown }, "Could not save a later version's document")
+    try check(state.updateFeature(SavedFeature.self) { $0.count = 3 } && state.feature(SavedFeature.self).count == 3, "A feature's settings weren't saved")
+    state.lock()
+    try check(state.records.features.isEmpty && !state.updateFeature(SavedFeature.self) { $0.count = 9 }, "A feature's settings stayed readable after locking")
+    await relock()
+    try check(state.feature(SavedFeature.self).count == 3 && state.records.features["later.version"] == unknown, "A feature's settings didn't survive a lock")
+    try check(state.updateFeature(SavedFeature.self) { $0 = .init() } && state.records.features[SavedFeature.key] == nil, "Default settings left a document behind")
+    try check(state.updateRecords { $0.features = [:] }, "Could not clear the documents")
+}
+
 @MainActor func checkForesight(state: AppState, relock: () async -> Void) async throws {
     try checkPulseCalculations()
+    try await checkFeatures(state, relock: relock)
     try check(state.personalReady, "Could not open the personal workspace for the foresight checks")
     let calendar = Calendar.current
     let now = Date()
