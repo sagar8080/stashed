@@ -200,7 +200,7 @@ struct BalanceComposition: View {
             open(part.account)
         } label: {
             HStack(spacing: Space.x3) {
-                Image(systemName: part.account.kind.ledgerSymbol).font(.role(.heading)).foregroundStyle(part.color)
+                Image(systemName: part.account.ledgerSymbol).font(.role(.heading)).foregroundStyle(part.color)
                     .frame(width: 24)
                 VStack(spacing: Space.x2) {
                     HStack(spacing: Space.x2) {

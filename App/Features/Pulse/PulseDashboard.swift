@@ -9,7 +9,7 @@ extension FinancialAccount {
         case .credit: "creditcard"
         case .investment: "chart.line.uptrend.xyaxis"
         case .savings: "leaf"
-        default: "wallet.bifold"
+        default: isProperty ? "key" : "wallet.bifold"
         }
     }
     var pulseColor: Color {

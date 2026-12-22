@@ -65,6 +65,7 @@ struct WorkspaceView: View {
                 } else if state.destination == .workbook {
                     WorkbookView(state: state).id(state.isSample)
                 } else {
+                    ScrollViewReader { proxy in
                     ScrollView {
                         VStack(alignment: .leading, spacing: Space.x6) {
                             // Recurring owns its header because its month is a forecast, independent of the ledger.
@@ -78,7 +79,7 @@ struct WorkspaceView: View {
                                 }
                             }
                             // These lay out their own cards.
-                            if [.recurring, .accounts, .budgets, .savings, .cards, .insights].contains(state.destination) {
+                            if [.recurring, .subscriptions, .accounts, .budgets, .savings, .cards, .insights].contains(state.destination) {
                                 detail
                             } else {
                                 detail.reportSurface()
@@ -87,6 +88,8 @@ struct WorkspaceView: View {
                         .padding(.horizontal, Metrics.screenInset).padding(.vertical, Space.x6)
                         .frame(maxWidth: Metrics.contentWidth + 2 * Metrics.screenInset).frame(maxWidth: .infinity)
                     }.id(state.destination)
+                    .environment(\.scrollToSection) { id in withAnimation { proxy.scrollTo(id, anchor: .top) } }
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -244,6 +247,7 @@ struct WorkspaceView: View {
         case .transactions: TransactionsView(state: state)
         case .categories: CategoriesView(state: state)
         case .recurring: RecurringView(state: state)
+        case .subscriptions: SubscriptionsView(state: state)
         case .history: HistoryView(state: state)
         case .workbook: EmptyView()
         case .cards: CardsView(state: state)

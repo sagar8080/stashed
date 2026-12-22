@@ -24,6 +24,86 @@ private struct SavedFeature: WorkspaceFeature {
     try check(state.updateRecords { $0.features = [:] }, "Could not clear the documents")
 }
 
+/// Card credits, a cancelled subscription and a property: each works on the real ledger, survives a lock and is gone while locked.
+@MainActor private func checkHousehold(_ state: AppState, relock: () async -> Void) async throws {
+    let calendar = Calendar.current, now = Date(), today = calendar.startOfDay(for: now)
+    func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: now)! }
+    let card = FinancialAccount(id: "house-card", name: "Household card", institution: "Fixture bank", kind: .credit, currency: "USD", balance: -100, asOf: now)
+    func row(_ id: String, _ date: Date, _ merchant: String, _ amount: Decimal, _ category: String) -> LedgerTransaction {
+        LedgerTransaction(id: id, accountID: card.id, date: date, merchant: merchant, amount: amount, category: category)
+    }
+    var rows = (0..<4).map { row("house-stream\($0)", calendar.date(byAdding: .month, value: -$0, to: day(-5))!, "HARBOR STREAM", $0 == 0 ? -12 : -10, "Streaming") }
+    rows += [row("house-credit", day(-1), "AMEX RESY CREDIT", 20, "Card credit"), row("house-buy", day(-2), "HARBOR FOODS", -30, "Groceries")]
+    let fixture = LedgerSnapshot(accounts: [card], transactions: rows)
+    let imported = await state.importData(origin: ImportSource(.statement, label: "household.csv")) { fixture }
+    try check(imported, "The household fixture did not import")
+    let batch = try state.imports.first { $0.source.label == "household.csv" }.unwrapped("The household import was not recorded")
+
+    // Credits: a mark and its statement credit are the same money, and both survive a lock.
+    let template = try CardCatalog.template("amex.gold").unwrapped("The Gold Card is missing from the catalog")
+    var gold = CardPreference(name: "Gold", baseRate: 1, category: "Other", bonusRate: 1, accountID: card.id, annualFee: 325, currency: "USD")
+    gold.setProgram(template.program())
+    try check(state.updatePreferences { $0.cards.append(gold) }, "Could not add the card")
+    let resy = try CardCreditBook.catalog(gold).first { $0.name == "Resy" }.unwrapped("The card has no Resy credit")
+    func credit() -> CardCredits? {
+        state.feature(CardCreditBook.self).credits(for: [gold], rows: state.snapshot.transactions, through: state.throughToday, digits: 2).first
+    }
+    let isSettled = calendar.component(.day, from: day(-1)) >= 15 || ![1, 7].contains(calendar.component(.month, from: day(-1)))
+    try check(credit()?.statuses.first { $0.id == resy.id }?.used == (isSettled ? 20 : 0), "A statement credit that names a credit wasn’t counted")
+    try check(state.updateCredits(of: gold) { record in
+        record.mark(resy, used: 20, today: now, anniversary: nil)
+        record.bonus = WelcomeBonus(spend: 1000, worth: 300, opened: day(-3), ends: day(20))
+    }, "Could not mark a credit")
+    try check(credit()?.use.amount == 20 && credit()?.bonus?.spent == 30, "A credit was counted twice, or left in the welcome bonus")
+
+    // A subscription: cancelling hides it from what is expected, and a later charge is a problem.
+    let stream = try state.activeBills.first { $0.merchantKey == rows[0].merchantMatchKey }.unwrapped("The subscription was not found")
+    let cancel = try state.markCancelled(stream).unwrapped("Could not mark the subscription cancelled")
+    try check(!state.activeBills.contains { $0.id == stream.id } && !state.recurring(asOf: state.throughToday).contains { $0.id == stream.id } &&
+              !state.possibleProblems.contains { $0.kind == .chargedAfterCancel }, "A cancelled subscription is still expected")
+    state.undo(cancel)
+    try check(state.activeBills.contains { $0.id == stream.id }, "Undo did not bring the subscription back")
+    try check(state.markCancelled(stream) != nil && state.updateFeature(SubscriptionBook.self) { $0.cancelled[0].on = day(-6) }, "Could not date the cancellation")
+    try check(state.possibleProblems.first { $0.kind == .chargedAfterCancel }?.evidence.map(\.id) == ["house-stream0"], "A charge after cancelling was not flagged")
+
+    // Property: net worth moves by the equity, a correction replaces its day, and an older value never becomes today's.
+    let before = try state.currentWorth.unwrapped("No net worth before the property")
+    func later(_ days: Int) -> Date { calendar.date(byAdding: .day, value: days, to: today)! }
+    let added = await state.addProperty(.home, name: "Check home", loan: nil, values: [PropertyValue(worth: 300_000, owed: 210_000, date: later(-90)),
+                                                                                      PropertyValue(worth: 320_000, owed: 200_000, date: now)])
+    try check(added, "Could not add a property")
+    let home = try state.snapshot.accounts.first { $0.isProperty }.unwrapped("The property is not in the ledger")
+    let owed = try state.feature(PropertyBook.self).items[home.id]?.loan.unwrapped("The property has no loan")
+    try check(home.balance == 320_000 && state.currentWorth == before + 120_000, "Net worth did not move by the property’s equity")
+    let corrected = await state.setValue(330_000, of: home.id, on: now)
+    try check(corrected, "Could not correct today’s value")
+    try check(state.currentWorth == before + 130_000, "A corrected value did not replace the one it corrects")
+    let earlier = await state.setValue(310_000, of: home.id, on: later(-30))
+    try check(earlier, "Could not add an earlier value")
+    try check(state.currentWorth == before + 130_000 && state.snapshot.balances.contains { $0.accountID == home.id && $0.date == later(-30) && $0.amount == 310_000 },
+              "An earlier value changed today’s, or was lost")
+    let worth = state.currentWorth
+    let screen = state.destination
+    state.openLedger(accountID: owed)
+    try check(state.destination == .accounts && state.propertyRequest == home.id, "A loan typed in by hand did not open its property")
+    state.propertyRequest = nil
+    state.destination = screen
+
+    state.lock()
+    try check(state.feature(CardCreditBook.self) == .init() && state.subscriptions == .init() && state.feature(PropertyBook.self) == .init() && state.subscriptionCache?.book.cancelled.isEmpty != false,
+              "Credits, subscriptions or property stayed readable after locking")
+    await relock()
+    try check(credit()?.use.amount == 20 && state.subscriptions.cancelled.map(\.id) == [stream.id] && state.feature(PropertyBook.self).items[home.id]?.kind == .home &&
+              state.currentWorth == worth && state.possibleProblems.contains { $0.kind == .chargedAfterCancel }, "Credits, subscriptions or property didn’t survive a lock")
+
+    let removed = await state.removeProperty(home.id)
+    try check(removed, "Could not remove the property")
+    try check(!state.snapshot.accounts.contains { $0.id == home.id || $0.id == owed } && !state.snapshot.balances.contains { $0.accountID == home.id } && state.currentWorth == before,
+              "Removing a property left a value behind")
+    try check(state.updatePreferences { $0.cards.removeAll { $0.id == gold.id } } && state.updateRecords { $0.features = [:] }, "Could not clear the household records")
+    _ = try await state.undoImport(batch.id).unwrapped("Could not undo the household import")
+}
+
 @MainActor func checkForesight(state: AppState, relock: () async -> Void) async throws {
     try checkPulseCalculations()
     try await checkFeatures(state, relock: relock)
@@ -173,6 +253,7 @@ private struct SavedFeature: WorkspaceFeature {
     try check(state.personalReady && state.records == saved && state.records.debts.count == 1 && state.records.cushion(for: checking.id) == 200,
               "Planning records did not come back from the encrypted ledger")
 
+    try await checkHousehold(state, relock: relock)
     try check(state.updateRecords { $0 = PlanningRecords() }, "Could not clear the planning records")
     let summary = try await state.undoImport(batch.id).unwrapped("Could not undo the foresight import")
     try check(summary.removedTransactions == rows.count, "Undoing the foresight import left rows behind")

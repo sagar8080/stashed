@@ -20,7 +20,7 @@ struct PaydayView: View {
 
     private var request: Request {
         Request(session: state.session, revision: state.ledgerRevision, currency: state.currency,
-                through: state.throughToday, excluded: state.reviewDecisions.notBills)
+                through: state.throughToday, excluded: state.notRecurring)
     }
 
     var body: some View {

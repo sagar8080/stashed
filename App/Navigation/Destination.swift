@@ -5,7 +5,7 @@ enum Destination: String, CaseIterable, Identifiable {
     case today = "Home", overview = "Overview"
     case transactions = "Transactions", review = "Review", categories = "Categories"
     case spend = "Spending", flow = "Cash flow", charts = "Insights", insights = "Patterns", history = "History"
-    case budgets = "Budgets", savings = "Goals", recurring = "Recurring", opportunities = "Opportunities"
+    case budgets = "Budgets", savings = "Goals", subscriptions = "Subscriptions", recurring = "Recurring", opportunities = "Opportunities"
     case cards = "Cards", accounts = "Accounts", portfolio = "Investments", workbook = "Ask Stashed"
 
     static let dashboards: [Self] = [.charts, .spend, .flow, .portfolio, .opportunities]
@@ -27,6 +27,7 @@ enum Destination: String, CaseIterable, Identifiable {
         case .history: "chart.bar.xaxis"
         case .budgets: "slider.horizontal.3"
         case .savings: "target"
+        case .subscriptions: "play.square.stack"
         case .recurring: "arrow.triangle.2.circlepath"
         case .opportunities: "lightbulb"
         case .cards: "creditcard"
@@ -40,6 +41,7 @@ enum Destination: String, CaseIterable, Identifiable {
     var subtitle: String? {
         switch self {
         case .review: "Confirm payments, transfers and categories"
+        case .subscriptions: "What you could stop paying for"
         case .cards: "The best card for each purchase"
         case .opportunities: "A monthly plan you can adjust"
         default: nil
@@ -63,7 +65,7 @@ enum Area: String, CaseIterable, Identifiable {
         case .home: [.today, .overview]
         case .activity: [.transactions, .review, .categories]
         case .spending: [.spend, .flow, .charts, .insights, .history]
-        case .plan: [.budgets, .savings, .recurring, .opportunities]
+        case .plan: [.budgets, .savings, .subscriptions, .recurring, .opportunities]
         case .cards: [.cards]
         case .accounts: [.accounts]
         case .investments: [.portfolio]

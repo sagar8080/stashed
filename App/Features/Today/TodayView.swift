@@ -629,6 +629,7 @@ extension PossibleProblem {
         case .trialEnded: ("Trial ended", false)
         case .chargeStopped: ("Stopped", false)
         case .renewalDue: ("Renewal", false)
+        case .chargedAfterCancel: ("Charged again", true)
         }
     }
 }

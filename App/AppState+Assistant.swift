@@ -40,7 +40,7 @@ extension AppState {
         guard isReady, !isLocked, let engine = local ? localAssistant : assistantEngine else { return nil }
         let ledger = snapshot, unit = currency, through = throughToday, rev = ledgerRevision, opened = session
         guard !engine.engine.isCloud || CurrencyPrecision.isValid(unit) else { return nil }
-        let ignored = reviewDecisions.notBills, settings = intelligence
+        let ignored = notRecurring, settings = intelligence
         let hidden = journal?.presented.hidden ?? [], invalid = journal?.invalidSources ?? []
         let cache = watched.flatMap { $0.revision == rev && $0.through == through ? $0.recurring : nil }
         let edits = overlay, raw = rawSnapshot

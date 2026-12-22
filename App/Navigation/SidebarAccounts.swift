@@ -6,7 +6,7 @@ import SwiftUI
 /// Only accounts in the display currency are listed, so every subtotal adds up.
 struct AccountGroup: Identifiable {
     enum Kind: String, CaseIterable {
-        case cash = "Cash", credit = "Credit cards", investments = "Investments", loans = "Loans", other = "Other accounts"
+        case cash = "Cash", credit = "Credit cards", investments = "Investments", property = "Property", loans = "Loans", other = "Other accounts"
 
         init(_ kind: AccountKind) {
             switch kind {
@@ -26,7 +26,7 @@ struct AccountGroup: Identifiable {
 
     static func groups(_ accounts: [FinancialAccount], currency: String) -> [AccountGroup] {
         let shown = accounts.filter { $0.currency.caseInsensitiveCompare(currency) == .orderedSame }
-        let byKind = Dictionary(grouping: shown) { Kind($0.kind) }
+        let byKind = Dictionary(grouping: shown) { $0.isProperty ? .property : Kind($0.kind) }
         return Kind.allCases.compactMap { kind in
             byKind[kind].map { AccountGroup(kind: kind, accounts: $0.sorted { ($0.name, $0.id) < ($1.name, $1.id) }) }
         }

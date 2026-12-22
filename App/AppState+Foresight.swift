@@ -240,7 +240,7 @@ extension AppState {
     /// Yearly and quarterly charges due in the next 30 days, in the current currency.
     var upcomingRenewals: [RecurringPayment] {
         guard isReady else { return [] }
-        return analytics.renewals(asOf: throughToday).filter { !reviewDecisions.notBills.contains($0.id) }
+        return analytics.renewals(asOf: throughToday).filter { !notRecurring.contains($0.id) }
     }
 
     // MARK: Why spending changed

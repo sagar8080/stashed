@@ -215,7 +215,7 @@ struct SettingsView: View {
                     return
                 }
                 reminders = true
-                try await PaymentNotifications.refresh(state.snapshot, now: .now, excluding: state.reviewDecisions.notBills)
+                try await PaymentNotifications.refresh(state.snapshot, now: .now, excluding: state.notRecurring)
             } catch {
                 reminders = false
                 forecastReminders = false

@@ -22,7 +22,7 @@ struct AccountLabel: View {
 
     var body: some View {
         HStack(spacing: Space.x3) {
-            Image(systemName: account.kind.ledgerSymbol).font(.role(.heading))
+            Image(systemName: account.ledgerSymbol).font(.role(.heading))
                 .foregroundStyle(Color.textSecondary).frame(width: 27).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Space.x1) {
                 Text(account.name).font(.role(.bodyStrong)).lineLimit(1)

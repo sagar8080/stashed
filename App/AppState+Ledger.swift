@@ -568,7 +568,7 @@ extension AppState {
     }
 
     /// Changes which rows the personal ledger holds, then reloads it in the background.
-    private func changeHistory<Value: Sendable>(_ work: @escaping @Sendable (LedgerStore) throws -> Value) async -> Value? {
+    func changeHistory<Value: Sendable>(_ work: @escaping @Sendable (LedgerStore) throws -> Value) async -> Value? {
         guard personalReady, let store else { return nil }
         let result = ResultBox<Value>()
         let done = await performOperation { [self] in
