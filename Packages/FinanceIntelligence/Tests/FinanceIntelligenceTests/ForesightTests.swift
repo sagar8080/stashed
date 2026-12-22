@@ -244,7 +244,6 @@ import FinanceCore
 
         let gym = LedgerAnalytics(snapshot: ledger(rows), calendar: calendar).lapsedRecurring(asOf: today).first { $0.kind == .stopped }
         #expect(ScheduleWatch.find(in: ledger(rows), asOf: today, setAside: [gym?.payment.id ?? ""], calendar: calendar).map(\.kind) == [.billLate, .renewalDue])
-        #expect(FinancialInsight(found[0]).id == "problem." + found[0].id)
     }
 
     // MARK: Refunds

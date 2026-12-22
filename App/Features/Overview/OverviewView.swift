@@ -431,7 +431,7 @@ private struct OverviewCards {
         }
         // A trend line is of whole months: the month under way would always dip at the end.
         let trendFlows = running ? Array(flows.dropLast()) : flows
-        func income(_ figure: KeyPath<MonthlyCashFlow, Decimal>) -> [Decimal?] {
+        func recorded(_ figure: KeyPath<MonthlyCashFlow, Decimal>) -> [Decimal?] {
             zip(history, trendFlows).map { month, flow in
                 report.cash.recordsIncome(in: month.date) ? flow?[keyPath: figure] : nil
             }
@@ -445,7 +445,7 @@ private struct OverviewCards {
         income = StatCard(label: "Income", value: incomeKnown ? money(flow.netIncome, currency) : "—",
                           change: incomeKnown && priorIncome ? against(flow.netIncome, comparable?.netIncome, risingIsGood: true) : nil, note: incomeNote,
                           explanation: "Income after reversals, excluding transfers" + (running ? ". The trend line is of whole months" : ""),
-                          trend: income(\.netIncome), trendTint: .gain, identifier: "overview-income")
+                          trend: recorded(\.netIncome), trendTint: .gain, identifier: "overview-income")
         spending = StatCard(label: "Spending", value: hasActivity ? money(flow.netSpending, currency) : "—",
                             change: against(flow.netSpending, comparable?.netSpending, risingIsGood: false), note: noPrior,
                             explanation: "Purchases after refunds, excluding transfers",
@@ -455,7 +455,7 @@ private struct OverviewCards {
                        change: incomeKnown && priorIncome ? against(flow.netSavings, comparable?.netSavings, risingIsGood: true, percent: false) : nil,
                        note: incomeNote,
                        explanation: "Income less spending before transfers",
-                       trend: income(\.netSavings), trendTint: .change(flow.netSavings),
+                       trend: recorded(\.netSavings), trendTint: .change(flow.netSavings),
                        trendCrossesZero: true, identifier: "overview-net")
     }
 }

@@ -89,7 +89,7 @@ public struct LedgerHistory: Sendable {
             let complete = !ids.isEmpty && balances.count == ids.count
             result[date] = HistoryMonth(date: date, postedCount: entries.count,
                 postingAccounts: Set(entries.map(\.accountID)), transferCount: entries.filter { $0.isMovement }.count,
-                balanceAccountCount: balances.count, incomeRecorded: cash.recordsIncome(in: date), accountCount: ids.count,
+                incomeRecorded: cash.recordsIncome(in: date), balanceAccountCount: balances.count, accountCount: ids.count,
                 income: observed && cash.recordsIncome(in: date) ? totals.income : nil,
                 spending: observed ? totals.categoryTotals.reduce(0) { $0 + $1.amount } : nil,
                 categories: totals.categoryTotals,
@@ -116,7 +116,7 @@ public struct LedgerHistory: Sendable {
             guard let sample = calendar.date(byAdding: .month, value: -offset, to: end),
                   let date = calendar.dateInterval(of: .month, for: sample)?.start else { return nil }
             return records[date] ?? HistoryMonth(date: date, postedCount: 0, postingAccounts: [], transferCount: 0,
-                balanceAccountCount: 0, incomeRecorded: false, accountCount: accountCount, income: nil, spending: nil, categories: [], netWorth: nil)
+                incomeRecorded: false, balanceAccountCount: 0, accountCount: accountCount, income: nil, spending: nil, categories: [], netWorth: nil)
         }
     }
 }

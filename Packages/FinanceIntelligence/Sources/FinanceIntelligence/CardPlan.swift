@@ -116,10 +116,14 @@ public struct CardPlan: Sendable {
         // Only categories already paid by card: rent from checking can't move to one.
         let purchases = recent.filter { credit.contains($0.accountID) && $0.amount < 0 && RewardCard.earns($0) }
         let byCategory = Dictionary(grouping: purchases) { SpendingCategory.key($0.category) }
-        let spending = byCategory.values.map { rows in (name: rows[0].category, spent: rows.reduce(Decimal.zero) { $0 - $1.amount }) }
-            .sorted { $0.spent == $1.spent ? $0.name < $1.name : $0.spent > $1.spent }
-        cardSpending = spending.reduce(0) { $0 + $1.spent }
-        topCategories = spending.map(\.name)
+        var spending: [(name: String, spent: Decimal)] = []
+        for rows in byCategory.values {
+            let spent: Decimal = rows.reduce(Decimal.zero) { $0 - $1.amount }
+            spending.append((name: rows[0].category, spent: spent))
+        }
+        spending.sort { $0.spent == $1.spent ? $0.name < $1.name : $0.spent > $1.spent }
+        cardSpending = spending.reduce(Decimal.zero) { $0 + $1.spent }
+        topCategories = spending.map { $0.name }
 
         func best(_ category: String, spent: Decimal) -> Pick? {
             // One unit of spending gives the rate the next purchase starts at.
@@ -139,11 +143,16 @@ public struct CardPlan: Sendable {
         }
 
         let choices = PurchaseOptimizer.choices(rows: rows, linked: linked, cards: cards, from: start, through: end, calendar: calendar, digits: digits)
-        categories = Dictionary(grouping: choices) { SpendingCategory.key($0.transaction.category) }.values.map { group in
-            CategoryResult(category: group[0].transaction.category, spent: group.reduce(0) { $0 - $1.transaction.amount },
-                           earned: group.reduce(0) { $0 + $1.earned }, missed: group.reduce(0) { $0 + $1.missed },
-                           rows: group.map(\.transaction).sorted { ($0.date, $0.id) > ($1.date, $1.id) })
-        }.sorted { $0.spent == $1.spent ? $0.category < $1.category : $0.spent > $1.spent }
+        var results: [CategoryResult] = []
+        for group in Dictionary(grouping: choices, by: { SpendingCategory.key($0.transaction.category) }).values {
+            let entries: [LedgerTransaction] = group.map { $0.transaction }
+            let spent: Decimal = entries.reduce(Decimal.zero) { $0 - $1.amount }
+            let earned: Decimal = group.reduce(Decimal.zero) { $0 + $1.earned }
+            let missed: Decimal = group.reduce(Decimal.zero) { $0 + $1.missed }
+            results.append(CategoryResult(category: entries[0].category, spent: spent, earned: earned, missed: missed,
+                                          rows: entries.sorted { ($0.date, $0.id) > ($1.date, $1.id) }))
+        }
+        categories = results.sorted { $0.spent == $1.spent ? $0.category < $1.category : $0.spent > $1.spent }
 
         let payouts = CashbackDeposits.find(in: recent, accounts: accounts, linked: linked)
         unmatchedPayouts = payouts.filter { $0.card == nil }.map(\.transaction)

@@ -77,14 +77,10 @@ extension PulseContent {
         } trailing: {
             gauge.frame(minHeight: 457)
         }
-        LazyVStack { chartTrio { spendingMap } second: { heatStrip } third: { growthPreview } }
-    }
-    func chartTrio<A: View,B: View,C: View>(@ViewBuilder first: () -> A, @ViewBuilder second: () -> B, @ViewBuilder third: () -> C) -> some View {
-        let layout = mainWidth > 940 ? AnyLayout(HStackLayout(spacing: PS.gap)) : AnyLayout(VStackLayout(spacing: PS.gap))
-        return layout {
-            first().frame(minHeight: 369)
-            second().frame(minHeight: 369)
-            third().frame(minHeight: 369)
+        PulsePair(width: mainWidth) {
+            spendingMap.frame(minHeight: 369)
+        } trailing: {
+            heatStrip.frame(minHeight: 369)
         }
     }
     var combo: some View {
