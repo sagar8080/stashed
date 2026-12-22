@@ -4,8 +4,9 @@ Download **Stashed.zip** below. This Developer ID–signed and Apple-notarized a
 
 ### What’s in 1.0.0
 
-- **Follow your money.** See balances and cash flow in Pulse, compare spending in Insights and open the transactions behind a change. Estimated balances are labeled.
+- **Follow your money.** See balances and what is due on Home, compare spending in Insights and open the transactions behind a change. Estimated balances are labeled.
 - **Plan ahead.** Check upcoming bills, track goals and see how changing your monthly contribution affects a projection.
+- **Use the right card.** See the best card for each category, what you earned and missed, and whether each annual fee pays for itself.
 - **Ask in your own words.** Read the answer first, then explore its charts and calculations. Before a cloud request, review the question and choose whether to share it or answer on your Mac. You can stop a slow reply.
 - **Keep your workspace private.** Hide your workspace during screen sharing or press **⌘⇧L** to lock it.
 

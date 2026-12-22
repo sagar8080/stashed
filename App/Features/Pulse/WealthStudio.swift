@@ -229,7 +229,7 @@ private struct DebtPanel: View {
     let state: AppState
     let report: PulseReport
     @State private var editing: FinancialAccount?
-    @State private var extra = 100.0
+    @State private var extra = 0.0
     @State private var plans = [PayoffPlan]()
     struct Input: Equatable, Sendable {
         let debts: [Debt]
@@ -274,6 +274,7 @@ private struct DebtPanel: View {
                     Slider(value: $extra, in: 0...2000, step: 25)
                     Text(value(Decimal(extra))).font(PS.strong)
                 }
+                PulseNote("Assumes monthly interest, fixed minimums and no new charges. Extra payments apply to the two priority plans.")
                 if !plans.isEmpty {
                     Chart {
                         ForEach(plans, id: \.strategy) { plan in
@@ -295,7 +296,6 @@ private struct DebtPanel: View {
                         }
                     }
                 }
-                PulseNote("Monthly interest, fixed minimums and no new charges. Extra payments apply to the two priority plans.")
             }.reportSurface()
         }
         Color.clear.frame(height: 0).task(id: input) {
@@ -363,7 +363,14 @@ private struct DebtEditor: View {
 private struct RetirementPanel: View {
     let state: AppState
     let report: PulseReport
-    @State private var plan = RetirementScenario()
+    @State private var plan = RetirementPanel.blank
+    /// The model's own amounts are placeholders, so a new plan starts without any.
+    private static var blank: RetirementScenario {
+        var plan = RetirementScenario()
+        plan.contribution = 0
+        plan.spending = 0
+        return plan
+    }
     private func amount(_ key: WritableKeyPath<RetirementScenario, Decimal?>) -> Binding<Decimal> {
         Binding(get: { plan[keyPath: key] ?? 0 }, set: { plan[keyPath: key] = $0 })
     }
@@ -376,8 +383,8 @@ private struct RetirementPanel: View {
     var body: some View {
         let invested = report.investments.reduce(Decimal.zero) { $0 + $1.balance }
         let input = Input(scenario: plan, initial: invested)
-        // With no balance and no edits, every number here would be a placeholder.
-        let ready = invested > 0 || plan != RetirementScenario()
+        // Without expenses there is nothing for the investments to cover.
+        let ready = plan.spending > 0 && (invested > 0 || plan.contribution > 0)
         VStack(alignment: .leading, spacing: Space.x4) {
             PulseHeading("Will my investments last?")
             PulseNote("Starting with \(money(invested, report.currency, cents: true)) across reported investment accounts. All amounts in today’s money.")
@@ -399,8 +406,10 @@ private struct RetirementPanel: View {
                 }
             }
             if !ready {
-                PulseNote("No investment balance is recorded. Enter your own assumptions to see a projection that starts from zero.")
+                PulseNote(invested > 0 ? "Enter your monthly expenses to see whether your investments would cover them."
+                          : "No investment balance is recorded. Enter your monthly expenses and savings to see a projection that starts from zero.")
             } else if let result {
+                PulseNote("Median and middle 80% of simulated paths by year. Monthly returns after fees with month-end deposits or withdrawals. Other income offsets expenses before calculating withdrawal tax. Illustrative only.")
                 Text("\(result.successes) of \(result.trials) paths covered all withdrawals").pulseMetric(PS.amount)
                 Chart {
                     ForEach(result.path) { point in
@@ -417,10 +426,9 @@ private struct RetirementPanel: View {
                 let crossing = result.path.first { $0.id <= plan.years && $0.middle >= amountValue(target) }
                 let timing = crossing.map { $0.id == 0 ? "Reached at the start" : "Median reaches it in year \($0.id)" } ?? "Median stays below target before retirement"
                 PulseNote("Financial independence target  \(money(target, report.currency, cents: true)). \(timing). A target does not guarantee the funds will last.")
-                PulseNote("Median and middle 80% of simulated paths by year. Monthly returns after fees with month-end deposits or withdrawals. Other income offsets expenses before calculating withdrawal tax. Illustrative only.")
             } else if invalid { PulseNote("Check your starting balance, savings and withdrawal amounts.") }
             else { ProgressView() }
-        }.reportSurface().onAppear { plan = state.records.scenarios[report.currency] ?? RetirementScenario() }
+        }.reportSurface().onAppear { plan = state.records.scenarios[report.currency] ?? Self.blank }
             .task(id: input) {
                 result = nil
                 invalid = false

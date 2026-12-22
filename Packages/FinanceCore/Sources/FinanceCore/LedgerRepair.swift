@@ -77,6 +77,26 @@ public struct AccountMatch: Sendable, Equatable, Identifiable {
     }
 }
 
+extension AccountMatch {
+    /// The account a statement most likely belongs to, when exactly one fits. `certain` means the last four digits agree.
+    /// A shared bank and type is only a hint, because a person can hold two alike.
+    public static func destination(kind: AccountKind?, institution: String?, suffix: String?, currency: String?,
+                                   in accounts: [FinancialAccount], suffixes: [String: String] = [:]) -> (account: FinancialAccount, certain: Bool)? {
+        let possible = accounts.filter { account in
+            (kind == nil || account.kind == kind) && (currency.map { account.currency.caseInsensitiveCompare($0) == .orderedSame } ?? true)
+        }
+        if let suffix, suffix.count == 4 {
+            let same = possible.filter { suffixes[$0.id] == suffix || $0.name.split(whereSeparator: { !$0.isNumber }).contains { $0 == suffix } }
+            if same.count == 1 { return (same[0], true) }
+            if same.count > 1 { return nil }
+        }
+        guard kind != nil, let institution = institution.map(MerchantText.normalized), !institution.isEmpty else { return nil }
+        // Known digits that differ rule an account out.
+        let alike = possible.filter { MerchantText.normalized($0.institution) == institution && (suffix == nil || suffixes[$0.id] == nil) }
+        return alike.count == 1 ? (alike[0], false) : nil
+    }
+}
+
 /// What merging one account into another did.
 public struct MergeSummary: Sendable, Equatable {
     /// Transactions carried into the kept account.

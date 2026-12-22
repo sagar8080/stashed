@@ -51,6 +51,8 @@ struct StatementDraftReview: View {
 private struct StatementDraftEditor: View {
     @Bindable var state: AppState
     let source: StatementDraft
+    /// The account this statement looks like it belongs to.
+    private let suggestion: (account: FinancialAccount, certain: Bool)?
     @Binding var hasChanges: Bool
     @State private var draft: StatementDraft
     @State private var target: ImportAccountDraft
@@ -70,6 +72,10 @@ private struct StatementDraftEditor: View {
         if let closing = source.closing {
             destination.balance = (closing > 0 ? "+" : "") + NSDecimalNumber(decimal: closing).stringValue
         }
+        let match = AccountMatch.destination(kind: source.kind, institution: source.institution, suffix: source.suffix, currency: source.currency,
+                                             in: state.snapshot.accounts, suffixes: state.overlay.accountSuffixes)
+        if let match, match.certain { destination.target = .existing(match.account.id) }
+        suggestion = match
         _target = State(initialValue: destination)
     }
 
@@ -110,6 +116,18 @@ private struct StatementDraftEditor: View {
                 VStack(alignment: .leading, spacing: Space.x3) {
                     ImportAccountFields(draft: $target, available: accounts, manual: false,
                         suffixes: state.overlay.accountSuffixes, fixedBalance: draft.closing != nil, fixedDate: draft.end != nil)
+                    if let suggestion {
+                        if target.target == .existing(suggestion.account.id) {
+                            Caption(suggestion.certain ? "Chosen because the statement and the account both end in \(source.suffix ?? "")." : "Check that this is the right account before adding.")
+                                .accessibilityIdentifier("import-suggestion")
+                        } else if target.target == .choose {
+                            HStack(spacing: Space.x3) {
+                                Caption("This looks like \(state.label(for: suggestion.account)): same bank and account type.")
+                                Button("Use this account") { target.target = .existing(suggestion.account.id) }.controlSize(.small)
+                                    .accessibilityIdentifier("import-use-suggestion")
+                            }
+                        }
+                    }
                     if let opening = draft.opening {
                         Text("Opening balance \(evidenceMoney(opening, unit))").font(.role(.body))
                     }
@@ -121,22 +139,15 @@ private struct StatementDraftEditor: View {
                             editing = .init(date: draft.end ?? target.asOf, merchant: "", amount: 0, category: "Other")
                         }.accessibilityIdentifier("review-add-row")
                     }
-                    LazyVStack(spacing: Space.x1) {
-                        ForEach(draft.rows) { row in
-                            let merchant = state.overlay.statementMerchant(row.merchant)
-                            HStack {
-                                Text(row.date.formatted(.dateTime.month(.abbreviated).day())).frame(width: 60, alignment: .leading)
-                                Text(merchant).lineLimit(1).help(merchant)
-                                Spacer()
-                                Text(evidenceMoney(row.amount, unit, signed: true)).monospacedDigit()
-                                    .foregroundStyle(CurrencyPrecision.isExact(row.amount, currency: unit) ? Color.text : Color.attention)
-                                Button("Edit") { editing = row }.accessibilityIdentifier("review-edit-row")
-                                Button { draft.rows.removeAll { $0.id == row.id } } label: {
-                                    Image(systemName: "minus.circle")
-                                }.accessibilityLabel("Remove transaction").help("Remove a duplicate from this draft")
-                            }.font(.role(.body)).padding(.vertical, Space.x1)
-                            Divider()
+                    let questions = decisions
+                    let open = draft.rows.filter { questions[$0.id] != nil }, ready = draft.rows.filter { questions[$0.id] == nil }
+                    LazyVStack(alignment: .leading, spacing: Space.x1) {
+                        if !open.isEmpty {
+                            Text("Needs a decision (\(open.count))").font(.role(.bodyStrong)).accessibilityIdentifier("review-decisions")
+                            ForEach(open) { entry($0, question: questions[$0.id]) }
+                            if !ready.isEmpty { Text("Ready to add (\(ready.count))").font(.role(.bodyStrong)).padding(.top, Space.x3) }
                         }
+                        ForEach(ready) { entry($0, question: nil) }
                     }
                 }.padding(.trailing, Space.x1)
             }
@@ -168,6 +179,43 @@ private struct StatementDraftEditor: View {
         }
         .onChange(of: draft.rows != source.rows, initial: true) { hasChanges = draft.rows != source.rows }
         .onDisappear { state.errorMessage = nil }
+    }
+
+    /// Entries to look at before adding, with the reason. Everything else can go in as it is.
+    private var decisions: [UUID: String] {
+        var result: [UUID: String] = [:], seen = Set<String>()
+        let recorded = Set(state.rawSnapshot.transactions.filter { $0.accountID == account?.id }.map { key($0.date, $0.amount, $0.merchant) })
+        for row in draft.rows {
+            let id = key(row.date, row.amount, row.merchant)
+            if !CurrencyPrecision.isExact(row.amount, currency: unit) { result[row.id] = "The amount has too many decimal places for \(unit)." }
+            else if row.merchant.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { result[row.id] = "The description is missing." }
+            else if recorded.contains(id) { result[row.id] = "Already in this account. Matching entries are not added twice." }
+            else if seen.contains(id) { result[row.id] = "Listed twice with the same date and amount. Remove one if it is a repeat." }
+            seen.insert(id)
+        }
+        return result
+    }
+
+    private func key(_ date: Date, _ amount: Decimal, _ merchant: String) -> String {
+        "\(Calendar.current.startOfDay(for: date).timeIntervalSinceReferenceDate)|\(amount)|" + MerchantName.key(merchant)
+    }
+
+    private func entry(_ row: StatementDraft.Entry, question: String?) -> some View {
+        let printed = state.overlay.statementMerchant(row.merchant), merchant = MerchantName.readable(printed)
+        return VStack(alignment: .leading, spacing: Space.x1) {
+            HStack {
+                Text(row.date.formatted(.dateTime.month(.abbreviated).day())).frame(width: 60, alignment: .leading)
+                Text(merchant).lineLimit(1).help(printed)
+                Spacer()
+                Text(evidenceMoney(row.amount, unit, signed: true)).monospacedDigit()
+                    .foregroundStyle(CurrencyPrecision.isExact(row.amount, currency: unit) ? Color.text : Color.attention)
+                Button("Edit") { editing = row }.accessibilityLabel("Edit " + merchant).accessibilityIdentifier("review-edit-row")
+                Button { draft.rows.removeAll { $0.id == row.id } } label: { Image(systemName: "minus.circle") }
+                    .accessibilityLabel("Remove " + merchant).help("Remove a duplicate from this draft")
+            }.font(.role(.body)).padding(.top, Space.x1)
+            if let question { StatusLabel(question, .attention) }
+            Divider()
+        }
     }
 
     private func figure(_ label: String, _ amount: String) -> some View {

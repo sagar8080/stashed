@@ -23,6 +23,8 @@ struct InsightWorkspace: View {
             PlanningHeading(title: "Financial review") {
                 if ready { Text(insights.count.formatted() + (insights.count == 1 ? " finding" : " findings")).font(.role(.body)).foregroundStyle(Color.textSecondary) }
             }
+            CoverageNote(AppState.count(state.snapshot.accounts.filter { $0.currency.caseInsensitiveCompare(state.currency) == .orderedSame }.count, "account")
+                         + ", records through " + min(state.periodEnd, state.recordsThrough).formatted(date: .abbreviated, time: .omitted))
             PlanningRule()
             if !ready {
                 ProgressView("Checking for changes").controlSize(.small)

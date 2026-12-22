@@ -21,7 +21,7 @@ extension PulseContent {
         min(limit(item),max(0, session.cuts[item.id] ?? (report.increases.prefix(2).contains(where: { $0.id == item.id }) ? item.maxCut : 0)))
     }
     var freed: Decimal { levers.reduce(0) { $0 + cut($1) } }
-    var deposit: Decimal { session.deposit ?? (freed > 0 ? freed : 100) }
+    var deposit: Decimal { session.deposit ?? freed }
     var rates: [Int] { [-3,0,5,8] }
     var tones: [Color] { [PS.peach,PS.slate,PS.accent,PS.sea] }
     func projection(_ years: Int, _ rate: Int) -> Decimal {
@@ -29,27 +29,22 @@ extension PulseContent {
     }
 
     @ViewBuilder var scenarios: some View {
-        PulsePair(width:mainWidth) {
-            growthPanel(full:true).frame(minHeight:457)
-        } trailing: {
-            controls.frame(minHeight:457)
-        }
-        PulsePair(width:mainWidth) {
-            matrix.frame(minHeight:369)
-        } trailing: {
-            delay.frame(minHeight:369)
+        controls
+        if deposit > 0 {
+            growthPanel(full:true)
+            PulsePair(width:mainWidth) {
+                matrix.frame(minHeight:369)
+            } trailing: {
+                delay.frame(minHeight:369)
+            }
         }
     }
     @ViewBuilder var portfolio: some View {
-        PulsePair(width:mainWidth) {
-            growthPanel(full:false).frame(minHeight:493)
-        } trailing: {
-            controls.frame(minHeight:493)
-        }
-        PulsePair(width:mainWidth) {
-            matrix.frame(minHeight:350)
-        } trailing: {
-            allocation.frame(minHeight:350)
+        allocation
+        controls
+        if deposit > 0 {
+            growthPanel(full:false)
+            matrix
         }
     }
     var allocation: some View {
@@ -92,7 +87,7 @@ extension PulseContent {
             HStack { Text(value(0)); Spacer(); Text(value(Decimal(maximum))) }.font(PS.small)
             VStack(alignment:.leading,spacing:Space.x3) {
                 Label("Use your spending plan",systemImage:"lightbulb").foregroundStyle(PS.accent).font(PS.strong)
-                PulseNote(freed == 0 ? "Try a hypothetical amount or choose a cut in your spending plan." : "If you repeat the proposed cuts, you could invest \(value(freed)) each month.")
+                PulseNote(freed == 0 ? "Set an amount to see projections, or choose a cut in your spending plan." : "If you repeat the proposed cuts, you could invest \(value(freed)) each month.")
                 HStack {
                     if freed > 0 {
                         Button("Use " + value(freed)) { session.deposit = freed }.buttonStyle(PulseAction(primary: true))
@@ -103,8 +98,7 @@ extension PulseContent {
                     }
                 }
             }.pulseTile(PS.panel)
-            Spacer(minLength:0)
-            PulseNote("Fixed annual rates, compounded monthly. Deposits at month end. Before taxes and fees. Losses are possible.")
+            PulseNote("Projections assume fixed annual rates of −3%, 0%, 5% and 8%, compounded monthly, with deposits at month end. Before taxes and fees. Losses are possible.")
         }.pulseCard(PS.tint)
     }
     private func growthPanel(full: Bool) -> some View {
@@ -173,34 +167,8 @@ extension PulseContent {
             }
         }.chartYAxis(small ? .hidden : .automatic).chartXAxis { AxisMarks(values:[0,years/2,years]) }
     }
-    var growthPreview: some View {
-        VStack(alignment:.leading,spacing:Space.x3) {
-            HStack {
-                Text("Your next 10 years").font(PS.heading)
-                Spacer()
-                Button { session.deposit=freed > 0 ? freed : deposit; session.years=1; session.cursor=nil; show(.charts,3) } label: {
-                    Image(systemName:"arrow.up.right").frame(width:30,height:30).background(PS.bright.opacity(0.12),in:Circle())
-                }.buttonStyle(.pressable).accessibilityLabel("Compare scenarios")
-            }
-            Text(freed > 0 ? value(freed)+" monthly from your spending plan" : value(deposit)+" monthly, illustrative only").font(PS.note)
-            Text(value(PulseProjection.value(monthly:freed > 0 ? freed : deposit,months:120,rate:5))).pulseMetric()
-            Text("At a hypothetical 5% annual return").font(PS.note)
-            if freed > 0 || deposit > 0 {
-                fan(monthly:freed > 0 ? freed : deposit,years:10).frame(height:140).environment(\.colorScheme,.dark)
-                HStack(spacing:Space.x4) {
-                    ForEach(rates.indices,id:\.self) { i in
-                        HStack { Circle().fill(i==2 ? PS.bright : tones[i]).frame(width:9,height:9); Text("\(rates[i])%") }
-                    }
-                }.font(PS.small)
-            } else {
-                Spacer()
-                Button("Try a monthly amount") { show(.charts,3) }.buttonStyle(PulseAction())
-            }
-        }.foregroundStyle(PS.bright).padding(PS.inset).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-            .background(PS.night,in:RoundedRectangle(cornerRadius:PS.radius))
-    }
     private var matrix: some View {
-        let amounts = Array(Set([Decimal(50),100,250,500,deposit])).sorted()
+        let amounts = Array(Set([Decimal(50),100,250,500,deposit].filter { $0 > 0 })).sorted()
         let scale = max(1,PulseProjection.value(monthly:amounts.last ?? 500,months:session.horizon*12,rate:8))
         return VStack(alignment:.leading,spacing:Space.x3) {
             PulseHeading("Deposit × annual return") { show(.portfolio) }

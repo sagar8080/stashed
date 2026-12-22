@@ -152,14 +152,17 @@ import SwiftUI
     @MainActor private static func run() async throws {
         let screens = ScreenDirectory.results(for: "")
         guard screens.count == Destination.allCases.count, Set(screens) == Set(Destination.allCases),
-              WorkspaceSidebar.pinned.prefix(2).elementsEqual([.pulse, .overview]),
+              Set(Area.allCases.flatMap(\.destinations)) == Set(Destination.allCases),
+              Area.allCases.flatMap(\.destinations).count == Destination.allCases.count,
+              Set(ScreenDirectory.columns.flatMap { $0 }) == Set(Area.allCases),
+              Set(Area.allCases.map(\.shortcut)).count == Area.allCases.count,
               ScreenDirectory.results(for: " overVIEW ") == [.overview],
               ScreenDirectory.results(for: "cash flow") == [.flow],
               ScreenDirectory.results(for: "no-such-page").isEmpty else {
             print("Sidebar destinations or search failed")
             throw CancellationError()
         }
-        print("Pinned Overview and search for all \(screens.count) screens passed")
+        print("Areas and search for all \(screens.count) screens passed")
         let suite = "com.stashed.probe." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defaults.setVolatileDomain(["personalWorkspace": false, "autoSync": false, "paymentReminders": false],
@@ -235,10 +238,10 @@ import SwiftUI
             print("Bank activity layout passed")
         }
         let destinations: [Destination] = [
-            .pulse, .charts, .spend, .flow, .portfolio, .goalJourney, .opportunities, .workbook, .pulse,
-            .today, .overview, .transactions, .recurring, .history, .accounts, .budgets, .review, .categories,
-            .netWorth, .savings, .cards, .shopping, .workbook, .insights, .today, .overview, .transactions,
-            .netWorth, .history, .overview
+            .today, .charts, .spend, .flow, .portfolio, .opportunities, .workbook, .today,
+            .overview, .transactions, .recurring, .history, .accounts, .budgets, .review, .categories,
+            .savings, .cards, .workbook, .insights, .today, .overview, .transactions,
+            .accounts, .history, .overview
         ]
         guard Set(destinations) == Set(Destination.allCases) else {
             print("Missing a navigation destination")

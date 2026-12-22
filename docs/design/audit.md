@@ -6,14 +6,14 @@ Use [the design system](../../DESIGN.md) for every destination. Check new screen
 
 | Area | Expected behavior |
 | --- | --- |
-| Pulse and Insights | All available net worth history opens by default. Missing balances break the line. Estimates remain labeled when an account is excluded. Transfer-only months without coverage leave gaps in the average. |
+| Home and Insights | All available net worth history opens by default. Missing balances break the line. Estimates remain labeled when an account is excluded. Transfer-only months without coverage leave gaps in the average. |
 | Spending and Cash flow | Categories use the same colors across views. Refunds affect net spending. Follow a branch to its transactions. |
 | Investments, Goals and Opportunities | Chart points agree with the projection at the selected horizon. Saving more is a hypothetical change. Switching currency clears the scenario. |
 | Ask Stashed | The answer precedes supporting figures. A cloud approval names the recipient and shows the reviewed wording, with local and cancel actions. Stop remains available during preparation and response. No internal messages appear in the conversation. |
-| Today, Overview and Recurring | Forecast dates stay independent of the month in the other tools. Overview opens across all time. Calendar and month controls agree. |
-| Accounts, Net Worth and History | Missing reports stay distinct from zero. Changing account or currency resets the relevant selection. |
+| Home, Overview and Recurring | Forecast dates stay independent of the month in the other tools. Overview opens across all time. Calendar and month controls agree. |
+| Accounts and History | Missing reports stay distinct from zero. Changing account or currency resets the relevant selection. |
 | Transactions, Review and Categories | The amount remains visible at compact width. Switching time periods clears a previous day selection. Merchant privacy changes invalidate pending approvals. |
-| Budgets, Savings, Credit Cards, Shopping and Patterns | Actions lead to editable plans or evidence. Changing currency dismisses an open plan editor. |
+| Budgets, Goals, Cards and Patterns | Actions lead to editable plans or evidence. Changing currency dismisses an open plan editor. |
 | Settings, imports and recovery | Settings separates banking, general preferences, assistants, privacy and backups. Screen sharing hides Settings and the menu balance. Locking closes the personal workspace. |
 
 ## Repeatable checks

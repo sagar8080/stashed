@@ -116,7 +116,7 @@ final class PlanningUITests: XCTestCase {
         }
 
         app.navigateToArea("3")
-        screen("Savings")
+        screen("Goals")
         click("goal-new")
         fill("plan-name", "Fixture bicycle")
         fill("plan-value", "800")
@@ -137,25 +137,32 @@ final class PlanningUITests: XCTestCase {
         click("plan-confirm-delete")
         hasValue("goal-picker", "Emergency fund")
 
-        screen("Shopping")
+        // Cards: the sample's two cards, a new one, and the purchase it wins.
+        app.navigateToArea("7")
+        XCTAssertTrue(element("card-picks").waitForExistence(timeout: 8))
+        click("card-new")
+        fill("card-name", "Fixture Grocer")
+        fill("card-base", "1")
+        click("card-add-bonus")
+        fill("card-bonus-rate", "4")
+        XCTAssertFalse(element("card-save").isEnabled)
+        click("card-bonus-categories")
+        let groceries = app.menuItems["Groceries"].firstMatch
+        XCTAssertTrue(groceries.waitForExistence(timeout: 5))
+        groceries.click()
+        click("card-save")
+        XCTAssertTrue(element("card-save").waitForNonExistence(timeout: 6))
         fill("shop-amount", "100")
+        element("shop-category").click()
+        app.menuItems["Groceries"].firstMatch.click()
         let reward = app.descendants(matching: .any).matching(NSPredicate(
             format: "identifier BEGINSWITH %@ AND (value == %@ OR label == %@ OR title == %@)",
-            "shop-reward-", "$2.00", "$2.00", "$2.00"
+            "shop-reward-", "$4.00", "$4.00", "$4.00"
         )).firstMatch
         XCTAssertTrue(reward.waitForExistence(timeout: 6))
-        reward.click()
-        // A sheet's controls enter the accessibility tree before the presentation
-        // animation has settled. Wait for the actual hit target on both sides of dismissal.
-        let close = element("shop-detail-close")
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"), object: close)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed)
-        close.click()
-        XCTAssertTrue(close.waitForNonExistence(timeout: 8))
-        let insights = app.buttons["Patterns"].firstMatch
-        let restored = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"), object: insights)
-        XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 8), .completed)
-        insights.click()
+
+        app.navigateToArea("6")
+        screen("Patterns")
         click("insight-subscriptions.detected")
         let receipt = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "plan-entry-")).firstMatch
         XCTAssertTrue(receipt.waitForExistence(timeout: 6))

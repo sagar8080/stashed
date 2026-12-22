@@ -30,7 +30,7 @@ Unzip the signed and notarized app, move Stashed to Applications and open it. To
 
 1. **Set up your personal workspace.** You need Touch ID to create it. Keep the recovery key somewhere safe, separate from your Mac and its backups.
 2. **Add your accounts** with **⌘N**. Choose Plaid, SimpleFIN, a manual balance or a statement. Press **⌘I** to import PDF, CSV, XLSX, OFX or QFX files. Statements are optional for connected accounts.
-3. **Check coverage.** Include the accounts on both sides of your transfers, especially checking, savings and credit cards. Choose **Overview** at the top of the sidebar for all recorded activity in one currency, or switch to **Monthly**. The import receipt flags drafts that need attention. They stay out of totals until posted.
+3. **Check coverage.** Include the accounts on both sides of your transfers, especially checking, savings and credit cards. Choose **Home ▸ Overview** for all recorded activity in one currency, or switch to **Month**. The import receipt flags drafts that need attention. They stay out of totals until posted.
 
 [User guide](docs/guide.md) · [Account coverage](docs/guide.md#what-to-include-for-a-complete-picture) · [Resolve a balance difference](docs/guide.md#when-the-balances-differ)
 
@@ -38,13 +38,14 @@ Unzip the signed and notarized app, move Stashed to Applications and open it. To
 
 | Question | Where to look |
 | --- | --- |
-| How am I doing? | **Pulse** brings net worth history, monthly spending, cash flow and upcoming payments together. |
+| How am I doing? | **Home** shows what is safe to spend, what needs attention, what is due and how your net worth moved. |
 | Is this a trend? | **Insights → Trends** compares monthly bars with a rolling average. Check budget usage on the gauge and category shares in the treemap. |
 | What drove the change? | **Insights → Changes** pairs a waterfall with merchant comparisons and a bubble chart of purchase frequency and size. |
 | When do I spend most? | **Insights → Calendar** puts individual purchases on a scatter plot and daily totals on a calendar. Test a change against the balance forecast. |
 | Where did my paycheck go? | **Cash flow** traces income through a Sankey diagram. **Spending** takes you from a slice of the category donut to the underlying purchases. |
 | What if I saved more? | **Goals** compares timelines. **Investments** and **Insights → What if** show how contributions, time and hypothetical returns affect the outcome. |
-| What can I spend before payday? | In **All screens**, open **Today** to preview a purchase, **Recurring** to check upcoming bills or **Budgets** to adjust limits. |
+| What can I spend before payday? | Preview a purchase on **Home**. Under **Plan**, open **Recurring** to check upcoming bills or **Budgets** to adjust limits. |
+| Which card should I use? | **Cards** picks the best card for each category, estimates what you earned and missed, and weighs each annual fee. |
 
 **Ask Stashed** supports follow-up questions. Try “Why did my spending change last month?” and then “What if we exclude rent?” Check the calculation and account coverage before acting on the answer. [How Ask works](docs/guide.md#ask-a-question)
 

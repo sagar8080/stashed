@@ -2,7 +2,7 @@ import XCTest
 
 final class OverviewUITests: XCTestCase {
     @MainActor
-    func testOverviewIsPinnedAndReopensAllTime() {
+    func testOverviewOpensFromHomeAndSwitchesPeriod() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-personalWorkspace", "NO", "-ApplePersistenceIgnoreState", "YES",
@@ -10,18 +10,18 @@ final class OverviewUITests: XCTestCase {
         app.launch()
         defer { app.terminate() }
         let window = app.windows.firstMatch
-        let overview = window.buttons["pulse-overview"].firstMatch
-        XCTAssertTrue(overview.waitForExistence(timeout: 12))
-        XCTAssertTrue(overview.isHittable)
+        XCTAssertTrue(window.buttons["area-home"].firstMatch.waitForExistence(timeout: 12))
+        let overview = window.buttons["Overview"].firstMatch
+        XCTAssertTrue(overview.waitForExistence(timeout: 8))
         overview.click()
-        let monthly = window.radioButtons["Monthly"].firstMatch
-        XCTAssertTrue(monthly.waitForExistence(timeout: 8))
-        monthly.click()
         let month = window.descendants(matching: .any)["overview-month"].firstMatch
+        let allTime = window.radioButtons["All time"].firstMatch
+        XCTAssertTrue(allTime.waitForExistence(timeout: 8))
+        XCTAssertFalse(month.exists)
+        window.radioButtons["Month"].firstMatch.click()
         XCTAssertTrue(month.waitForExistence(timeout: 5))
-        overview.click()
+        allTime.click()
         XCTAssertTrue(month.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(window.radioButtons["All Time"].firstMatch.exists)
     }
 
     @MainActor
@@ -88,7 +88,7 @@ final class OverviewUITests: XCTestCase {
         overview.click()
         let income = window.descendants(matching: .any).matching(identifier: "overview-income").firstMatch
         XCTAssertTrue(income.waitForExistence(timeout: 8))
-        XCTAssertTrue(window.radioButtons["All Time"].firstMatch.exists)
+        XCTAssertTrue(window.radioButtons["All time"].firstMatch.exists)
         XCTAssertFalse(window.descendants(matching: .any).matching(identifier: "overview-month").firstMatch.exists)
         // Scrolling past the balance chart must leave All Time selected.
         let sections = window.descendants(matching: .any).matching(identifier: "overview-sections").firstMatch
@@ -181,19 +181,19 @@ final class OverviewUITests: XCTestCase {
         }
 
         func screen(_ title: String, line: UInt = #line) {
-            let segment = title == "Monthly" ? window.radioButtons[title].firstMatch : window.buttons[title].firstMatch
+            let segment = title == "Month" ? window.radioButtons[title].firstMatch : window.buttons[title].firstMatch
             XCTAssertTrue(segment.waitForExistence(timeout: 6), "Missing the \(title) screen", line: line)
             segment.click()
         }
 
-        // The window opens on Today, with the sample's safe-to-spend figure and forecast.
+        // The window opens on Home, with the sample's safe-to-spend figure and forecast.
         XCTAssertTrue(item("today-safe").waitForExistence(timeout: 8))
         XCTAssertTrue(item("today-forecast").exists)
-        capture("Stashed — Today")
+        capture("Stashed — Home")
         screen("Overview")
-        XCTAssertTrue(window.radioButtons["All Time"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertTrue(window.radioButtons["All time"].firstMatch.waitForExistence(timeout: 6))
         XCTAssertFalse(item("overview-month").exists)
-        screen("Monthly")
+        screen("Month")
         expectText("overview-month", "November 2026")
         expectText("overview-worth", "$48,250")
         capture("Stashed — November overview")
@@ -271,9 +271,9 @@ final class OverviewUITests: XCTestCase {
         click("rail-flow")
         XCTAssertTrue(item("flow-groceries").waitForExistence(timeout: 6))
         screen("Overview")
-        XCTAssertTrue(window.radioButtons["All Time"].firstMatch.waitForExistence(timeout: 6))
+        XCTAssertTrue(window.radioButtons["All time"].firstMatch.waitForExistence(timeout: 6))
         XCTAssertFalse(item("overview-month").exists)
-        screen("Monthly")
+        screen("Month")
         expectText("overview-month", "November 2026")
         capture("Stashed — resized overview")
         click("overview-spending")
@@ -291,8 +291,11 @@ final class PulseUITests: XCTestCase {
         app.launch()
         defer { app.terminate() }
         let window = app.windows.firstMatch
-        XCTAssertTrue(window.staticTexts["Financial pulse"].waitForExistence(timeout: 12))
-        window.buttons["pulse-charts"].firstMatch.click()
+        XCTAssertTrue(window.buttons["area-spending"].firstMatch.waitForExistence(timeout: 12))
+        window.buttons["area-spending"].firstMatch.click()
+        let insights = window.buttons["Insights"].firstMatch
+        XCTAssertTrue(insights.waitForExistence(timeout: 8))
+        insights.click()
         for (lens, heading) in [("Changes", "What moved spending?"), ("Calendar", "Individual purchases"),
                                 ("What if", "Monthly investment"), ("Trends", "Monthly budget")] {
             let tab = window.buttons[lens].firstMatch

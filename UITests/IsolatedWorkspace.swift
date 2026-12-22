@@ -11,7 +11,7 @@ extension XCUIApplication {
         activate()
         let window = windows["Stashed UI Test Workspace"]
         // Another running Stashed instance can leave this test instance with only its menu.
-        // Navigate > Today presents the window and leaves the personal ledger locked.
+        // Navigate > Home presents the window and leaves the personal ledger locked.
         if !window.waitForExistence(timeout: 3) { typeKey("1", modifierFlags: .command) }
         return window
     }

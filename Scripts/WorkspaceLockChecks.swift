@@ -258,7 +258,7 @@ struct Failure: Error, CustomStringConvertible {
         owner.reply = .allow
         await state.openPersonal()
         try check(state.isReady && !state.isSample && state.rawSnapshot == original && state.snapshot == EconomicLedger(snapshot: original).presented.snapshot, "Fresh personal switch failed")
-        try check(state.destination != .shopping && state.purchaseAmount.isEmpty && state.purchaseMerchant.isEmpty,
+        try check(state.destination != .cards && state.purchaseAmount.isEmpty && state.purchaseMerchant.isEmpty,
                   "A purchase queued during the denied switch was replayed")
         try await checkAutomaticIntake(state: state, folder: folder)
         try await checkStatementBatch(state: state, folder: folder)

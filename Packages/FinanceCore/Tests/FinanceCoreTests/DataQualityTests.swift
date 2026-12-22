@@ -238,6 +238,23 @@ private func row(_ id: String, _ date: Date, _ merchant: String, _ amount: Decim
     #expect(AccountMatch.suggestions([statement, card], calendar: calendar).isEmpty)
 }
 
+@Test func aStatementFindsItsAccountByDigitsAndOnlyHintsFromTheBank() {
+    let checking = FinancialAccount(id: "a", name: "Checking (4411)", institution: "Harbor", kind: .checking, currency: "USD", balance: 1, asOf: day(11, 9))
+    let second = FinancialAccount(id: "b", name: "Checking (9020)", institution: "Harbor", kind: .checking, currency: "USD", balance: 1, asOf: day(11, 9))
+    let card = FinancialAccount(id: "c", name: "Rewards", institution: "Harbor", kind: .credit, currency: "USD", balance: -1, asOf: day(11, 9))
+    func find(_ kind: AccountKind?, _ suffix: String?, currency: String = "USD", suffixes: [String: String] = [:]) -> (String, Bool)? {
+        AccountMatch.destination(kind: kind, institution: "HARBOR", suffix: suffix, currency: currency, in: [checking, second, card], suffixes: suffixes)
+            .map { ($0.account.id, $0.certain) }
+    }
+    #expect(find(.checking, "9020")! == ("b", true))
+    #expect(find(.credit, "7788", suffixes: ["c": "7788"])! == ("c", true))
+    // One card at this bank, digits unknown: a hint. Digits known to differ: nothing.
+    #expect(find(.credit, "7788")! == ("c", false))
+    #expect(find(.credit, "7788", suffixes: ["c": "1234"]) == nil)
+    #expect(find(.checking, nil) == nil)
+    #expect(find(.checking, "4411", currency: "EUR") == nil)
+}
+
 // MARK: Budgets
 
 @Test func uncoveredSpendingLeavesOutWhatABudgetOrItsGroupCoversAndTransfers() {

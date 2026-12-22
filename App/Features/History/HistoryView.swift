@@ -132,7 +132,8 @@ struct HistoryView: View {
                 let currency = current.query.currency
                 let span = first.date == last.date ? shortDate(last.date) : shortDate(first.date) + " – " + shortDate(last.date)
                 HStack(spacing: Space.x2) {
-                    Caption(span).accessibilityIdentifier("history-span")
+                    CoverageNote(total == points.count ? span : span + ", \(total) of \(AppState.count(points.count, "month")) with enough records", incomplete: total < points.count)
+                        .accessibilityIdentifier("history-span")
                     Spacer(minLength: Space.x1)
                     if metric == .spending {
                         Picker("Spending category", selection: Binding(get: { selectedCategory ?? "" }, set: { category = $0 })) {
