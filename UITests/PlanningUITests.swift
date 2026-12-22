@@ -39,7 +39,8 @@ final class PlanningUITests: XCTestCase {
         XCTAssertTrue(item("budget-move-preview-to").waitForExistence(timeout: 5))
         capture("Preview")
         click("budget-move-save")
-        XCTAssertTrue(app.staticTexts["$720"].waitForExistence(timeout: 5))
+        let limit = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "720"), object: app.textFields["budget-limit"].firstMatch)
+        XCTAssertEqual(XCTWaiter.wait(for: [limit], timeout: 5), .completed, "Groceries should have the $20 moved to it")
         click("budget-ledger")
         XCTAssertTrue(item("ledger-clear-filters").waitForExistence(timeout: 6))
         let expected = [("ledger-count", "4 entries"), ("ledger-spending", "$620")].map { id, text in
@@ -202,7 +203,8 @@ final class PlanningUITests: XCTestCase {
                 field.typeKey("a", modifierFlags: .command)
                 field.typeText("Travel card")
             }
-            app.buttons[choice].firstMatch.click()
+            // The Touch Bar repeats the alert's buttons, so press the one in the alert.
+            window.sheets.firstMatch.buttons[choice].firstMatch.click()
         }
         names("Everyday Cash Card")
         row.click()

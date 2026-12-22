@@ -54,10 +54,10 @@ struct EmptyMessage<Extra: View>: View {
             }
             VStack(spacing: Space.x2) {
                 if scene == nil { Image(systemName: symbol).pulseSymbol().accessibilityHidden(true) }
-                Text(title).font(PS.heading).foregroundStyle(PS.ink).multilineTextAlignment(.center)
+                Text(title).font(PS.heading).foregroundStyle(PS.ink).multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
                 Text(detail).font(PS.note).foregroundStyle(PS.secondary).multilineTextAlignment(.center)
                     .frame(maxWidth: 420)
-            }.accessibilityElement(children: .combine)
+            }
             extra()
         }.frame(maxWidth: .infinity).padding(.top, scene == nil ? Space.x8 : 0).padding(.bottom, scene == nil ? Space.x8 : Space.x4)
     }

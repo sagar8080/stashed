@@ -121,7 +121,7 @@ final class OverviewUITests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-personalWorkspace", "NO", "-ApplePersistenceIgnoreState", "YES", "-menuBarEnabled", "NO",
-                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-stashedScrollY", "810"]
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-stashedScrollY", "1400"]
         app.launch()
         let window = app.windows.firstMatch
         app.navigateToArea("1")
@@ -256,6 +256,8 @@ final class OverviewUITests: XCTestCase {
         XCTAssertTrue(checking.waitForExistence(timeout: 6))
         // The sidebar also names the account, so wait for a control only Accounts has.
         XCTAssertTrue(window.radioButtons["All accounts"].firstMatch.waitForExistence(timeout: 6))
+        // Overview is a tab of Home.
+        app.navigateToArea("1")
         screen("Overview")
         expectText("overview-worth", "$48,250")
         app.buttons["Add data"].firstMatch.click()

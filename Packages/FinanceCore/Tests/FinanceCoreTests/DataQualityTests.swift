@@ -514,6 +514,27 @@ private func lateChecking() -> LedgerSnapshot {
     #expect(synced.recordsIncome(in: day(12, 3)))
 }
 
+@Test func aLastMonthWithOnlyARefundStaysInAllTime() throws {
+    var ledger = lateChecking()
+    ledger.transactions.append(row("pay12", "bank", day(12, 3), "Harbor Payroll", 1000, "Salary"))
+    // Pay alone doesn't show that spending was recorded.
+    let payOnly = LedgerAnalytics(snapshot: ledger, calendar: calendar).cashCoverage(through: day(12, 31))
+    #expect(payOnly.comparable == [day(9, 1), day(10, 1), day(11, 1)])
+
+    var refunded = ledger
+    refunded.transactions.append(row("refund12", "card", day(12, 9), "North Books", 10, "Shopping"))
+    let analytics = LedgerAnalytics(snapshot: refunded, calendar: calendar)
+    let used = try #require(analytics.cashCoverage(through: day(12, 31)).comparable)
+    #expect(used == [day(9, 1), day(10, 1), day(11, 1), day(12, 1)])
+    let flow = analytics.cashFlow(through: day(12, 31)).limited(to: used, calendar: calendar)
+    #expect(flow.netIncome == 4006 && flow.netSpending == 1490 && flow.netSavings == 2516)
+
+    // A card statement proves a month without purchases.
+    ledger.statementIntervals = [StatementInterval(accountID: "card", firstDay: day(12, 1), lastDay: day(12, 31))]
+    let covered = LedgerAnalytics(snapshot: ledger, calendar: calendar).cashCoverage(through: day(12, 31))
+    #expect(covered.comparable == used)
+}
+
 @Test func cardsAloneAreLeftAsRecorded() {
     let ledger = LedgerSnapshot(accounts: [account("card", .credit)], transactions: [row("a", "card", day(11, 4), "North Books", -40)])
     let coverage = LedgerAnalytics(snapshot: ledger, calendar: calendar).cashCoverage(through: day(11, 30))

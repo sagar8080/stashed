@@ -53,7 +53,12 @@ public struct CashCoverage: Sendable {
         income = recorded
 
         guard applies else { comparable = nil; return }
-        let spending = rows.filter { $0.amount < 0 && $0.contributesToEarningsOrSpending && !CashTotals.isIncome($0) }.map { month($0.date) }
+        // A refund is a spending record too, and a card statement vouches for a month without purchases.
+        var spending = rows.filter { $0.amount != 0 && $0.contributesToEarningsOrSpending && !CashTotals.isIncome($0) }.map { month($0.date) }
+        let cards = Set(analytics.accounts.filter { $0.kind == .credit }.map(\.id))
+        for span in analytics.snapshot.statementIntervals ?? [] where cards.contains(span.accountID) && span.firstDay <= span.lastDay && span.firstDay <= cutoff {
+            spending += [month(span.firstDay), month(min(span.lastDay, cutoff))]
+        }
         guard let first = spending.min(), let end = spending.max() else { comparable = recorded; return }
         comparable = recorded.filter { $0 >= first && $0 <= end }
     }

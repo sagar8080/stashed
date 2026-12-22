@@ -55,7 +55,7 @@ final class DocumentReaderUITests: XCTestCase {
         }
 
         item("unlock-personal").click()
-        waitForText("Your first account", within: window)
+        XCTAssertTrue(window.staticTexts["Your first account"].waitForExistence(timeout: 12))
         app.typeKey("i", modifierFlags: .command)
         item("import-manual-review").click()
         item("import-choose-file").click()
