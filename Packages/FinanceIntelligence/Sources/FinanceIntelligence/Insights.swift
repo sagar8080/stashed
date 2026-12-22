@@ -132,8 +132,10 @@ public struct BillIncreaseRule: FinancialInsightRule {
     // These descriptors identify the billing platform. Two charges may be for different services.
     private static let sharedBilling: Set<String> = ["apple.com", "itunes.com", "apple", "apple services", "apl", "apl itunes"]
 
+    static func sharesBilling(_ merchantKey: String) -> Bool { sharedBilling.contains(merchantKey) }
+
     public static func reviewable(_ payment: RecurringPayment) -> Bool {
-        payment.merchant != LedgerOverlay.privateLabel && !sharedBilling.contains(payment.merchantKey)
+        payment.merchant != LedgerOverlay.privateLabel && !sharesBilling(payment.merchantKey)
     }
 
     public static func increased(_ payment: RecurringPayment) -> Bool {

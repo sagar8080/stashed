@@ -276,13 +276,19 @@ extension LedgerAnalytics {
         let amounts = recent.map { -$0.amount }
         guard let minimum = amounts.min(), let maximum = amounts.max(),
               // Two charges are thin evidence, so their prices must be closer.
-              maximum <= minimum * (found.count == 2 ? 5 : 6) / 4 else { return nil }
+              maximum <= minimum * (found.count == 2 ? 5 : 6) / 4 || Self.isPriceChange(Array(amounts)) else { return nil }
         let discretionary = ["shopping", "groceries", "dining", "restaurants", "travel"]
         if discretionary.contains(last.category.lowercased()), minimum != maximum { return nil }
         return RecurringPayment(merchantKey: last.merchantMatchKey, merchant: last.merchant,
                                 category: last.isSavingsMovement ? "Savings" : last.category, accountID: last.accountID,
                                 currency: currency, amount: -last.amount, previousAmount: -previous.amount,
                                 nextDate: next, frequency: found.frequency, lastDate: lastDay, occurrences: found.count, pattern: found.pattern)
+    }
+
+    /// One steady price that became another, such as 10, 10, 16: a plan that went up, not purchases that vary.
+    private static func isPriceChange(_ amounts: [Decimal]) -> Bool {
+        guard amounts.count >= 3, let first = amounts.first, let last = amounts.last, max(first, last) <= min(first, last) * 3 else { return false }
+        return zip(amounts, amounts.dropFirst()).count { $0 != $1 } == 1
     }
 
     /// Four charges on two fixed days of the month, such as the 1st and the 15th. Charges every

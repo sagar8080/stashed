@@ -258,7 +258,8 @@ public struct CardCredits: Sendable, Equatable {
         use = isWholeYear || recorded > typed ? Use(amount: recorded, basis: .recorded) : Use(amount: typed, basis: .typed)
 
         let credited = Set(found.values.joined().map(\.row.ledgerKey))
-        bonus = record.bonus.map { terms in
+        // Without a linked account there is nothing to measure it by.
+        bonus = (account == nil ? nil : record.bonus).map { terms in
             let opened = calendar.startOfDay(for: terms.opened), ends = calendar.startOfDay(for: terms.ends)
             let close = calendar.date(byAdding: .day, value: 1, to: ends) ?? ends
             let rows = posted.filter { $0.date >= opened && $0.date < close && RewardCard.earns($0) && !credited.contains($0.ledgerKey) }
