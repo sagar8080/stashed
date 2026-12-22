@@ -164,4 +164,43 @@ final class PlanningUITests: XCTestCase {
         click("transaction-close")
         XCTAssertTrue(element("transactions-table").exists)
     }
+
+    @MainActor
+    func testAccountsCanBeRenamedAndRestored() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-personalWorkspace", "NO", "-ApplePersistenceIgnoreState", "YES", "-menuBarEnabled", "NO",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        defer { app.terminate() }
+        app.navigateToArea("1")
+        let window = app.windows.firstMatch
+        XCTAssertTrue(window.waitForExistence(timeout: 15))
+        window.buttons["Accounts"].firstMatch.click()
+        let row = window.buttons["account-row-sample.credit"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        func names(_ text: String, line: UInt = #line) {
+            let named = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH %@", text), object: row)
+            XCTAssertEqual(XCTWaiter.wait(for: [named], timeout: 6), .completed, "Expected \(text)", line: line)
+        }
+        func rename(_ choice: String, line: UInt = #line) {
+            let open = window.buttons["account-rename"].firstMatch
+            XCTAssertTrue(open.waitForExistence(timeout: 6), line: line)
+            open.click()
+            let field = app.textFields["account-name"].firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 6), line: line)
+            if choice == "Save" {
+                field.click()
+                field.typeKey("a", modifierFlags: .command)
+                field.typeText("Travel card")
+            }
+            app.buttons[choice].firstMatch.click()
+        }
+        names("Everyday Cash Card")
+        row.click()
+        rename("Save")
+        names("Travel card")
+        rename("Use original name")
+        names("Everyday Cash Card")
+    }
 }

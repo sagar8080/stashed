@@ -10,7 +10,7 @@ extension PulseContent {
     var levers: [PulseCategory] {
         let increases = report.increases
         let extras = report.groups.filter { item in
-            item.amount > 0 && CategoryStyle.symbol(for:item.name) != "house" && !increases.contains { $0.id == item.id }
+            item.amount > 0 && !CategoryStyle.isHousing(item.name) && !increases.contains { $0.id == item.id }
         }
         return Array((increases + extras).prefix(3))
     }

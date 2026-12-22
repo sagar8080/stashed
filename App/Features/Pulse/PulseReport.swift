@@ -192,10 +192,7 @@ struct PulseReport: Sendable {
         signals = MoneySignals(analytics: analytics, through: q.end, accounts: accounts, programs: q.cards,
                                forecasts: context.cashForecasts, feeds: q.feeds, evidence: Array(evidence.suffix(180)))
         try Task.checkCancellation()
-        let candidates = context.safeToSpend(goals: q.goals)
-        let ids = Set(accounts.filter { $0.kind == .checking }.map(\.id))
-        let account = candidates.first { ids.contains($0.accountID) } ?? candidates.first
-        forecast = account.flatMap { context.cashForecast(accountID: $0.accountID, days: 30) }
+        forecast = context.safeToSpend(goals: q.goals).first.flatMap { context.cashForecast(accountID: $0.accountID, days: 30) }
     }
 }
 

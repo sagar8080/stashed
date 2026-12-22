@@ -9,19 +9,26 @@ public struct RewardCard: Sendable, Codable, Equatable, Identifiable {
     public let categoryRates: [String: Decimal]
     public let annualFee: Decimal
     public let terms: BonusTerms?
+    /// Where the person moved categories between groups, so a bonus on a group follows those moves.
+    public let placements: [String: String]
 
-    public init(id: String, name: String, baseRate: Decimal, categoryRates: [String: Decimal] = [:], annualFee: Decimal = 0, terms: BonusTerms? = nil) {
+    public init(id: String, name: String, baseRate: Decimal, categoryRates: [String: Decimal] = [:], annualFee: Decimal = 0,
+                terms: BonusTerms? = nil, placements: [String: String] = [:]) {
         self.id = id
         self.name = name
         self.baseRate = baseRate
         self.categoryRates = categoryRates
         self.terms = terms
         self.annualFee = annualFee
+        self.placements = placements
     }
 
+    /// A rate on the category itself comes before a rate on its group, as in budgets.
     public func rate(for category: String) -> Decimal {
         let name = category.trimmingCharacters(in: .whitespacesAndNewlines)
-        let key = categoryRates[name] != nil ? name : categoryRates.keys.sorted().first { $0.caseInsensitiveCompare(name) == .orderedSame }
+        let names = categoryRates.keys.sorted()
+        let key = categoryRates[name] != nil ? name : names.first { $0.caseInsensitiveCompare(name) == .orderedSame }
+            ?? names.first { CategoryCatalog.covers($0, category: name, placements: placements) }
         let rate = key.flatMap { categoryRates[$0] } ?? baseRate
         return min(1, max(0, rate))
     }

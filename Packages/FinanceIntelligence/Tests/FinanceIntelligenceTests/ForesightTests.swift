@@ -193,6 +193,15 @@ import FinanceCore
         #expect(CashForecaster.forecast(accountID: "chk", snapshot: ledger(Array(snapshot.transactions.suffix(5))), bills: [], asOf: today, calendar: calendar) == nil)
     }
 
+    @Test func safeToSpendListsCheckingBeforeSavings() {
+        var snapshot = household
+        snapshot.accounts.insert(.init(id: "sav", name: "A Savings", institution: "Bank", kind: .savings, currency: "USD",
+                                       balance: 9000, asOf: today), at: 0)
+        snapshot.transactions += (0..<14).map { row("sav\($0)", day(-1 - 7 * $0), "TRANSFER", 10, "Transfer", account: "sav") }
+        let safe = CashForecaster.safeToSpend(snapshot: snapshot, bills: bills(snapshot), asOf: today, calendar: calendar)
+        #expect(safe.map(\.accountID) == ["chk", "sav"])
+    }
+
     @Test func safeToSpendCoversBillsSetAsideAndCushionBeforePayday() throws {
         let snapshot = household
         let safe = try #require(CashForecaster.safeToSpend(snapshot: snapshot, bills: bills(snapshot), asOf: today, monthlySetAside: ["chk": 300],

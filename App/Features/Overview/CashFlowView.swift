@@ -128,7 +128,7 @@ struct CashFlowView: View {
             return "Classified income less spending was \(before). Transfers and excluded entries are outside this diagram."
         }
         if flow.refunds > 0 {
-            return "Net spending was \(money(flow.netSpending, flow.currency)) after \(money(flow.refunds, flow.currency)) in net credits."
+            return "Net spending was \(money(flow.netSpending, flow.currency)) after \(money(flow.refunds, flow.currency)) in refunds beyond purchases."
         }
         return "Income less spending was \(before). Transfers are shown in Money movement."
     }
@@ -578,7 +578,7 @@ private struct RibbonInspector: View {
         case .income: return "Posted income after reversals, excluding transfers."
         case .refunds: return "Credits left after offsetting purchases in each category."
         case .reversals: return "Income reversals above recorded income."
-        case .spent: return "Category spending before subtracting any net credits."
+        case .spent: return "Category spending before subtracting refunds beyond purchases."
         case .category(let name) where ["other", "others"].contains(SpendingCategory.key(name)):
             return "This category comes from an import, rule or edit. Select a merchant to review its charges."
         case .category(let name) where LocalSpendingCategory.needsDetail(name):
@@ -586,7 +586,7 @@ private struct RibbonInspector: View {
         case .remainder(let offset):
             return "The next \(flow.categories.dropFirst(offset).count) categories by net spending. Select one to see its merchants."
         case .category:
-            return branchPercent(value, of: flow.spent) + (flow.refunds > 0 ? " of spending before net credits" : " of spending")
+            return branchPercent(value, of: flow.spent) + (flow.refunds > 0 ? " of spending before refunds beyond purchases" : " of spending")
         }
     }
 
@@ -645,7 +645,7 @@ private struct RibbonInspector: View {
         HStack(spacing: Space.x2) {
             Text(label).font(.role(.body)).lineLimit(1).truncationMode(.tail)
             Spacer(minLength: 0)
-            Text(money(amount, flow.currency)).font(.role(.amountStrong)).monospacedDigit().fixedSize()
+            Text(money(amount, flow.currency, cents: true)).font(.role(.amountStrong)).monospacedDigit().fixedSize()
             RowDisclosure()
         }.frame(minHeight: Metrics.minimumTarget).contentShape(Rectangle())
             .help(label + ", " + money(amount, flow.currency, cents: true))

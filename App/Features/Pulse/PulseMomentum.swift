@@ -233,7 +233,7 @@ extension PulseContent {
         return VStack(alignment: .leading, spacing: Space.x3) {
             PulseHeading("Spending mix") { show(.spend) }
             if let first = items.first {
-                PulseNote("\(first.name) takes \(amountValue(first.amount/report.now.flow.spent).formatted(.percent.precision(.fractionLength(0)))) of spending before excess refunds.")
+                PulseNote("\(first.name) takes \(amountValue(first.amount/report.now.flow.spent).formatted(.percent.precision(.fractionLength(0)))) of spending before refunds beyond purchases.")
                 GeometryReader { geo in
                     let frames = Self.frames(items, in: CGRect(origin: .zero,size: geo.size))
                     ForEach(items.indices,id: \.self) { i in

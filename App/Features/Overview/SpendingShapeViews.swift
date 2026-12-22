@@ -40,7 +40,7 @@ struct SpendingShapeSection: View {
                         category = category == name ? nil : name
                     }
                     if summary.excessRefunds > 0 {
-                        Caption("Shares exclude " + money(summary.excessRefunds, state.currency) + " in excess refunds included in net spending.")
+                        Caption("Shares exclude " + money(summary.excessRefunds, state.currency) + " in refunds beyond purchases. Net spending includes them.")
                     }
                     if expanded && spending.count > 7 {
                         Button("Show fewer categories") { expanded = false }.buttonStyle(.link)

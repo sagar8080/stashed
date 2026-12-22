@@ -81,26 +81,35 @@ extension PulseContent {
             VStack(alignment:.leading,spacing:Space.x5) {
                 Text("What are you saving for?").font(PS.title)
                 PulseNote("Add a goal in \(cur) to see your timeline and compare monthly contributions.")
-                Button("Manage goals") { show(.savings) }.buttonStyle(PulseAction(primary:true))
+                Button("Add a goal") { addingGoal=true }.buttonStyle(PulseAction(primary:true)).accessibilityIdentifier("goal-add")
                 postcard
-            }.pulseCard()
+            }.pulseCard().sheet(isPresented:$addingGoal) { PlanEditorView(state:state,editor:.goal(nil)) }
         }
     }
     var opportunities: some View {
         @Bindable var ui = session
         return PulsePair(width:mainWidth) {
             VStack(alignment:.leading,spacing:Space.x5) {
+                // Both states keep one height, so a slider stays under the pointer after the first change.
                 HStack {
-                    VStack(alignment:.leading) {
-                        PulseNote("Potential monthly savings")
-                        Text(value(freed)).pulseMetric(PS.large)
+                    if freed>0 {
+                        VStack(alignment:.leading) {
+                            PulseNote("Potential monthly savings")
+                            Text(value(freed)).pulseMetric(PS.large)
+                        }
+                        Spacer()
+                        VStack(alignment:.trailing) {
+                            PulseNote("Over 12 months")
+                            Text(value(freed*12)).pulseMetric().foregroundStyle(PS.gain)
+                        }
+                    } else {
+                        VStack(alignment:.leading,spacing:Space.x1) {
+                            Text("Where could you spend less?").font(PS.title)
+                            PulseNote("Trim a category to see what you could save each month and over a year.")
+                        }
+                        Spacer(minLength:0)
                     }
-                    Spacer()
-                    VStack(alignment:.trailing) {
-                        PulseNote("Over 12 months")
-                        Text(value(freed*12)).pulseMetric().foregroundStyle(PS.gain)
-                    }
-                }
+                }.frame(minHeight:72)
                 Label("Try trimming a category. The projection assumes you can repeat each cut once per month.",systemImage:"lightbulb")
                     .pulseTile(PS.tint)
                 HStack {

@@ -73,7 +73,7 @@ struct PurchaseWorkspace: View {
                 Text("Add a reward program in \(state.currency) to compare your cards.").foregroundStyle(Color.textSecondary)
             } else if let top = ranked.first {
                 ForEach(ranked) { result in
-                    Button { selected = cards.first { $0.rule.id == result.id } } label: {
+                    Button { selected = cards.first { $0.id.uuidString == result.id } } label: {
                         HStack(spacing: Space.x4) {
                             VStack(alignment: .leading, spacing: Space.x1) {
                                 Text(result.card.name).fontWeight(.semibold)
@@ -133,15 +133,16 @@ extension AppState {
     func rankPurchase(_ amount: Decimal, category: String, cards: [CardPreference]) -> [PurchaseReward] {
         let end = throughToday
         let start = Calendar.current.dateInterval(of: .month, for: end)?.start ?? end
+        let rules = cards.map { $0.rule(overlay.categoryGroups) }
         var used = [String:Decimal]()
         if cards.contains(where: { $0.terms?.monthlySpendCap != nil }) {
             let rows = analytics.recordedExpenses(from: start, through: end)
-            for card in cards {
+            for (card, rule) in zip(cards, rules) {
                 guard let id = card.accountID else { continue }
-                used[card.rule.id] = card.rule.bonusSpend(rows, accountID: id, asOf: end)
+                used[rule.id] = rule.bonusSpend(rows, accountID: id, asOf: end)
             }
         }
-        return PurchaseOptimizer.rankedCards(amount: amount, category: category, cards: cards.map(\.rule),
+        return PurchaseOptimizer.rankedCards(amount: amount, category: category, cards: rules,
                                              fractionDigits: currencyDigits(currency), date: end, used: used)
     }
 }

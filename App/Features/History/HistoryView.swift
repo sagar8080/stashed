@@ -319,7 +319,7 @@ struct HistoryView: View {
     private var accountPicker: some View {
         Picker("Accounts", selection: $accountID) {
             Text("All \(state.currency) accounts").tag("")
-            ForEach(accounts) { Text($0.name).tag($0.id) }
+            ForEach(accounts) { Text(state.label(for: $0)).tag($0.id) }
         }.labelsHidden().frame(maxWidth: 280, alignment: .leading).accessibilityIdentifier("history-account")
     }
 

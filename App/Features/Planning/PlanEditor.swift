@@ -79,7 +79,7 @@ struct PlanEditorView: View {
                     }
                     Picker("Account", selection: $accountID) {
                         Text("Unlinked").tag("")
-                        ForEach(state.snapshot.accounts.filter { $0.kind == .credit && $0.currency.uppercased() == state.currency }) { Text($0.name).tag($0.id) }
+                        ForEach(state.snapshot.accounts.filter { $0.kind == .credit && $0.currency.uppercased() == state.currency }) { Text(state.label(for: $0)).tag($0.id) }
                     }.accessibilityIdentifier("plan-account")
                     TextField("Annual fee (\(state.currency))", text: $fee).accessibilityIdentifier("plan-fee")
                 }

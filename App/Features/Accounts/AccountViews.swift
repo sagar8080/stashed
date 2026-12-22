@@ -14,6 +14,16 @@ extension AccountKind {
     }
 }
 
+extension AppState {
+    /// An account's name with its bank and last four digits, so two cards both called "Credit Card" can be told apart.
+    func label(for account: FinancialAccount) -> String {
+        var parts = [account.name]
+        if !account.institution.isEmpty, !account.name.localizedCaseInsensitiveContains(account.institution) { parts.append(account.institution) }
+        if let digits = overlay.accountSuffixes[account.id], !account.name.contains(digits) { parts.append("ending " + digits) }
+        return parts.joined(separator: ", ")
+    }
+}
+
 private enum AccountScope: String, CaseIterable {
     case all = "All accounts", assets = "Assets", debt = "Liabilities"
     func includes(_ account: FinancialAccount) -> Bool {
@@ -50,6 +60,8 @@ struct AccountsView: View {
     @State private var expanded: String?
     @State private var scope = AccountScope.all
     @State private var merge: MergeRequest?
+    @State private var renaming: FinancialAccount?
+    @State private var newName = ""
     @State private var loaded: BalanceQuery?
     @State private var report: AccountSummary?
 
@@ -135,6 +147,15 @@ struct AccountsView: View {
             AccountMatchesView(state: state, merge: $merge)
             ImportHistoryView(state: state)
         }.foregroundStyle(Color.text)
+        .alert("Rename account", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { account in
+            TextField("Account name", text: $newName).accessibilityIdentifier("account-name")
+            Button("Save") { state.renameAccount(account.id, to: newName) }
+                .disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            if state.overlay.accountNames[account.id] != nil {
+                Button("Use original name") { state.renameAccount(account.id, to: nil) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in Text("The new name appears everywhere in Stashed. Your bank’s records don’t change.") }
     }
 
     private var scopePicker: some View {
@@ -152,7 +173,7 @@ struct AccountsView: View {
                     .foregroundStyle(Color.textSecondary).frame(width: 27).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Space.x1) {
                     Text(account.name).font(.role(.bodyStrong))
-                    Text(account.kind.rawValue.capitalized).font(.role(.caption)).foregroundStyle(Color.textSecondary)
+                    Text(account.kind.rawValue.capitalized + (state.overlay.accountSuffixes[account.id].map { ", ending " + $0 } ?? "")).font(.role(.caption)).foregroundStyle(Color.textSecondary)
                 }
                 Spacer(minLength: 6)
                 let trail = reportMonths(ending: account.asOf).map { reports[$0]?.amount }
@@ -221,6 +242,9 @@ struct AccountsView: View {
         Button("Import statement") { state.addStatement(forAccountID: account.id) }
             .buttonStyle(.pressable).font(.role(.body)).foregroundStyle(Color.textSecondary)
             .accessibilityIdentifier("account-import-statement")
+        Button("Rename") { newName = account.name; renaming = account }
+            .buttonStyle(.pressable).font(.role(.body)).foregroundStyle(Color.textSecondary)
+            .accessibilityIdentifier("account-rename")
         let others = state.snapshot.accounts.filter {
             $0.id != account.id && $0.currency.caseInsensitiveCompare(account.currency) == .orderedSame &&
             (AppState.isStatementAccount($0) || AppState.isStatementAccount(account))
@@ -228,7 +252,7 @@ struct AccountsView: View {
         if !others.isEmpty, !state.isSample {
             Menu("Merge with another account") {
                 ForEach(others) { other in
-                    Button(other.name + (other.institution.isEmpty ? "" : ", " + other.institution)) {
+                    Button(state.label(for: other)) {
                         merge = MergeRequest(first: account, second: other)
                     }
                 }

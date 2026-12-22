@@ -9,14 +9,33 @@ enum CategoryStyle {
     static func symbol(for category: String) -> String {
         if SpendingCategory.isSavingsTransfer(category) { return "banknote" }
         if SpendingCategory.isTransfer(category) { return "arrow.left.arrow.right" }
-        return switch key(category) {
+        return named(category) ?? CategoryCatalog.builtInGroup(of: category).flatMap(named) ?? "square.grid.2x2"
+    }
+
+    /// Rent, mortgage and housing itself. Upkeep and insurance count as ordinary spending.
+    static func isHousing(_ category: String) -> Bool {
+        ["housing", "rent", "mortgage", "home"].contains(key(category))
+    }
+
+    /// The symbol for a category or group with one of its own.
+    private static func named(_ category: String) -> String? {
+        switch key(category) {
         case "housing", "rent", "mortgage", "home": "house"
+        case "home maintenance", "hardware": "wrench.and.screwdriver"
+        case "home security": "lock.shield"
         case "groceries", "grocery": "basket"
         case "dining", "restaurants", "food", "food & drink": "fork.knife"
         case "coffee", "cafes": "cup.and.saucer"
+        case "bars": "wineglass"
+        case "delivery": "takeoutbag.and.cup.and.straw"
         case "shopping", "clothing": "bag"
+        case "superstores", "department stores", "discount stores", "convenience stores": "cart"
+        case "online marketplaces": "shippingbox"
+        case "electronics": "desktopcomputer"
+        case "hobbies": "paintpalette"
         case "income", "salary", "payroll", "paycheck", "paychecks", "wage", "wages", "interest", "investment income": "banknote"
         case "transport", "transportation", "transit", "auto", "car", "gas", "fuel", "parking": "car"
+        case "public transit": "tram"
         case "household", "home improvement", "furniture": "sofa"
         case "refunds": "arrow.uturn.backward"
         case "entertainment", "subscriptions", "streaming": "play.rectangle"
@@ -35,7 +54,7 @@ enum CategoryStyle {
         case "storage": "archivebox"
         case "government services", "government & nonprofits": "building.columns"
         case "unclassified purchases", "uncategorized", "unassigned": "questionmark.circle"
-        default: "square.grid.2x2"
+        default: nil
         }
     }
 

@@ -17,7 +17,7 @@ extension PulseContent {
     }
     var shownPeriod: PulsePeriod { session.month == 0 ? report.prior : report.now }
     func purchases(_ period: PulsePeriod, rent: Bool = false) -> [LedgerTransaction] {
-        period.expenses.filter { $0.amount < 0 && (rent || CategoryStyle.symbol(for:$0.category) != "house") }
+        period.expenses.filter { $0.amount < 0 && (rent || !CategoryStyle.isHousing($0.category)) }
     }
     func amounts(_ period: PulsePeriod, rent: Bool = false) -> [Decimal] {
         var result = [Decimal](repeating: 0,count: period.days)

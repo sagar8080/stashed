@@ -26,7 +26,7 @@ struct CardWorkspace: View {
                                                    through: through, allTime: false, selection: nil)
                         .filter { $0.accountID == id }
                         .sorted { $0.date == $1.date ? $0.id < $1.id : $0.date > $1.date }
-                    return program.rule.recordedRewards(on: entries, accountID: id, fractionDigits: digits)
+                    return program.rule(analytics.placements).recordedRewards(on: entries, accountID: id, fractionDigits: digits)
                 } content: { activity in
                     HStack(alignment: .top, spacing: Space.x6) {
                         VStack(alignment: .leading, spacing: Space.x2) {

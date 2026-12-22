@@ -39,16 +39,16 @@ struct MoneySignals: Sendable {
         }.sorted { $0.1 < $1.1 }
         let start = calendar.date(byAdding: .day, value: -89, to: calendar.startOfDay(for: end)) ?? end
         let recent = analytics.recordedExpenses(from: start, through: end)
-        let grouped = Dictionary(grouping: programs.compactMap { program in program.accountID.map { ($0,program.rule) } }, by: { $0.0 })
+        let grouped = Dictionary(grouping: programs.compactMap { program in program.accountID.map { ($0,program.rule(analytics.placements)) } }, by: { $0.0 })
         let linked = grouped.compactMapValues { $0.count == 1 ? $0.first?.1 : nil }
         let first = calendar.dateInterval(of: .month, for: start)?.start ?? start
         let result = PurchaseOptimizer.comparison(rows: analytics.recordedExpenses(from: first, through: end),
-            linked: linked, cards: programs.map(\.rule), from: start, through: end, calendar: calendar,
+            linked: linked, cards: programs.map { $0.rule(analytics.placements) }, from: start, through: end, calendar: calendar,
             digits: CurrencyPrecision.digits(analytics.currency))
         missed = result.0
         purchases = result.1
         unusualWithHousing = Self.outliers(recent.filter { $0.amount < 0 }, calendar)
-        unusual = Self.outliers(recent.filter { $0.amount < 0 && CategoryStyle.symbol(for: $0.category) != "house" }, calendar)
+        unusual = Self.outliers(recent.filter { $0.amount < 0 && !CategoryStyle.isHousing($0.category) }, calendar)
     }
 
     static func hasCurrentCash(analytics: LedgerAnalytics, accounts: [FinancialAccount], end: Date) -> Bool {
@@ -102,6 +102,7 @@ extension PulseContent {
                 Label("\(pair.0) could fall below its buffer on \(pair.1.formatted(date: .abbreviated, time: .omitted)).", systemImage: "calendar.badge.exclamationmark")
                     .foregroundStyle(PS.loss)
             }
+            PulseHeading("Card rewards") { show(.cards) }
             if signals.missed > 0 {
                 Button("Explore \(value(signals.missed)) in potential extra cashback") {
                     rows(signals.purchases, "Card comparison over 90 days")

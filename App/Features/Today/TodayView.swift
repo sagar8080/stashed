@@ -166,7 +166,7 @@ struct TodayView: View {
     }
 
     private func accountName(_ id: String) -> String {
-        state.snapshot.accounts.first { $0.id == id }?.name ?? "Account"
+        state.snapshot.accounts.first { $0.id == id }.map(state.label(for:)) ?? "Account"
     }
 
     private func day(_ date: Date, weekday: Bool = false) -> String {

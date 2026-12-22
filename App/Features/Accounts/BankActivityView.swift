@@ -131,7 +131,7 @@ struct BankActivityView: View {
         if let item = selected {
             VStack(alignment: .leading, spacing: Space.x2) {
                 Picker("Account", selection: Binding(get: { item.id }, set: { account = $0 })) {
-                    ForEach(accounts) { Text($0.name).tag($0.id) }
+                    ForEach(accounts) { Text(state.label(for: $0)).tag($0.id) }
                 }
                 DatePicker("Posted", selection: $date, in: ...Date(), displayedComponents: .date)
                 TextField("Optional amount in " + item.currency, text: $amount).textFieldStyle(.roundedBorder)

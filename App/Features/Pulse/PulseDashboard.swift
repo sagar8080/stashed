@@ -160,6 +160,7 @@ struct PulseContent: View {
     let report: PulseReport
     let mainWidth: CGFloat
     @State private var flowKey: CashFlowBranch?
+    @State var addingGoal = false
     var cur: String { report.currency }
     var lens: Int { session.lens }
     func value(_ amount: Decimal) -> String { money(amount, cur, cents: true) }

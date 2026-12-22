@@ -186,7 +186,7 @@ struct TransactionsView: View {
                 Menu {
                     Picker("Account", selection: $accountID) {
                         Text("All accounts").tag(String?.none)
-                        ForEach(accounts) { Text($0.name).tag(Optional($0.id)) }
+                        ForEach(accounts) { Text(state.label(for: $0)).tag(Optional($0.id)) }
                     }
                     Picker("Category", selection: $category) {
                         Text("All categories").tag(String?.none)
@@ -207,7 +207,7 @@ struct TransactionsView: View {
                         .help(overviewSelection.label)
                         .accessibilityIdentifier("ledger-overview-filter")
                 }
-                if let name = accounts.first(where: { $0.id == accountID })?.name { token(name) { accountID = nil } }
+                if let account = accounts.first(where: { $0.id == accountID }) { token(state.label(for: account)) { accountID = nil } }
                 if let category { token(category) { self.category = nil } }
                 if let day { token(day.formatted(.dateTime.month(.wide).day())) { self.day = nil } }
                 if let budget { token(budget + " budget") { self.budget = nil } }

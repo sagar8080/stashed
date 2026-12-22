@@ -15,7 +15,7 @@ extension PulseContent {
                             if report.now.observed {
                                 Text(value(report.now.flow.netSpending)).pulseMetric()
                                 PulseNote("Net spending so far")
-                                if report.now.flow.refunds>0 { PulseNote("Includes "+value(report.now.flow.refunds)+" in excess refunds.") }
+                                if report.now.flow.refunds>0 { PulseNote("Reduced by "+value(report.now.flow.refunds)+" in refunds beyond purchases in the same category.") }
                                 if let item = report.increases.first {
                                     Text(item.name+" rose "+value(item.delta)).font(PS.heading)
                                     PulseNote(compareDates)
@@ -70,7 +70,7 @@ extension PulseContent {
                                     Text(entry.date.formatted(.dateTime.month().day())).font(PS.small).foregroundStyle(PS.secondary)
                                 }
                                 Spacer()
-                                Text(signedMoney(entry.amount,cur)).pulseMetric(PS.strong)
+                                Text(signedMoney(entry.amount,cur,cents:true)).pulseMetric(PS.strong)
                             }
                         }.buttonStyle(.row)
                     }
@@ -105,7 +105,7 @@ extension PulseContent {
                 PulseHeading("Account movements") { rows(flow.transfers,"Account movements") }
                 PulseLegend("Received",PS.sea,value(moves.received))
                 PulseLegend("Sent",PS.peach,value(moves.sent))
-                PulseNote("\(moves.linked.count) matched routes, \(moves.unpaired.count) one-sided groups. Movements are excluded from spending.")
+                PulseNote(AppState.count(moves.linked.count,"account route")+" matched on both sides, "+String(moves.unpaired.count)+" with one side missing. Transfers don’t count as spending.")
                 Spacer()
                 Button("Open all-time overview") { state.overviewMonthly=false; show(.overview) }.buttonStyle(PulseAction())
             }.pulseCard()

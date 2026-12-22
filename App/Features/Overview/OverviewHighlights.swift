@@ -248,7 +248,7 @@ private struct SpendingMix: View {
                     }
                 }.font(.role(.body)).frame(maxWidth: .infinity)
             }.frame(minHeight: 200)
-            if flow.refunds > 0 { Caption(money(flow.refunds, flow.currency) + " in excess refunds counted separately") }
+            if flow.refunds > 0 { Caption(money(flow.refunds, flow.currency) + " in refunds beyond purchases, counted separately") }
             else if pie { Caption(money(flow.spent, flow.currency) + " spent") }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }

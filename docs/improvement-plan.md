@@ -28,7 +28,7 @@ The working tree has 78 modified files and about 20 untracked files and folders 
 
 ## 1. Quick fixes
 
-Each item can ship alone. They are listed in suggested order.
+Status: written on the `inapp_improvements` branch. Each item can ship alone. They are listed in suggested order.
 
 | # | Problem | Fix | Where | Size |
 | --- | --- | --- | --- | --- |

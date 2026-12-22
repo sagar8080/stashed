@@ -64,16 +64,20 @@ struct StatementCoverageView: View {
         }
     }
 
+    /// The most important open item. The rest are counted here and listed when the row opens.
     private func summary(_ linked: Set<String>) -> String {
-        var parts = [linked.isEmpty ? "Account coverage" : "Plaid connected to " + AppState.count(linked.count, "account")]
-        if !report.reconciliation.isConsistent { parts.append("balance check needs attention") }
-        if !linked.isDisjoint(with: coverage.needsAttention) { parts.append("sync needs attention") }
-        else if !linked.isDisjoint(with: coverage.collecting) { parts.append("history pending") }
-        if !report.missingPeers.isEmpty { parts.append(AppState.count(report.missingPeers.count, "unmatched transfer")) }
-        let count = report.flow.excluded.count
-        if count > 0 { parts.append(count == 1 ? "1 excluded entry" : "\(count) excluded entries") }
-        if report.balances.mismatchCount > 0 { parts.append("balance difference") }
-        return parts.joined(separator: ", ")
+        var open = [String]()
+        if !report.reconciliation.isConsistent { open.append("The balance check needs attention") }
+        if !linked.isDisjoint(with: coverage.needsAttention) { open.append("A bank connection needs attention") }
+        if report.balances.mismatchCount > 0 { open.append("Some balances don’t match their transactions") }
+        let excluded = report.flow.excluded.count
+        if excluded > 0 { open.append((excluded == 1 ? "1 entry" : "\(excluded.formatted()) entries") + " left out of totals") }
+        if !report.missingPeers.isEmpty { open.append(AppState.count(report.missingPeers.count, "unmatched transfer")) }
+        if !linked.isDisjoint(with: coverage.collecting) { open.append("Older bank history is still loading") }
+        guard let first = open.first else {
+            return linked.isEmpty ? "Account coverage" : "Plaid connected to " + AppState.count(linked.count, "account")
+        }
+        return open.count == 1 ? first : first + ", and \(open.count - 1) more to check"
     }
 
     @ViewBuilder private func syncedAccounts(_ linked: Set<String>) -> some View {

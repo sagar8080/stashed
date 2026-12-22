@@ -190,12 +190,14 @@ public enum CashForecaster {
     }
 
     /// Safe to spend for each account a forecast can be made for. `monthlySetAside` is what the
-    /// person saves a month from each account, by account ID.
+    /// person saves a month from each account, by account ID. Checking accounts come first, because
+    /// people spend from them, so the first result is the one to show when no account is chosen.
     public static func safeToSpend(snapshot: LedgerSnapshot, bills: [RecurringPayment], asOf: Date, monthlySetAside: [String: Decimal] = [:],
                                    cushion: Decimal = 0, cushions: [String: Decimal] = [:], calendar: Calendar = .current) -> [SafeToSpend] {
         let today = calendar.startOfDay(for: asOf)
         let pay = PaydayForecaster.income(in: snapshot, asOf: asOf, calendar: calendar)
-        return snapshot.accounts.compactMap { account in
+        let accounts = snapshot.accounts.filter { $0.kind == .checking } + snapshot.accounts.filter { $0.kind != .checking }
+        return accounts.compactMap { account in
             let next = PaydayForecaster.nextPay(for: account.id, in: pay, after: today, calendar: calendar)
             guard let inputs = Inputs(account: account, snapshot: snapshot, bills: bills, pay: pay, today: today, asOf: asOf, calendar: calendar),
                   let until = next?.nextDate

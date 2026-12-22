@@ -42,7 +42,7 @@ private struct HoldingsPanel: View {
             let total = positions.reduce(Decimal.zero) { $0 + $1.value }
             VStack(alignment: .leading, spacing: Space.x4) {
                 Picker("Investment account", selection: Binding(get: { account.id }, set: { accountID = $0; clear() })) {
-                    ForEach(accounts) { Text($0.name).tag($0.id) }
+                    ForEach(accounts) { Text(state.label(for: $0)).tag($0.id) }
                 }.frame(maxWidth: 430)
                 HStack {
                     metric("Account balance", value(account.balance))
@@ -249,7 +249,7 @@ private struct DebtPanel: View {
                 let debt = debts.first { $0.id == account.id }
                 HStack {
                     VStack(alignment: .leading) {
-                        Text(account.name).font(PS.strong)
+                        Text(state.label(for: account)).font(PS.strong)
                         if let debt { PulseNote("\(debt.apr.formatted())% APR / \(value(debt.minimumPayment)) minimum") }
                     }
                     Spacer()
@@ -376,6 +376,8 @@ private struct RetirementPanel: View {
     var body: some View {
         let invested = report.investments.reduce(Decimal.zero) { $0 + $1.balance }
         let input = Input(scenario: plan, initial: invested)
+        // With no balance and no edits, every number here would be a placeholder.
+        let ready = invested > 0 || plan != RetirementScenario()
         VStack(alignment: .leading, spacing: Space.x4) {
             PulseHeading("Will my investments last?")
             PulseNote("Starting with \(money(invested, report.currency, cents: true)) across reported investment accounts. All amounts in today’s money.")
@@ -396,7 +398,9 @@ private struct RetirementPanel: View {
                         .disabled(result == nil || state.records.scenarios[report.currency] == plan)
                 }
             }
-            if let result {
+            if !ready {
+                PulseNote("No investment balance is recorded. Enter your own assumptions to see a projection that starts from zero.")
+            } else if let result {
                 Text("\(result.successes) of \(result.trials) paths covered all withdrawals").pulseMetric(PS.amount)
                 Chart {
                     ForEach(result.path) { point in
@@ -420,6 +424,7 @@ private struct RetirementPanel: View {
             .task(id: input) {
                 result = nil
                 invalid = false
+                guard ready else { return }
                 do {
                     try await Task.sleep(for: .milliseconds(120))
                     let next = try await AppState.background { try input.scenario.simulate(start: input.initial) }

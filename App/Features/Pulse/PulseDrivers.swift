@@ -83,7 +83,7 @@ extension PulseContent {
                     }.frame(height: 238).padding(.top, Space.x3)
                 Divider()
                 if let first = data.first?.group {
-                    PulseNote("Largest change in recorded spending: \(first.name), \(signedMoney(first.delta,cur)). Select a bar to see merchants.")
+                    PulseNote("Largest change in recorded spending: \(first.name), \(signedMoney(first.delta,cur,cents:true)). Select a bar to see merchants.")
                 } else { PulseNote("Net spending by category was unchanged.") }
             } else { PulseNote("A like-for-like comparison needs recorded activity over matching dates in both months.") }
         }.pulseCard()
@@ -125,7 +125,7 @@ extension PulseContent {
                             HStack {
                                 Text(entry.name).lineLimit(1)
                                 Spacer()
-                                if report.comparable { Text(signedMoney(entry.change,cur)).foregroundStyle(entry.change > 0 ? PS.loss : PS.gain) }
+                                if report.comparable { Text(signedMoney(entry.change,cur,cents:true)).foregroundStyle(entry.change > 0 ? PS.loss : PS.gain) }
                             }.font(PS.strong)
                             HStack {
                                 GeometryReader { box in
@@ -152,7 +152,7 @@ extension PulseContent {
         }.pulseCard()
     }
     private var bubbles: some View {
-        let items = report.groups.filter { !$0.purchases.isEmpty && CategoryStyle.symbol(for:$0.name) != "house" }
+        let items = report.groups.filter { !$0.purchases.isEmpty && !CategoryStyle.isHousing($0.name) }
         let maxSpend = items.map { $0.average * Decimal($0.purchases.count) }.max() ?? 1
         return VStack(alignment: .leading,spacing: Space.x3) {
             PulseHeading("Frequency vs. average purchase") { show(.spend) }

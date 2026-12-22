@@ -154,3 +154,21 @@ import FinanceIntelligence
     let comparison = PurchaseOptimizer.comparison(rows:rows,linked:["a":card],cards:[card,flat],from:day(1,8),through:day(1,31),calendar:calendar,digits:2)
     #expect(comparison.0 == Decimal(string:"0.50"))
 }
+
+@Test func groupBonusesCoverTheirCategoriesAndExactCategoriesComeFirst() {
+    func card(_ rates: [String: Decimal], placements: [String: String] = [:]) -> RewardCard {
+        RewardCard(id: "a", name: "A", baseRate: 0.01, categoryRates: rates, placements: placements)
+    }
+    let food = card(["Food": 0.03])
+    #expect(["Food", "Dining", "Bars", "coffee", "Groceries"].allSatisfy { food.rate(for: $0) == 0.03 })
+    #expect(food.rate(for: "Gas") == 0.01)
+    let both = card(["Food": 0.03, "Dining": 0.05])
+    #expect(both.rate(for: "dining") == 0.05)
+    #expect(both.rate(for: "Groceries") == 0.03)
+    // A category is not a group, and Other never stands for every unplaced category.
+    #expect(card(["Dining": 0.03]).rate(for: "Bars") == 0.01)
+    #expect(card(["Other": 0.03]).rate(for: "Uncategorized") == 0.01)
+    let moved = card(["Food": 0.03], placements: ["pets": "Food", "dining": "Entertainment"])
+    #expect(moved.rate(for: "Pets") == 0.03)
+    #expect(moved.rate(for: "Dining") == 0.01)
+}

@@ -291,18 +291,18 @@ struct TodayInsights: View {
 @MainActor func financialInsights(_ state: AppState, asOf date: Date, goals: [SavingsPlan]) async throws -> [FinancialInsight] {
     struct Request: Equatable, Sendable {
         let revision: UInt64, currency: String, date: Date, calendar: Calendar
-        let goals: [SavingsPlan], cards: [CardPreference], excluded: Set<String>
+        let goals: [SavingsPlan], cards: [CardPreference], placements: [String: String], excluded: Set<String>
     }
     let request = Request(revision: state.ledgerRevision, currency: state.currency, date: date, calendar: .current,
                           goals: goals.filter { $0.currency.caseInsensitiveCompare(state.currency) == .orderedSame },
-                          cards: planningCards(state), excluded: state.reviewDecisions.notBills)
+                          cards: planningCards(state), placements: state.overlay.categoryGroups, excluded: state.reviewDecisions.notBills)
     let snapshot = state.snapshot
     return try await state.screenReport(for: request) {
-        let linked = Dictionary(request.cards.compactMap { card in card.accountID.map { ($0, card.rule) } },
+        let linked = Dictionary(request.cards.compactMap { card in card.accountID.map { ($0, card.rule(request.placements)) } },
                                 uniquingKeysWith: { first, _ in first })
         let models = request.goals.map { SavingsGoal(name: $0.name, target: $0.target, saved: $0.saved, monthlyContribution: $0.monthly) }
         let context = FinancialContext(snapshot: snapshot, currency: request.currency, asOf: request.date, calendar: request.calendar,
-                                       goals: models, cards: linked, availableCards: request.cards.map(\.rule), notRecurring: request.excluded)
+                                       goals: models, cards: linked, availableCards: request.cards.map { $0.rule(request.placements) }, notRecurring: request.excluded)
         return try await InsightEngine.evaluate(context: context)
     }
 }
